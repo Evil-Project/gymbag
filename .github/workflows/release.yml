@@ -305,9 +305,88 @@ jobs:
           path: dist-deb/*.deb
           if-no-files-found: error
 
+  package-oci:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            file: ./Containerfile
+          - os: linux
+            arch: arm64
+            file: ./Containerfile
+          - os: freebsd
+            arch: amd64
+            file: ./packaging/daemonless/Containerfile
+          - os: freebsd
+            arch: arm64
+            file: ./packaging/daemonless/Containerfile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref) }}
+
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.event.release.tag_name || github.ref_name }}"
+          VERSION="${TAG#v}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "oci_name=gymbag_${VERSION}_oci_${{ matrix.os }}_${{ matrix.arch }}.tar" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up QEMU
+        if: matrix.os == 'linux' && matrix.arch == 'arm64'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build OCI image tarball
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: ${{ matrix.os }}/${{ matrix.arch }}
+          provenance: false
+          outputs: type=oci,dest=dist-oci/${{ steps.meta.outputs.oci_name }}
+          tags: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=release-oci-${{ matrix.os }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=release-oci-${{ matrix.os }}-${{ matrix.arch }}
+
+      - name: Verify OCI archive structure
+        shell: bash
+        run: |
+          TAR="dist-oci/${{ steps.meta.outputs.oci_name }}"
+          ls -lh "${TAR}"
+          tar -tf "${TAR}" | grep -qx "oci-layout"
+          tar -tf "${TAR}" | grep -qx "index.json"
+          tar -xOf "${TAR}" index.json | grep -q '"mediaType"'
+
+      - name: Upload OCI image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-oci-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist-oci/*.tar
+          if-no-files-found: error
+
   package-nix:
     needs: test
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-latest
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
@@ -317,38 +396,43 @@ jobs:
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@main
 
-      - name: Build and verify NixOS flake package
+      - name: Build and verify NixOS flake package, module, and OCI image
         shell: bash
         run: |
           TAG="${{ inputs.tag || github.event.release.tag_name || github.ref_name }}"
           VERSION="${TAG#v}"
+          SYS="${{ matrix.system }}"
 
           nix eval .#nixosModules.default --apply 'm: builtins.isFunction m'
-          nix build .#packages.x86_64-linux.default --print-out-paths
+          nix build ".#checks.${SYS}.nixos-module-eval" --no-link
+          nix build ".#packages.${SYS}.default" --print-out-paths
           ./result/bin/gymbag version
           ./result/bin/gymbag --help >/dev/null
 
+          nix build ".#packages.${SYS}.ociImage" -o result-oci
+          tar -tf ./result-oci | grep -q "manifest.json"
+
           mkdir -p staging-nix/bin staging-nix/nix dist-nix
           install -m 0755 ./result/bin/gymbag staging-nix/bin/gymbag
-          cp flake.nix LICENSE README.md staging-nix/
+          cp flake.nix default.nix LICENSE README.md staging-nix/
           if [[ -f flake.lock ]]; then
             cp flake.lock staging-nix/
           fi
-          cp nix/module.nix staging-nix/nix/
+          cp nix/package.nix nix/module.nix staging-nix/nix/
 
-          tar -C staging-nix -czf "dist-nix/gymbag_${VERSION}_nixos_x86_64-linux.tar.gz" .
-          nix-store --export $(nix-store -qR ./result) | zstd -T0 -q -o "dist-nix/gymbag_${VERSION}_nixos_x86_64-linux.nar.zst"
+          tar -C staging-nix -czf "dist-nix/gymbag_${VERSION}_nixos_${SYS}.tar.gz" .
+          nix-store --export $(nix-store -qR ./result) | zstd -T0 -q -o "dist-nix/gymbag_${VERSION}_nixos_${SYS}.nar.zst"
           ls -lh dist-nix/
 
       - name: Upload NixOS package artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: dist-nix-x86_64-linux
+          name: dist-nix-${{ matrix.system }}
           path: dist-nix/*
           if-no-files-found: error
 
   release:
-    needs: [build, package-arch, package-debian, package-nix]
+    needs: [build, package-arch, package-debian, package-nix, package-oci]
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository

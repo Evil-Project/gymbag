@@ -150,6 +150,15 @@ func Install(ctx context.Context, opts Options) (InstallResult, error) {
 				return res, err
 			}
 		}
+	case ManagerQuadlet:
+		if err := run("systemctl", systemdArgs(spec.UserScope, "daemon-reload")...); err != nil {
+			return res, err
+		}
+		if opts.Start {
+			if err := run("systemctl", systemdArgs(spec.UserScope, "start", spec.Name+".service")...); err != nil {
+				return res, err
+			}
+		}
 	case ManagerLaunchd:
 		if opts.Start {
 			if err := startLaunchd(ctx, runner, spec, uid, &res.CommandsRun, &outputs); err != nil {
@@ -281,7 +290,7 @@ func Control(ctx context.Context, action string, opts Options) (ActionResult, er
 	}
 
 	switch mgr {
-	case ManagerSystemd:
+	case ManagerSystemd, ManagerQuadlet:
 		switch action {
 		case "start", "stop", "restart", "status":
 			err = run("systemctl", systemdArgs(spec.UserScope, action, spec.Name+".service")...)
@@ -388,6 +397,8 @@ func Uninstall(ctx context.Context, opts Options) (ActionResult, error) {
 		case ManagerSystemd:
 			bestEffort("systemctl", systemdArgs(spec.UserScope, "stop", spec.Name+".service")...)
 			bestEffort("systemctl", systemdArgs(spec.UserScope, "disable", spec.Name+".service")...)
+		case ManagerQuadlet:
+			bestEffort("systemctl", systemdArgs(spec.UserScope, "stop", spec.Name+".service")...)
 		case ManagerLaunchd:
 			bestEffort("launchctl", "bootout", launchdDomain(spec.UserScope, uid)+"/"+spec.Label)
 		case ManagerOpenRC:
@@ -419,7 +430,7 @@ func Uninstall(ctx context.Context, opts Options) (ActionResult, error) {
 
 	if !opts.NoReload {
 		switch mgr {
-		case ManagerSystemd:
+		case ManagerSystemd, ManagerQuadlet:
 			bestEffort("systemctl", systemdArgs(spec.UserScope, "daemon-reload")...)
 		case ManagerSupervisor:
 			bestEffort("supervisorctl", "reread")
@@ -483,7 +494,7 @@ func launchdDomain(userScope bool, uid int) string {
 
 func wrapPermErr(err error, path string, mgr ManagerType, userScope bool) error {
 	if errors.Is(err, os.ErrPermission) {
-		if !userScope && (mgr == ManagerSystemd || mgr == ManagerLaunchd || mgr == ManagerSupervisor) {
+		if !userScope && (mgr == ManagerSystemd || mgr == ManagerQuadlet || mgr == ManagerLaunchd || mgr == ManagerSupervisor) {
 			return fmt.Errorf("permission denied accessing %s (run with sudo for system-wide service, or pass --user for user-level service): %w", path, err)
 		}
 		return fmt.Errorf("permission denied accessing %s (try running with sudo): %w", path, err)

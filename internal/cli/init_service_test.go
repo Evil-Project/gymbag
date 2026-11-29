@@ -243,6 +243,27 @@ func TestCLIServiceRenderInstallControlAndInitWithService(t *testing.T) {
 	if _, err := os.Stat(customUnit); !os.IsNotExist(err) {
 		t.Fatalf("expected customUnit removed on uninstall")
 	}
+
+	// 4. `gymbag service render --type quadlet --image ...`
+	quadletOut := filepath.Join(dir, "gymbag.container")
+	out.Reset()
+	errBuf.Reset()
+	if code := Execute([]string{
+		"service", "render", "--type", "quadlet", "--user",
+		"--image", "ghcr.io/evil-project/gymbag:0.2.0",
+		"-c", cfgPath, "-o", quadletOut,
+	}, &out, &errBuf); code != 0 {
+		t.Fatalf("service render quadlet failed (%d): %s", code, errBuf.String())
+	}
+	qBytes, err := os.ReadFile(quadletOut)
+	if err != nil {
+		t.Fatalf("failed reading rendered quadlet unit: %v", err)
+	}
+	if !strings.Contains(string(qBytes), "Image=ghcr.io/evil-project/gymbag:0.2.0") ||
+		!strings.Contains(string(qBytes), "[Container]") ||
+		!strings.Contains(string(qBytes), "WantedBy=default.target") {
+		t.Fatalf("unexpected rendered quadlet unit:\n%s", string(qBytes))
+	}
 }
 
 func TestCLIInitSSHMinecraftAndCombinedTemplates(t *testing.T) {

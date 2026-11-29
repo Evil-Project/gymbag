@@ -1,12 +1,12 @@
-# Docker & Docker Compose
+# Docker, Podman, Daemonless & Apple `container`
 
-Tagged releases and pushes to `main` publish multi-arch (`linux/amd64`, `linux/arm64`) Alpine images on GitHub Container Registry (`GHCR`):
+Tagged releases and workflow dispatches publish strict OCI images (`oci-mediatypes=true`, no attestation clutter) on GitHub Container Registry (`GHCR`), plus downloadable `.tar` OCI archives on [GitHub Releases](https://github.com/Evil-Project/gymbag/releases):
 
-- **Image**: `ghcr.io/evil-project/gymbag`
-- **Tags**: `latest`, `<semver>` (e.g. `0.1.0`), `<major>.<minor>`, `<major>`, `main`, and commit SHAs
-- **Runtime user**: non-root `gymbag` (UID `10001`) with `cap_net_bind_service=+ep`
-- **Ports**: `80` (HTTP redirect + ACME HTTP-01) and `443` (HTTPS gateway) exposed by default
-- **Healthcheck**: TCP probe on `127.0.0.1:80` every 30s
+- **Linux multi-arch (`linux/amd64`, `linux/arm64`)**: `ghcr.io/evil-project/gymbag:latest` (Alpine `3.21`, non-root UID/GID `10001`, `cap_net_bind_service=+ep`)
+- **FreeBSD native Daemonless (`freebsd/amd64`, `freebsd/arm64`)**: `ghcr.io/evil-project/gymbag:latest-freebsd` (built on `ghcr.io/daemonless/base-exec:15` for FreeBSD Podman / `ocijail`)
+- **Tags**: `latest`, `<semver>` (e.g. `0.2.0`), `<major>.<minor>`, `<major>`, and commit SHAs (plus `-freebsd` suffixed tags for FreeBSD)
+- **Ports**: `80` (HTTP redirect + ACME HTTP-01), `443` (HTTPS gateway), and `8443` (SSH/Minecraft verify portal) exposed by default
+- **Healthcheck (`Dockerfile`)**: TCP probe on `127.0.0.1:${GYMBAG_HTTP_PORT:-80}` every 30s (`Containerfile` omits `HEALTHCHECK` for pure OCI builders)
 
 ## Quick Start with `docker run`
 
@@ -217,10 +217,86 @@ environment:
 
 ## Building the Image Locally
 
+Use the root `Containerfile` (pure OCI, no Docker-only `HEALTHCHECK` warning), `Dockerfile`, or `packaging/daemonless/Containerfile` (FreeBSD native), or run `packaging/container/build-images.sh` which auto-detects `container`, `podman`, or `docker`:
+
 ```bash
-docker build \
-  --build-arg VERSION=0.1.0 \
-  -t gymbag:local .
+# Build Linux OCI image with auto-detected runtime (container / podman / docker)
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# Build with Apple container on macOS (or export an OCI tarball)
+./packaging/container/build-images.sh --runtime container --tag gymbag:local --oci-out dist/gymbag-oci.tar
+
+# Build with Podman in OCI format
+./packaging/container/build-images.sh --runtime podman --tag gymbag:local
+
+# Cross-build the FreeBSD Daemonless OCI archive from Linux/macOS
+./packaging/container/build-images.sh --runtime docker --target daemonless --platform freebsd/amd64 --tag gymbag:freebsd --oci-out dist/gymbag-freebsd-amd64.tar
 ```
 
-The `Dockerfile` builds a static `CGO_ENABLED=0` binary on `golang:1.27-alpine` and copies it into `alpine:3.21` with `ca-certificates` and `libcap`.
+You can also build a reproducible OCI image directly via Nix (`nix build .#ociImage` -> `./result` tarball, loadable with `docker load < result`, `podman load -i result`, or `container image load -i result`).
+
+## Apple `container` (`github.com/apple/container`)
+
+On Apple Silicon Macs running [`apple/container`](https://github.com/apple/container), start the container system service and run the multi-arch GHCR image (which automatically selects `linux/arm64`) or load a release OCI tarball:
+
+```bash
+container system start
+
+# Pull and run from GHCR
+container run -d \
+  --name gymbag \
+  -p 80:80 -p 443:443 \
+  --cap-add NET_BIND_SERVICE \
+  -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
+  -v gymbag-certs:/app/certs \
+  ghcr.io/evil-project/gymbag:latest
+
+# Or load a release OCI archive and build locally from Containerfile
+container image load -i gymbag_0.2.0_oci_linux_arm64.tar
+container build --file Containerfile -t gymbag:local .
+```
+
+::: tip Reaching macOS Host Services from `apple/container`
+Each `apple/container` VM sits on the host bridge (`192.168.64.1` by default). When proxying an app running directly on your Mac host, point `reverse_proxy` at `http://192.168.64.1:3000` (or the bridge gateway shown in `container network inspect default`) if `host.docker.internal` is not configured.
+:::
+
+## Daemonless Linux (Podman & Quadlet)
+
+Run rootless or system-wide with **Podman** using the same OCI image (notice `:ro,Z` / `:Z` SELinux volume labels when SELinux is active):
+
+```bash
+# Rootless Podman on unprivileged host ports (8080/8443 -> container 80/443)
+podman run -d \
+  --name gymbag \
+  -p 8080:80 -p 8443:443 \
+  -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro,Z" \
+  -v gymbag-certs:/app/certs:Z \
+  ghcr.io/evil-project/gymbag:latest
+```
+
+To manage the container natively with systemd via **Podman Quadlet**, generate or install a `.container` unit with `gymbag service`:
+
+```bash
+# User-level (rootless) Quadlet -> ~/.config/containers/systemd/gymbag.container
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
+
+# Or preview / customize the standalone template in packaging/quadlet/gymbag.container
+./gymbag service render --type quadlet --system --config /etc/gymbag/Gymbagfile
+```
+
+## Daemonless.io (Native FreeBSD OCI Containers)
+
+On FreeBSD with Podman + `ocijail`, `ghcr.io/evil-project/gymbag:latest-freebsd` runs natively as a FreeBSD jail without a Linux VM (`packaging/daemonless/Containerfile`, built on `ghcr.io/daemonless/base-exec:15` with `/daemonless/init.d/20-gymbag-init`):
+
+```bash
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+```
+
+- `/config/Gymbagfile` is seeded automatically on first boot if missing, and certificates/caches persist under `/config/certs`.
+- To bind ports `< 1024` (`80`, `443`, `22`) inside the FreeBSD container, either enable `sysctl net.inet.ip.portrange.reservedhigh=0` on the host, redirect ports with `pf`/`ipfw`, or set `-e DAEMONLESS_USER=root`.
+- See `packaging/daemonless/compose.yaml` for a ready-to-use Compose definition.

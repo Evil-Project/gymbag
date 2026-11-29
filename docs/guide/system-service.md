@@ -11,6 +11,7 @@
 | `freebsd-rc` | FreeBSD / DragonFly BSD (`rc.d` + `sysrc`) | `/usr/local/etc/rc.d/<name>` |
 | `openbsd-rc` | OpenBSD (`rc.d` + `rcctl`) | `/etc/rc.d/<name>` |
 | `netbsd-rc` | NetBSD (`rc.d` + `/etc/rc.conf`) | `/etc/rc.d/<name>` |
+| `quadlet` | Linux (Podman Quadlet + `systemd`) | `/etc/containers/systemd/<name>.container` (or `~/.config/containers/systemd/<name>.container` with `--user`) |
 
 ## Two-Command Service Workflow
 
@@ -95,7 +96,7 @@ sudo systemctl enable --now gymbag
 
 ## NixOS Module (`services.gymbag`)
 
-On NixOS, import `nixosModules.default` from the flake:
+On NixOS, you can import `nixosModules.default` from the flake (or import `nix/module.nix` directly without flakes) and optionally apply `overlays.default`:
 
 ```nix
 {
@@ -110,12 +111,26 @@ On NixOS, import `nixosModules.default` from the flake:
           services.gymbag = {
             enable = true;
             openFirewall = true;
+            sshPort = 22;
+            minecraftPort = 25565;
+            verifyPort = 8443;
+            checkConfig = true;
+            # Choose ONE of configText, settings (JSON), or configFile:
             configText = ''
               app.example.com {
                   reverse_proxy http://127.0.0.1:3000
                   verify 3
               }
             '';
+            # Or declarative Nix JSON settings:
+            # settings = {
+            #   sites = [
+            #     { domain = "app.example.com"; upstreams = [ "http://127.0.0.1:3000" ]; waf.verify_level = 3; }
+            #   ];
+            # };
+            environment = {
+              GYMBAG_VPN_DETECTION = "on";
+            };
           };
         }
       ];
@@ -124,7 +139,9 @@ On NixOS, import `nixosModules.default` from the flake:
 }
 ```
 
-The module runs Gymbag with `DynamicUser = true`, `StateDirectory = "gymbag"`, and `CAP_NET_BIND_SERVICE` so ports `80` and `443` work without root.
+- Runs with `DynamicUser = true` and hardened systemd sandboxing by default (`dataDir = "/var/lib/gymbag"`, `GYMBAG_CERT_DIR = "/var/lib/gymbag/certs"`, `CAP_NET_BIND_SERVICE`), or set `services.gymbag.user = "gymbag"` for a persistent system account.
+- Build without flakes using `nix-build` (`default.nix`) or import `./nix/module.nix` directly into `configuration.nix`.
+- Build an OCI image tarball reproducibly on Linux with `nix build .#ociImage` (`dockerTools.buildLayeredImage`).
 
 ## Rendering Unit Files Cross-Platform (`render`)
 
@@ -139,7 +156,7 @@ The module runs Gymbag with `DynamicUser = true`, `StateDirectory = "gymbag"`, a
 
 | Flag | Description |
 | :--- | :--- |
-| `-t`, `--type <mgr>` | `auto` (default), `systemd`, `launchd`, `openrc`, `supervisor`, `freebsd-rc`, `openbsd-rc`, or `netbsd-rc` |
+| `-t`, `--type <mgr>` | `auto` (default), `systemd`, `launchd`, `openrc`, `supervisor`, `freebsd-rc`, `openbsd-rc`, `netbsd-rc`, or `quadlet` |
 | `-n`, `--name <name>` | Service name (default `gymbag`) |
 | `--label <id>` | `launchd` label (default `io.gymbag.<name>`) |
 | `-c`, `--config <path>` | Path to `gymbag.json`, `Gymbagfile`, or `Caddyfile` |
@@ -150,6 +167,7 @@ The module runs Gymbag with `DynamicUser = true`, `StateDirectory = "gymbag"`, a
 | `-o`, `--output <path>` | Override target unit/plist/script path |
 | `--service-user <user>` | Run-as OS user for system-level service |
 | `--service-group <grp>` | Run-as OS group for system-level service |
+| `--image <ref>` | Container image for `quadlet` services (default `ghcr.io/evil-project/gymbag:latest`) |
 | `--user` / `--system` | Force user-level or system-wide scope |
 | `--watch` | Pass `--watch` to `gymbag run` (default `true`) |
 | `--enable` | Enable service on boot during `install` (default `true`) |

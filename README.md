@@ -58,8 +58,9 @@ cd packaging/arch && makepkg -si
 ```bash
 nix run github:Evil-Project/gymbag -- --help
 nix profile install github:Evil-Project/gymbag
+nix build github:Evil-Project/gymbag#ociImage
 ```
-Static Linux release binaries also run directly on NixOS without `patchelf` or `nix-ld`, and `nixosModules.default` exposes a declarative `services.gymbag` module.
+Static Linux release binaries also run directly on NixOS without `patchelf` or `nix-ld`, `nixosModules.default` (and standalone `nix/module.nix`) expose a declarative `services.gymbag` module with `settings`/`configText`/`configFile`, firewall ports, and systemd hardening, and `default.nix` supports non-flake `nix-build`.
 
 Getting started takes two commands: generate a config (which writes `gymbag.json` by default, or `Gymbagfile` with `--format gymbagfile`), then start:
 
@@ -432,12 +433,12 @@ Gymbag loads `.env` from the working directory if present, then probes `./gymbag
 ./gymbag version
 ```
 
-### Docker and Docker Compose
+### Containers (Docker, Podman / Quadlet, Daemonless FreeBSD, Apple `container`)
 
-Multi-arch Alpine images (`linux/amd64`, `linux/arm64`) live at `ghcr.io/evil-project/gymbag`, running as UID `10001` with `cap_net_bind_service=+ep`.
+OCI-compliant multi-arch images live at `ghcr.io/evil-project/gymbag` (`linux/amd64` & `linux/arm64` on `:latest`, plus native FreeBSD `freebsd/amd64` & `freebsd/arm64` Daemonless images on `:latest-freebsd`), and downloadable `.tar` OCI archives are attached to each GitHub Release:
 
 ```bash
-# Quick docker run with a mounted Gymbagfile
+# Docker / Podman / Apple `container` (Linux OCI)
 docker run -d \
   --name gymbag \
   --restart unless-stopped \
@@ -447,9 +448,23 @@ docker run -d \
   -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
   -v gymbag-certs:/app/certs \
   ghcr.io/evil-project/gymbag:latest
+
+# Daemonless.io native FreeBSD OCI (Podman + ocijail)
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+
+# Build locally for Apple container, Podman, or Docker
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# Register a rootless Podman Quadlet systemd service
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
 ```
 
-`compose.yaml` pairs Gymbag with `redis:8-alpine` using Gymbag's pure-Go RESP2 Redis client so PoW challenge nonces, fixed-window rate limits, and SSH/Minecraft verification tickets and IP clearances are shared across restarts or replicas (`docker compose up -d --build`). When protecting SSH or Minecraft from Docker, publish `-p 22:22` / `-p 25565:25565` and `-p 8443:8443` as well. See the [Docker & Docker Compose Guide](docs/guide/docker.md) for bind-mount permissions (`chown 10001:10001`), `--watch`, and env-only setups.
+`compose.yaml` pairs Gymbag with `redis:8-alpine` using Gymbag's pure-Go RESP2 Redis client so PoW challenge nonces, fixed-window rate limits, and SSH/Minecraft verification tickets and IP clearances are shared across restarts or replicas (`docker compose up -d --build`). When protecting SSH or Minecraft from a container, publish `-p 22:22` / `-p 25565:25565` and `-p 8443:8443` as well. See the [Container Deployment Guide](docs/guide/docker.md) for Apple `container`, rootless Podman/Quadlet, Daemonless FreeBSD, bind-mount permissions, and `--watch`.
 
 ### Environment variables (`GYMBAG_*`)
 
@@ -558,16 +573,18 @@ Methodology, `go test -bench` microbenchmarks, and exact configs are in [Benchma
 │   ├── localpki/        # Two-tier local CA ("Neuro-sama Headquarters Root CA") & /etc/hosts manager
 │   ├── proxy/           # Lock-free multi-site & path router, pooled HTTP & RFC 6455 WebSocket proxies
 │   ├── server/          # Fused HTTPS gateway, HTTP->HTTPS/ACME redirector, Admin REST API
-│   ├── service/         # System service renderer & manager (systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc)
+│   ├── service/         # System service renderer & manager (systemd, launchd, openrc, supervisor, BSD rc.d, quadlet)
 │   ├── setup/           # Automated sshd_config/firewall setup and Minecraft server.properties port randomization
 │   ├── store/           # 64-shard in-memory store, pure-Go RESP2 Redis client (challenges, rate limits, gate tickets/clearances)
 │   ├── tcpguard/        # SSH & Minecraft Java TCP protection proxies, policy engine, shared HTTPS verify portal
 │   ├── tlsmanager/      # Multi-CA ACME v2 (RFC 8738 IP certs, EAB & ZeroSSL auto-EAB), local PKI, atomic SNI cert manager
 │   └── waf/             # PoW verifier, sharded HMAC clearance cache, Aho-Corasick DFA, remote/local rules, embedded UI
-├── nix/                 # NixOS module (services.gymbag)
-├── packaging/           # Arch Linux PKGBUILD & Debian/Ubuntu .deb maintainer scripts/unit
+├── nix/                 # Nix package derivation (package.nix) & NixOS module (module.nix)
+├── packaging/           # Arch PKGBUILD, Debian .deb, BSD rc.d, Daemonless FreeBSD, Quadlet & OCI build helpers
+├── Containerfile
 ├── Dockerfile
 ├── compose.yaml
+├── default.nix
 ├── flake.nix
 ├── Gymbagfile
 └── go.mod

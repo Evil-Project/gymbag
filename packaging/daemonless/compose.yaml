@@ -1,0 +1,22 @@
+# Native FreeBSD OCI deployment for Daemonless.io / Podman (ocijail)
+services:
+  gymbag:
+    image: ghcr.io/evil-project/gymbag:latest-freebsd
+    container_name: gymbag
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8443:8443"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      # Uncomment if binding privileged ports (< 1024) on FreeBSD without sysctl
+      # net.inet.ip.portrange.reservedhigh=0 or pf/ipfw port redirection:
+      # DAEMONLESS_USER: root
+      GYMBAG_BIND: 0.0.0.0
+      GYMBAG_CONFIG: /config/Gymbagfile
+      GYMBAG_CERT_DIR: /config/certs
+      GYMBAG_AUTO_HOSTS: "off"
+    volumes:
+      - ${GYMBAG_CONFIG_DIR:-./config}:/config

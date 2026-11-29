@@ -24,6 +24,7 @@ const (
 	ManagerFreeBSDRC  ManagerType = "freebsd-rc"
 	ManagerOpenBSDRC  ManagerType = "openbsd-rc"
 	ManagerNetBSDRC   ManagerType = "netbsd-rc"
+	ManagerQuadlet    ManagerType = "quadlet"
 )
 
 // SupportedManagers lists the concrete service manager types supported by Gymbag.
@@ -35,9 +36,10 @@ var SupportedManagers = []ManagerType{
 	ManagerFreeBSDRC,
 	ManagerOpenBSDRC,
 	ManagerNetBSDRC,
+	ManagerQuadlet,
 }
 
-// ParseManagerType normalizes a service manager name ("auto", "systemd", "launchd", "openrc", "supervisor", "freebsd-rc", "openbsd-rc", "netbsd-rc").
+// ParseManagerType normalizes a service manager name ("auto", "systemd", "launchd", "openrc", "supervisor", "freebsd-rc", "openbsd-rc", "netbsd-rc", "quadlet").
 func ParseManagerType(raw string) (ManagerType, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "auto":
@@ -56,8 +58,10 @@ func ParseManagerType(raw string) (ManagerType, error) {
 		return ManagerOpenBSDRC, nil
 	case "netbsd-rc", "netbsd":
 		return ManagerNetBSDRC, nil
+	case "quadlet", "podman", "podman-quadlet":
+		return ManagerQuadlet, nil
 	default:
-		return "", fmt.Errorf("unsupported service manager %q (expected auto, systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, or netbsd-rc)", raw)
+		return "", fmt.Errorf("unsupported service manager %q (expected auto, systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc, or quadlet)", raw)
 	}
 }
 
@@ -142,6 +146,7 @@ type Spec struct {
 	UnitPath        string
 	User            string
 	Group           string
+	Image           string
 	UserScope       bool
 	Watch           bool
 	PortsPrivileged bool
@@ -179,18 +184,28 @@ func (s *Spec) NormalizeAndValidate(mgr ManagerType, homeDir string) error {
 		return fmt.Errorf("invalid service group %q", s.Group)
 	}
 
-	if strings.TrimSpace(s.BinaryPath) == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("failed to locate gymbag binary: %w", err)
+	s.Image = strings.TrimSpace(s.Image)
+	if mgr == ManagerQuadlet && s.Image == "" {
+		s.Image = "ghcr.io/evil-project/gymbag:latest"
+	}
+	if s.Image != "" && containsControlChars(s.Image) {
+		return fmt.Errorf("container image must not contain control characters or newlines")
+	}
+
+	if mgr != ManagerQuadlet {
+		if strings.TrimSpace(s.BinaryPath) == "" {
+			exe, err := os.Executable()
+			if err != nil {
+				return fmt.Errorf("failed to locate gymbag binary: %w", err)
+			}
+			s.BinaryPath = exe
 		}
-		s.BinaryPath = exe
-	}
-	if err := checkSafePath("binary path", s.BinaryPath); err != nil {
-		return err
-	}
-	if abs, err := filepath.Abs(s.BinaryPath); err == nil {
-		s.BinaryPath = abs
+		if err := checkSafePath("binary path", s.BinaryPath); err != nil {
+			return err
+		}
+		if abs, err := filepath.Abs(s.BinaryPath); err == nil {
+			s.BinaryPath = abs
+		}
 	}
 
 	if strings.TrimSpace(s.ConfigPath) != "" {
@@ -296,6 +311,14 @@ func DefaultUnitPath(mgr ManagerType, name, label string, userScope bool, homeDi
 		return filepath.Join("/etc/rc.d", name), nil
 	case ManagerNetBSDRC:
 		return filepath.Join("/etc/rc.d", name), nil
+	case ManagerQuadlet:
+		if userScope {
+			if homeDir == "" {
+				return "", fmt.Errorf("cannot resolve user quadlet directory without home directory")
+			}
+			return filepath.Join(homeDir, ".config", "containers", "systemd", name+".container"), nil
+		}
+		return filepath.Join("/etc/containers/systemd", name+".container"), nil
 	default:
 		return "", fmt.Errorf("unsupported service manager %q", mgr)
 	}
@@ -371,6 +394,13 @@ func RenderUnit(mgr ManagerType, spec Spec, homeDir string) (RenderedUnit, error
 			FileMode: 0o755,
 			Content:  renderNetBSDRCScript(spec, args),
 		}, nil
+	case ManagerQuadlet:
+		return RenderedUnit{
+			Manager:  mgr,
+			UnitPath: spec.UnitPath,
+			FileMode: 0o644,
+			Content:  renderQuadletUnit(spec),
+		}, nil
 	default:
 		return RenderedUnit{}, fmt.Errorf("unsupported service manager %q", mgr)
 	}
@@ -428,6 +458,62 @@ func renderSystemdUnit(spec Spec, args []string) string {
 	}
 
 	b.WriteString("\n[Install]\n")
+	if spec.UserScope {
+		b.WriteString("WantedBy=default.target\n")
+	} else {
+		b.WriteString("WantedBy=multi-user.target\n")
+	}
+	return b.String()
+}
+
+func renderQuadletUnit(spec Spec) string {
+	var b strings.Builder
+	b.WriteString("[Unit]\n")
+	b.WriteString("Description=" + spec.Description + "\n")
+	b.WriteString("After=network-online.target\n")
+	b.WriteString("Wants=network-online.target\n\n")
+
+	b.WriteString("[Container]\n")
+	b.WriteString("ContainerName=" + spec.Name + "\n")
+	b.WriteString("Image=" + spec.Image + "\n")
+	b.WriteString("AutoUpdate=registry\n")
+
+	if spec.UserScope && !spec.PortsPrivileged {
+		b.WriteString("PublishPort=8080:80\n")
+		b.WriteString("PublishPort=8443:443\n")
+	} else {
+		b.WriteString("PublishPort=80:80\n")
+		b.WriteString("PublishPort=443:443\n")
+		if spec.PortsPrivileged {
+			b.WriteString("AddCapability=NET_BIND_SERVICE\n")
+		}
+	}
+
+	b.WriteString("Environment=GYMBAG_BIND=0.0.0.0\n")
+	b.WriteString("Environment=GYMBAG_CERT_DIR=/app/certs\n")
+	b.WriteString("Environment=GYMBAG_AUTO_HOSTS=off\n")
+	if spec.EnvFile != "" {
+		b.WriteString("EnvironmentFile=" + quoteSystemdValue(spec.EnvFile) + "\n")
+	}
+
+	if spec.ConfigPath != "" {
+		cfgDir := filepath.Dir(spec.ConfigPath)
+		cfgBase := filepath.Base(spec.ConfigPath)
+		b.WriteString("Volume=" + quoteSystemdValue(cfgDir) + ":/app/config:ro,Z\n")
+		execCmd := "run --config " + quoteSystemdValue("/app/config/"+cfgBase)
+		if spec.Watch {
+			execCmd += " --watch"
+		}
+		b.WriteString("Exec=" + execCmd + "\n")
+	}
+
+	b.WriteString("Volume=" + spec.Name + "-certs.volume:/app/certs:Z\n\n")
+
+	b.WriteString("[Service]\n")
+	b.WriteString("Restart=on-failure\n")
+	b.WriteString("RestartSec=5s\n\n")
+
+	b.WriteString("[Install]\n")
 	if spec.UserScope {
 		b.WriteString("WantedBy=default.target\n")
 	} else {

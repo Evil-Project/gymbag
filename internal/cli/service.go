@@ -58,6 +58,7 @@ func runServiceAction(action string, args []string, stdout, stderr io.Writer) in
 		unitPath     string
 		serviceUser  string
 		serviceGroup string
+		image        string
 		userScope    bool
 		systemScope  bool
 		watch        bool
@@ -67,8 +68,8 @@ func runServiceAction(action string, args []string, stdout, stderr io.Writer) in
 		force        bool
 	)
 
-	fs.StringVar(&mgrType, "t", "auto", "Service manager type: auto, systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, or netbsd-rc")
-	fs.StringVar(&mgrType, "type", "auto", "Service manager type: auto, systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, or netbsd-rc")
+	fs.StringVar(&mgrType, "t", "auto", "Service manager type: auto, systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc, or quadlet")
+	fs.StringVar(&mgrType, "type", "auto", "Service manager type: auto, systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc, or quadlet")
 	fs.StringVar(&name, "n", "gymbag", "Service name")
 	fs.StringVar(&name, "name", "gymbag", "Service name")
 	fs.StringVar(&label, "label", "", "Launchd service label (default io.gymbag.<name>)")
@@ -83,6 +84,7 @@ func runServiceAction(action string, args []string, stdout, stderr io.Writer) in
 	fs.StringVar(&unitPath, "output", "", "Alias for --unit-path")
 	fs.StringVar(&serviceUser, "service-user", "", "Run-as user for system-level service")
 	fs.StringVar(&serviceGroup, "service-group", "", "Run-as group for system-level service")
+	fs.StringVar(&image, "image", "", "Container image for quadlet service (default ghcr.io/evil-project/gymbag:latest)")
 	fs.BoolVar(&userScope, "user", false, "Use user-level service scope (systemd --user / launchd LaunchAgents)")
 	fs.BoolVar(&systemScope, "system", false, "Use system-wide service scope")
 	fs.BoolVar(&watch, "watch", true, "Pass --watch to gymbag run for automatic config reload")
@@ -133,6 +135,7 @@ func runServiceAction(action string, args []string, stdout, stderr io.Writer) in
 		UnitPath:   unitPath,
 		User:       serviceUser,
 		Group:      serviceGroup,
+		Image:      image,
 		UserScope:  resolvedUserScope,
 		Watch:      watch,
 	}
@@ -295,7 +298,7 @@ func printServiceUsage(w io.Writer) {
   gymbag service <command> [flags]
 
 Commands:
-  install     Generate and register a system service (systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc)
+  install     Generate and register a system service (systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc, quadlet)
   start       Start the registered service
   stop        Stop the registered service
   restart     Restart the registered service
@@ -307,10 +310,11 @@ Examples:
   gymbag service install --config Gymbagfile             # Register user/system service (auto-detected)
   gymbag service start                                   # Start the registered service
   gymbag service install --type systemd --system --start # Install & start system-wide systemd unit
+  gymbag service render --type quadlet --user            # Preview a rootless Podman Quadlet unit
   gymbag service render --type freebsd-rc                # Preview a FreeBSD rc.d script on any OS
 
 Flags:
-  -t, --type <mgr>            Service manager: auto, systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc
+  -t, --type <mgr>            Service manager: auto, systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc, quadlet
   -n, --name <name>           Service name (default gymbag)
       --label <id>            launchd label (default io.gymbag.<name>)
   -c, --config <path>         Path to Gymbagfile, Caddyfile, or JSON config
@@ -321,7 +325,8 @@ Flags:
   -o, --output <path>         Override target unit/plist/script file path
       --service-user <user>   Run-as user for system-level service
       --service-group <grp>   Run-as group for system-level service
-      --user                  Register/control user-level service (systemd --user / LaunchAgents)
+      --image <ref>           Container image for quadlet service (default ghcr.io/evil-project/gymbag:latest)
+      --user                  Register/control user-level service (systemd --user / LaunchAgents / rootless Quadlet)
       --system                Register/control system-wide service
       --watch                 Enable config hot-reload via --watch (default true)
       --enable                Enable service on boot during install (default true)

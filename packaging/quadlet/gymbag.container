@@ -1,0 +1,25 @@
+[Unit]
+Description=Gymbag HTTPS Reverse Proxy & Proof-of-Work WAF (Podman Quadlet)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=gymbag
+Image=ghcr.io/evil-project/gymbag:latest
+AutoUpdate=registry
+PublishPort=80:80
+PublishPort=443:443
+AddCapability=NET_BIND_SERVICE
+Environment=GYMBAG_BIND=0.0.0.0
+Environment=GYMBAG_CERT_DIR=/app/certs
+Environment=GYMBAG_AUTO_HOSTS=off
+Volume=/etc/gymbag:/app/config:ro,Z
+Volume=gymbag-certs.volume:/app/certs:Z
+Exec=run --config /app/config/Gymbagfile --watch
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

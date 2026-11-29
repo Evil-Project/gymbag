@@ -76,6 +76,9 @@ func TestDetectManagerWith(t *testing.T) {
 		"rcctl":      ManagerOpenBSDRC,
 		"netbsd":     ManagerNetBSDRC,
 		"netbsd-rc":  ManagerNetBSDRC,
+		"quadlet":    ManagerQuadlet,
+		"podman":     ManagerQuadlet,
+		"podman-quadlet": ManagerQuadlet,
 	} {
 		got, err := ParseManagerType(raw)
 		if err != nil || got != want {
@@ -247,6 +250,60 @@ func TestRenderUnitsAllManagers(t *testing.T) {
 			t.Fatalf("netbsd rc.d script missing %q:\n%s", want, nbsdUnit.Content)
 		}
 	}
+
+	// 9. Podman Quadlet system unit
+	qSysSpec := baseSpec
+	qSysSpec.EnvFile = "/etc/gymbag/.env"
+	qSysUnit, err := RenderUnit(ManagerQuadlet, qSysSpec, home)
+	if err != nil {
+		t.Fatalf("RenderUnit quadlet system failed: %v", err)
+	}
+	if qSysUnit.FileMode != 0o644 || qSysUnit.UnitPath != "/etc/containers/systemd/gymbag.container" {
+		t.Fatalf("unexpected quadlet system metadata: mode=%v path=%s", qSysUnit.FileMode, qSysUnit.UnitPath)
+	}
+	for _, want := range []string{
+		"[Container]",
+		"ContainerName=gymbag",
+		"Image=ghcr.io/evil-project/gymbag:latest",
+		"PublishPort=80:80",
+		"PublishPort=443:443",
+		"AddCapability=NET_BIND_SERVICE",
+		"EnvironmentFile=/etc/gymbag/.env",
+		"Volume=/etc/gymbag:/app/config:ro,Z",
+		"Exec=run --config /app/config/Gymbagfile --watch",
+		"Volume=gymbag-certs.volume:/app/certs:Z",
+		"WantedBy=multi-user.target",
+	} {
+		if !strings.Contains(qSysUnit.Content, want) {
+			t.Fatalf("quadlet system unit missing %q:\n%s", want, qSysUnit.Content)
+		}
+	}
+
+	// 10. Podman Quadlet rootless user unit
+	qUserSpec := baseSpec
+	qUserSpec.UserScope = true
+	qUserSpec.PortsPrivileged = false
+	qUserSpec.Image = "ghcr.io/evil-project/gymbag:0.2.0"
+	qUserUnit, err := RenderUnit(ManagerQuadlet, qUserSpec, home)
+	if err != nil {
+		t.Fatalf("RenderUnit quadlet user failed: %v", err)
+	}
+	if qUserUnit.UnitPath != "/home/alice/.config/containers/systemd/gymbag.container" {
+		t.Fatalf("unexpected quadlet user path: %s", qUserUnit.UnitPath)
+	}
+	for _, want := range []string{
+		"Image=ghcr.io/evil-project/gymbag:0.2.0",
+		"PublishPort=8080:80",
+		"PublishPort=8443:443",
+		"WantedBy=default.target",
+	} {
+		if !strings.Contains(qUserUnit.Content, want) {
+			t.Fatalf("quadlet user unit missing %q:\n%s", want, qUserUnit.Content)
+		}
+	}
+	if strings.Contains(qUserUnit.Content, "AddCapability=NET_BIND_SERVICE") {
+		t.Fatalf("unexpected NET_BIND_SERVICE in unprivileged rootless quadlet:\n%s", qUserUnit.Content)
+	}
 }
 
 func TestRenderUnitRejectsUnsafeNamesAndPaths(t *testing.T) {
@@ -264,6 +321,14 @@ func TestRenderUnitRejectsUnsafeNamesAndPaths(t *testing.T) {
 	}
 	if _, err := RenderUnit(ManagerSystemd, badPath, "/home/u"); err == nil {
 		t.Fatalf("expected error for newline in binary path")
+	}
+
+	badImage := Spec{
+		Name:  "gymbag",
+		Image: "ghcr.io/evil-project/gymbag:latest\nExec=/bin/sh",
+	}
+	if _, err := RenderUnit(ManagerQuadlet, badImage, "/home/u"); err == nil {
+		t.Fatalf("expected error for newline in quadlet image")
 	}
 }
 
@@ -490,5 +555,55 @@ func TestInstallControlAndUninstallWithMockRunner(t *testing.T) {
 	}
 	if _, err := os.Stat(nbsdConfPath); !os.IsNotExist(err) {
 		t.Fatalf("expected netbsd rc.conf.d file removed on uninstall")
+	}
+
+	// Podman Quadlet user install (daemon-reload + start, no enable) + restart + uninstall
+	calls = nil
+	qUnitPath := filepath.Join(tmp, "quadlet", "gymbag-q.container")
+	qOpts := Options{
+		Manager: ManagerQuadlet,
+		HomeDir: home,
+		UID:     1000,
+		Enable:  true,
+		Start:   true,
+		Runner:  runner,
+		Spec: Spec{
+			Name:       "gymbag-q",
+			ConfigPath: cfgPath,
+			UnitPath:   qUnitPath,
+			UserScope:  true,
+			Watch:      true,
+		},
+	}
+	if _, err := Install(context.Background(), qOpts); err != nil {
+		t.Fatalf("Install quadlet failed: %v", err)
+	}
+	wantQuadlet := []string{
+		"systemctl --user daemon-reload",
+		"systemctl --user start gymbag-q.service",
+	}
+	if strings.Join(calls, "|") != strings.Join(wantQuadlet, "|") {
+		t.Fatalf("unexpected quadlet install calls: got %v, want %v", calls, wantQuadlet)
+	}
+	calls = nil
+	if _, err := Control(context.Background(), "restart", qOpts); err != nil {
+		t.Fatalf("Control quadlet restart failed: %v", err)
+	}
+	if len(calls) != 1 || calls[0] != "systemctl --user restart gymbag-q.service" {
+		t.Fatalf("unexpected quadlet restart calls: %v", calls)
+	}
+	calls = nil
+	if _, err := Uninstall(context.Background(), qOpts); err != nil {
+		t.Fatalf("Uninstall quadlet failed: %v", err)
+	}
+	wantQuadletUninstall := []string{
+		"systemctl --user stop gymbag-q.service",
+		"systemctl --user daemon-reload",
+	}
+	if strings.Join(calls, "|") != strings.Join(wantQuadletUninstall, "|") {
+		t.Fatalf("unexpected quadlet uninstall calls: got %v, want %v", calls, wantQuadletUninstall)
+	}
+	if _, err := os.Stat(qUnitPath); !os.IsNotExist(err) {
+		t.Fatalf("expected quadlet unit file removed after uninstall")
 	}
 }

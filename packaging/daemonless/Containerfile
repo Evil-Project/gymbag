@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+
+WORKDIR /src
+COPY go.mod ./
+COPY cmd ./cmd
+COPY internal ./internal
+
+ARG TARGETARCH=amd64
+ARG VERSION=0.2.0
+RUN CGO_ENABLED=0 GOOS=freebsd GOARCH=${TARGETARCH} go build \
+    -trimpath \
+    -ldflags="-s -w -X gymbag/internal/cli.Version=${VERSION}" \
+    -o /out/gymbag ./cmd/gymbag
+
+# Keep this stage free of RUN instructions so Linux Buildx can cross-build
+# freebsd/amd64 and freebsd/arm64 images cleanly without FreeBSD emulation.
+ARG BASE_IMAGE=ghcr.io/daemonless/base-exec:15
+FROM ${BASE_IMAGE}
+
+ARG VERSION=0.2.0
+LABEL org.opencontainers.image.title="Gymbag" \
+      org.opencontainers.image.description="Single-binary HTTP/HTTPS, SSH & Minecraft PoW Gateway (FreeBSD native OCI)" \
+      org.opencontainers.image.source="https://github.com/Evil-Project/gymbag" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}" \
+      io.daemonless.name="gymbag" \
+      io.daemonless.category="networking" \
+      io.daemonless.ports="80,443,8443" \
+      io.daemonless.volumes="/config"
+
+COPY --from=builder --chmod=0755 /out/gymbag /usr/local/bin/gymbag
+COPY --chmod=0644 Gymbagfile /usr/local/share/gymbag/Gymbagfile.sample
+COPY --chmod=0755 packaging/daemonless/root/daemonless/init.d/20-gymbag-init /daemonless/init.d/20-gymbag-init
+
+WORKDIR /config
+
+ENV GYMBAG_BIND=0.0.0.0 \
+    GYMBAG_CONFIG=/config/Gymbagfile \
+    GYMBAG_CERT_DIR=/config/certs \
+    GYMBAG_AUTO_HOSTS=off
+
+EXPOSE 80 443 8443
+VOLUME ["/config"]
+
+CMD ["/usr/local/bin/gymbag", "run", "--config", "/config/Gymbagfile"]

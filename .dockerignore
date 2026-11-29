@@ -4,7 +4,14 @@ certs
 *.pem
 *_test.go
 README.md
+readme
+docs
 compose.yaml
 Dockerfile
+Containerfile
 .dockerignore
+flake.nix
+flake.lock
+default.nix
+nix
 /gymbag

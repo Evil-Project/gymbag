@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+mkdir -p /config /config/certs
+
+if [ ! -f /config/Gymbagfile ] && [ -f /usr/local/share/gymbag/Gymbagfile.sample ]; then
+    cp /usr/local/share/gymbag/Gymbagfile.sample /config/Gymbagfile
+fi
+
+if [ "$(id -u)" = "0" ]; then
+    chown -R "${PUID:-1000}:${PGID:-1000}" /config /config/certs 2>/dev/null || true
+fi
