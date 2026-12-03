@@ -220,6 +220,17 @@ func TestRuntimeAutheliaForwardAuthExecution(t *testing.T) {
 	if recAdmin.Code != http.StatusUnauthorized || authCalls != 1 {
 		t.Fatalf("expected /admin/users to hit route auth and return 401, got code=%d auth=%d", recAdmin.Code, authCalls)
 	}
+	// Paths that backends resolve to /admin/users must hit the /admin/* route auth too.
+	for _, p := range []string{"//admin/users", "/./admin/users", "/%2e/admin/users", "/admin%5Cusers", "/public/%2e%2e/admin/users"} {
+		authCalls, upstreamCalls = 0, 0
+		recNC := send("portal.example.com", http.MethodGet, p, map[string]string{"Accept": "application/json"})
+		if upstreamCalls != 0 || (recNC.Code != http.StatusUnauthorized && recNC.Code != http.StatusForbidden) {
+			t.Fatalf("expected %s to be stopped by route auth or the WAF, got code=%d auth=%d up=%d", p, recNC.Code, authCalls, upstreamCalls)
+		}
+		if recNC.Code == http.StatusUnauthorized && authCalls != 1 {
+			t.Fatalf("expected %s to call route auth once, got auth=%d", p, authCalls)
+		}
+	}
 	// A newline in the path must never reach the unauthenticated site upstream: regex routers in PHP, Python,
 	// and Ruby let `$` match before a trailing "\n", so the backend would serve "/admin/users". The WAF shape
 	// rule rejects such paths before route and auth matching.

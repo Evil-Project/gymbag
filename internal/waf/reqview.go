@@ -6,6 +6,8 @@ import (
 	"net/textproto"
 	"net/url"
 	"strings"
+
+	"gymbag/internal/config"
 )
 
 // reqView provides a zero-allocation, lazy-cached view of either a live *http.Request
@@ -25,6 +27,8 @@ type reqView struct {
 	ua              string
 	lowerUALoaded   bool
 	lowerUA         string
+	matchPathLoaded bool
+	matchPath       string
 	lowerPathLoaded bool
 	lowerPath       string
 	decodedQLoaded  bool
@@ -174,9 +178,19 @@ func (v *reqView) getLowerUA() string {
 	return v.lowerUA
 }
 
+// getMatchPath returns the canonical path that rule and detector path matching use, so "//wp-admin" or
+// "/./wp-admin" cannot dodge a "/wp-admin*" rule. The shape rule and internal allowlists keep the raw path.
+func (v *reqView) getMatchPath() string {
+	if !v.matchPathLoaded {
+		v.matchPath = config.CanonicalMatchPath(v.path)
+		v.matchPathLoaded = true
+	}
+	return v.matchPath
+}
+
 func (v *reqView) getLowerPath() string {
 	if !v.lowerPathLoaded {
-		v.lowerPath = asciiLowerIfNeeded(v.path)
+		v.lowerPath = asciiLowerIfNeeded(v.getMatchPath())
 		v.lowerPathLoaded = true
 	}
 	return v.lowerPath

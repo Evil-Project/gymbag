@@ -607,3 +607,19 @@ func TestRequestShapeRuleRejectsControlCharactersInPath(t *testing.T) {
 		t.Errorf("shape rule denied %+v with decision %+v, want allow", allowed, *d)
 	}
 }
+
+// Rule paths match the canonical path, so "//wp-admin" or "/./wp-admin" cannot dodge a "/wp-admin*" block rule.
+func TestCustomRulePathsMatchCanonicalPath(t *testing.T) {
+	rule := NewCustomRulesRule([]config.CustomRule{
+		{Name: "block-wp-admin", Action: config.RuleActionBlock, Paths: []string{"/wp-admin*", "/xmlrpc.php"}},
+	}, nil, "")
+	for _, p := range []string{"/wp-admin/install.php", "//wp-admin/install.php", "/./wp-admin/", "/wp-admin\\setup.php", "//xmlrpc.php", "/./xmlrpc.php"} {
+		d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: "/x"})
+		if d == nil || d.Action != ActionDeny {
+			t.Errorf("block rule did not match path %q", p)
+		}
+	}
+	if d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: "/blog/wp-admin-tips", RawTarget: "/x"}); d != nil {
+		t.Errorf("block rule matched unrelated path, decision %+v", *d)
+	}
+}

@@ -27,3 +27,29 @@ func TestCompilePathMatcherGlobSpansNewlines(t *testing.T) {
 		}
 	}
 }
+
+// Matching uses the path the way most backends resolve it, so "//admin" or "/./admin" cannot dodge "/admin/*".
+func TestCanonicalMatchPath(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"/", "/"},
+		{"/admin/users", "/admin/users"},
+		{"/admin/users/", "/admin/users/"},
+		{"//admin/users", "/admin/users"},
+		{"/admin//users", "/admin/users"},
+		{"/./admin/users", "/admin/users"},
+		{"/admin/./users", "/admin/users"},
+		{"/public/../admin/users", "/admin/users"},
+		{"/admin\\users", "/admin/users"},
+		{"/\\admin/users", "/admin/users"},
+		{"/admin/.", "/admin/"},
+		{"/admin/..", "/"},
+		{"/.", "/"},
+		{"/.well-known/acme-challenge/x", "/.well-known/acme-challenge/x"},
+		{"*", "*"},
+	}
+	for _, tc := range tests {
+		if got := CanonicalMatchPath(tc.in); got != tc.want {
+			t.Errorf("CanonicalMatchPath(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

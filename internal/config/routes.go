@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net/http"
+	pathpkg "path"
 	"regexp"
 	"strings"
 )
@@ -239,6 +240,29 @@ func CompilePathMatcher(pattern string) (func(string) bool, error) {
 		}
 		return func(s string) bool { return s == p }, nil
 	}
+}
+
+// CanonicalMatchPath returns the form of a request path that route, auth, and WAF rule matching use: '\' counts
+// as '/', runs of '/' are merged, and "." and ".." segments are resolved, the way nginx (merge_slashes), Apache,
+// Tomcat, Rails, and IIS resolve a path before routing it. A trailing slash is kept. Requests are still forwarded
+// with their original path; this only stops "//admin/users" or "/./admin/users" from slipping past an "/admin/*"
+// matcher while the backend serves them as "/admin/users".
+func CanonicalMatchPath(p string) string {
+	if !strings.HasPrefix(p, "/") || !needsCanonicalPath(p) {
+		return p
+	}
+	p = strings.ReplaceAll(p, "\\", "/")
+	trailing := strings.HasSuffix(p, "/") || strings.HasSuffix(p, "/.") || strings.HasSuffix(p, "/..")
+	cleaned := pathpkg.Clean(p)
+	if trailing && cleaned != "/" {
+		cleaned += "/"
+	}
+	return cleaned
+}
+
+func needsCanonicalPath(p string) bool {
+	return strings.Contains(p, "//") || strings.Contains(p, "/./") || strings.Contains(p, "/../") ||
+		strings.ContainsRune(p, '\\') || strings.HasSuffix(p, "/.") || strings.HasSuffix(p, "/..")
 }
 
 // ApplyStripPrefix removes prefix from path. The result always starts with "/".

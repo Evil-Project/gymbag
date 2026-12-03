@@ -305,13 +305,14 @@ func (cr *compiledCustomRule) matchesView(v *reqView) bool {
 		}
 	}
 	if cr.hasPaths {
+		matchPath := v.getMatchPath()
 		matched := false
 		if cr.exactPaths != nil {
-			_, matched = cr.exactPaths[v.path]
+			_, matched = cr.exactPaths[matchPath]
 		}
 		if !matched {
 			for i := range cr.paths {
-				if cr.paths[i].match(v.path) {
+				if cr.paths[i].match(matchPath) {
 					matched = true
 					break
 				}
