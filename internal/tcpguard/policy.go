@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"gymbag/internal/clientip"
 	"gymbag/internal/config"
 	"gymbag/internal/store"
 	"gymbag/internal/waf"
@@ -165,7 +166,7 @@ func (e *PolicyEngine) Evaluate(ctx context.Context, info ConnInfo) waf.Decision
 
 	// 3. Per-service per-IP rate limiter.
 	if e.rateCounter != nil && e.policy.RateLimit > 0 && e.policy.RateWindow > 0 {
-		key := "tcp:" + e.service + ":" + info.ClientIP
+		key := "tcp:" + e.service + ":" + clientip.RateLimitKey(info.ClientIP)
 		if count, err := e.rateCounter.Increment(ctx, key, e.policy.RateWindow); err == nil && count > e.policy.RateLimit {
 			return waf.Deny("rate", http.StatusTooManyRequests)
 		}

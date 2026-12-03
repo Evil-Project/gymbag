@@ -42,3 +42,21 @@ func TestResolve(t *testing.T) {
 		t.Errorf("Resolve without trusted proxies = %q, want the peer", got)
 	}
 }
+
+func TestRateLimitKey(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"203.0.113.7", "203.0.113.7"},
+		{"2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::/64"},
+		{"2001:db8:1:2::1", "2001:db8:1:2::/64"},
+		{"2001:db8:1:3::1", "2001:db8:1:3::/64"},
+		{"fe80::1%eth0", "fe80::/64"},
+		{"::ffff:203.0.113.7", "203.0.113.7"},
+		{"not-an-ip", "not-an-ip"},
+		{"", ""},
+	}
+	for _, tc := range tests {
+		if got := RateLimitKey(tc.in); got != tc.want {
+			t.Errorf("RateLimitKey(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package waf
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -660,5 +661,24 @@ func TestClearanceCookieNeverOutranksThreatBlock(t *testing.T) {
 	}
 	if d := BuildSiteEngineWithIntel(site, st, tokens, intelStub, "verify").Decide(ctx, req); d.Action != ActionAllow {
 		t.Fatalf("cleared threat IP got %+v in verify mode, want allow", d)
+	}
+}
+
+// Rotating through addresses in one IPv6 /64 must not reset the per-client rate limit.
+func TestRateLimitCountsIPv6PerSlash64(t *testing.T) {
+	ctx := context.Background()
+	rule := NewRateLimitRule(store.NewMemoryStore(), "app.example.com", 3, 60)
+	deny := 0
+	for i := 1; i <= 6; i++ {
+		ip := fmt.Sprintf("2001:db8:1:2::%x", i)
+		if d := rule.Evaluate(ctx, IncomingRequest{Method: "GET", Path: "/", RawTarget: "/", ClientIP: ip}); d != nil && d.Action == ActionDeny {
+			deny++
+		}
+	}
+	if deny != 3 {
+		t.Fatalf("6 requests from one /64 with limit 3: %d denied, want 3", deny)
+	}
+	if d := rule.Evaluate(ctx, IncomingRequest{Method: "GET", Path: "/", RawTarget: "/", ClientIP: "2001:db8:1:3::1"}); d != nil {
+		t.Fatalf("a different /64 shares the exhausted limit: %+v", *d)
 	}
 }

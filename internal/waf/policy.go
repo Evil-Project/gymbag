@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"gymbag/internal/clientip"
 	"gymbag/internal/config"
 	"gymbag/internal/store"
 )
@@ -208,7 +209,7 @@ func (r *RateLimitRule) Evaluate(ctx context.Context, req IncomingRequest) *Deci
 }
 
 func (r *RateLimitRule) evaluateView(ctx context.Context, v *reqView) *Decision {
-	key := r.keyPrefix + v.clientIP
+	key := r.keyPrefix + clientip.RateLimitKey(v.clientIP)
 	count, err := r.counter.Increment(ctx, key, r.windowSeconds)
 	if err == nil && count > r.limit {
 		d := Deny("rate", http.StatusTooManyRequests)

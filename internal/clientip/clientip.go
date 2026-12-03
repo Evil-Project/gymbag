@@ -70,6 +70,23 @@ func ParseAddr(s string) (netip.Addr, bool) {
 	return addr.Unmap().WithZone(""), true
 }
 
+// RateLimitKey returns the key per-client rate limits count under: the address itself for IPv4, and its /64 prefix
+// for IPv6. A single customer usually controls a whole /64, so keying on the full IPv6 address would let it rotate
+// through 2^64 source addresses and start a fresh rate-limit window with every request.
+func RateLimitKey(ip string) string {
+	if strings.IndexByte(ip, ':') < 0 {
+		return ip
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if addr.Is4In6() {
+		return addr.Unmap().String()
+	}
+	return netip.PrefixFrom(addr.WithZone(""), 64).Masked().String()
+}
+
 func inPrefixes(addr netip.Addr, prefixes []netip.Prefix) bool {
 	for _, p := range prefixes {
 		if p.Contains(addr) {
