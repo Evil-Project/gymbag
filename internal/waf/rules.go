@@ -133,7 +133,13 @@ func compilePathMatcher(pattern string) pathMatcher {
 	return pathMatcher{kind: pathMatchExact, token: pattern}
 }
 
-func (m pathMatcher) match(path string) bool {
+// match reports whether the rule pattern matches. lowerPath is the lowercased canonical path used by the literal
+// kinds; regexes get the canonical path in its original case so a pattern can opt out with (?-i).
+func (m pathMatcher) match(path, lowerPath string) bool {
+	if m.kind == pathMatchRegex {
+		return m.re != nil && m.re.MatchString(path)
+	}
+	path = lowerPath
 	switch m.kind {
 	case pathMatchExact:
 		return path == m.token
@@ -145,8 +151,6 @@ func (m pathMatcher) match(path string) bool {
 		return strings.HasSuffix(path, m.token)
 	case pathMatchContains:
 		return strings.Contains(path, m.token)
-	case pathMatchRegex:
-		return m.re != nil && m.re.MatchString(path)
 	default:
 		return false
 	}
@@ -308,14 +312,14 @@ func (cr *compiledCustomRule) matchesView(v *reqView) bool {
 		}
 	}
 	if cr.hasPaths {
-		matchPath := v.getLowerPath()
+		lowerPath := v.getLowerPath()
 		matched := false
 		if cr.exactPaths != nil {
-			_, matched = cr.exactPaths[matchPath]
+			_, matched = cr.exactPaths[lowerPath]
 		}
 		if !matched {
 			for i := range cr.paths {
-				if cr.paths[i].match(matchPath) {
+				if cr.paths[i].match(v.getMatchPath(), lowerPath) {
 					matched = true
 					break
 				}

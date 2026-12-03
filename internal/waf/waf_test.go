@@ -583,7 +583,7 @@ func TestVPNProxyIPSuspicionClassification(t *testing.T) {
 func TestWildcardMatchersSpanNewlines(t *testing.T) {
 	pm := compilePathMatcher("/api/*/export*")
 	for _, p := range []string{"/api/v1/export", "/api/v1/export\n", "/api/v1\n/export", "/api/v1/export\r\n.csv"} {
-		if !pm.match(p) {
+		if !pm.match(p, p) {
 			t.Errorf("path matcher /api/*/export* did not match %q", p)
 		}
 	}
@@ -634,6 +634,16 @@ func TestCustomRulePathsIgnoreCase(t *testing.T) {
 		d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: "/x"})
 		if d == nil || d.Action != ActionDeny {
 			t.Errorf("block rule did not match path %q", p)
+		}
+	}
+	// A regex can opt back into case-sensitive matching with (?-i).
+	caseRule := NewCustomRulesRule([]config.CustomRule{
+		{Name: "exact-case", Action: config.RuleActionBlock, Paths: []string{"~(?-i)^/Admin/"}},
+	}, nil, "")
+	for p, want := range map[string]bool{"/Admin/x": true, "//Admin/x": true, "/admin/x": false, "/ADMIN/x": false} {
+		d := caseRule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: "/x"})
+		if got := d != nil && d.Action == ActionDeny; got != want {
+			t.Errorf("(?-i) rule on %q: blocked = %v, want %v", p, got, want)
 		}
 	}
 }
