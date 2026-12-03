@@ -636,3 +636,29 @@ func TestCustomRulePathsIgnoreCase(t *testing.T) {
 		}
 	}
 }
+
+// A clearance cookie must not let a threat-intel IP past a custom verify rule while ip_security_action is block.
+func TestClearanceCookieNeverOutranksThreatBlock(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemoryStore()
+	tokens := NewClearanceTokens([]byte("secret"), 60)
+	intelStub := &stubIntel{threatIPs: map[string]bool{"185.220.101.5": true}}
+	wafCfg := config.DefaultSiteWAFConfig()
+	wafCfg.Rules = []config.CustomRule{{Action: config.RuleActionVerify, Paths: []string{"/*"}}}
+	site := config.SiteConfig{Domain: "app.example.com", Upstreams: []string{"http://localhost:3000"}, Protect: true, WAF: wafCfg}
+	req := IncomingRequest{
+		Method:    "GET",
+		Host:      "app.example.com",
+		Path:      "/",
+		RawTarget: "/",
+		ClientIP:  "185.220.101.5",
+		Headers:   map[string]string{"user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0", "accept": "text/html"},
+		Cookies:   map[string]string{wafCfg.CookieName: tokens.Issue("app.example.com", "185.220.101.5", 60)},
+	}
+	if d := BuildSiteEngineWithIntel(site, st, tokens, intelStub, "block").Decide(ctx, req); d.Action != ActionDeny {
+		t.Fatalf("cleared threat IP got %+v in block mode, want deny", d)
+	}
+	if d := BuildSiteEngineWithIntel(site, st, tokens, intelStub, "verify").Decide(ctx, req); d.Action != ActionAllow {
+		t.Fatalf("cleared threat IP got %+v in verify mode, want allow", d)
+	}
+}

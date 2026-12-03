@@ -11,6 +11,7 @@ import (
 
 	"gymbag/internal/config"
 	"gymbag/internal/store"
+	"gymbag/internal/waf"
 )
 
 // A malformed handshake must go through the same policy as a login before a verify link is issued: otherwise a
@@ -61,5 +62,42 @@ func TestMinecraftMalformedHandshakeIsEvaluatedFirst(t *testing.T) {
 		if got := strings.Contains(out, "://"); got != (i <= mcCfg.RateLimit) {
 			t.Fatalf("garbage connection %d from one IP: verify link = %v, want %v (rate limit %d)", i, got, i <= mcCfg.RateLimit, mcCfg.RateLimit)
 		}
+	}
+}
+
+// An IP on a blocklist stays blocked even if it holds a clearance; only an explicit allow rule lets it through.
+func TestClearanceNeverOutranksThreatBlock(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemoryStore()
+	intelStub := &stubIntel{threat: map[string]bool{"198.51.100.66": true}}
+	pol := ServicePolicy{Protect: true, VerifyLevel: config.VerifyLevelAlways}
+	for _, ip := range []string{"198.51.100.66", "203.0.113.10"} {
+		if err := st.SaveClearance(ctx, "ssh", ip, 3600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	threat := ConnInfo{Service: "ssh", ClientIP: "198.51.100.66"}
+
+	eng := NewPolicyEngine("ssh", pol, nil, nil, st, intelStub, "block")
+	if allowed, decided, _ := eng.IsFastAllow(ctx, threat.ClientIP); allowed && decided {
+		t.Fatal("fast path relayed a cleared IP that threat intel blocks")
+	}
+	if d := eng.Evaluate(ctx, threat); d.Action != waf.ActionDeny {
+		t.Fatalf("cleared, blocked threat IP got %+v, want deny", d)
+	}
+	if allowed, decided, _ := eng.IsFastAllow(ctx, "203.0.113.10"); !allowed || !decided {
+		t.Fatal("fast path no longer relays an ordinary cleared IP")
+	}
+
+	verifyRule := []config.CustomRule{{Action: config.RuleActionVerify, IPs: []string{"198.51.100.0/24"}}}
+	if d := NewPolicyEngine("ssh", pol, verifyRule, nil, st, intelStub, "block").Evaluate(ctx, threat); d.Action != waf.ActionDeny {
+		t.Fatalf("custom verify rule let a cleared, blocked threat IP through: %+v", d)
+	}
+	allowRule := []config.CustomRule{{Action: config.RuleActionAllow, IPs: []string{"198.51.100.66"}}}
+	if d := NewPolicyEngine("ssh", pol, allowRule, nil, st, intelStub, "block").Evaluate(ctx, threat); d.Action != waf.ActionAllow {
+		t.Fatalf("explicit allow rule no longer wins over threat intel: %+v", d)
+	}
+	if allowed, decided, _ := NewPolicyEngine("ssh", pol, nil, nil, st, intelStub, "verify").IsFastAllow(ctx, threat.ClientIP); !allowed || !decided {
+		t.Fatal("in verify mode a clearance should satisfy the threat check")
 	}
 }

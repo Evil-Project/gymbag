@@ -106,6 +106,10 @@ func (e *PolicyEngine) IsFastAllow(ctx context.Context, clientIP string) (allowe
 	}
 	if e.gateStore != nil {
 		if _, cleared, err := e.gateStore.IsCleared(ctx, e.service, clientIP); err == nil && cleared {
+			// A clearance never outranks a block: leave blocked threat IPs to Evaluate, which denies them.
+			if e.isBlockedThreat(ctx, clientIP) {
+				return false, false, waf.Decision{}
+			}
 			return true, true, waf.Allow()
 		}
 	}
@@ -142,6 +146,9 @@ func (e *PolicyEngine) Evaluate(ctx context.Context, info ConnInfo) waf.Decision
 			case waf.ActionChallenge:
 				if !e.policy.Protect {
 					return waf.Allow()
+				}
+				if e.isBlockedThreat(ctx, info.ClientIP) {
+					return waf.Deny("threat", http.StatusForbidden)
 				}
 				if e.isCleared(ctx, info.ClientIP) {
 					return waf.Allow()
@@ -204,6 +211,12 @@ func (e *PolicyEngine) Evaluate(ctx context.Context, info ConnInfo) waf.Decision
 	default:
 		return waf.Challenge()
 	}
+}
+
+// isBlockedThreat reports whether clientIP is a threat-intel hit while ip_security_action is "block". Such an IP
+// stays blocked even if it holds a clearance; only an explicit allow rule lets it through.
+func (e *PolicyEngine) isBlockedThreat(ctx context.Context, clientIP string) bool {
+	return e.ipSecurityAction == "block" && e.intel != nil && e.intel.IsThreatIP(ctx, clientIP)
 }
 
 func (e *PolicyEngine) isCleared(ctx context.Context, clientIP string) bool {

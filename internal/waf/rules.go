@@ -384,6 +384,7 @@ type CustomRulesRule struct {
 	rules      []compiledCustomRule
 	tokens     ClearanceManager
 	cookieName string
+	blockIntel IntelProvider // set by BlockThreats
 }
 
 // NewCustomRulesRule pre-compiles custom rules for fast per-request evaluation.
@@ -399,12 +400,20 @@ func NewCustomRulesRule(rules []config.CustomRule, tokens ClearanceManager, cook
 	}
 }
 
+// BlockThreats makes "verify" rules deny threat-intel IPs instead of accepting their clearance cookie. Use it on
+// sites whose ip_security_action is "block": custom rules run before the threat-intel rule, and a clearance must
+// never outrank a block.
+func (r *CustomRulesRule) BlockThreats(intel IntelProvider) *CustomRulesRule {
+	r.blockIntel = intel
+	return r
+}
+
 func (r *CustomRulesRule) Evaluate(ctx context.Context, req IncomingRequest) *Decision {
 	v := newIncomingReqView(&req)
 	return r.evaluateView(ctx, &v)
 }
 
-func (r *CustomRulesRule) evaluateView(_ context.Context, v *reqView) *Decision {
+func (r *CustomRulesRule) evaluateView(ctx context.Context, v *reqView) *Decision {
 	for i := range r.rules {
 		rule := &r.rules[i]
 		if !rule.matchesView(v) {
@@ -418,6 +427,10 @@ func (r *CustomRulesRule) evaluateView(_ context.Context, v *reqView) *Decision 
 			d := Deny("rule", http.StatusForbidden)
 			return &d
 		case config.RuleActionVerify:
+			if r.blockIntel != nil && v.checkThreatIP(ctx, r.blockIntel) {
+				d := Deny("threat", http.StatusForbidden)
+				return &d
+			}
 			// Allow CORS preflight and WAF challenge-completion endpoints so browser PoW succeeds.
 			if v.method == http.MethodOptions || isInternalWAFPublicPath(v.path) {
 				d := Allow()

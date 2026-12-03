@@ -419,7 +419,11 @@ func BuildSiteEngineWithProviders(
 
 	var customRule Rule
 	if len(preRateRules) > 0 {
-		customRule = NewCustomRulesRule(preRateRules, tokens, site.WAF.CookieName)
+		cr := NewCustomRulesRule(preRateRules, tokens, site.WAF.CookieName)
+		if intel != nil && ipSecurityAction == "block" {
+			cr.BlockThreats(intel)
+		}
+		customRule = cr
 	}
 
 	aiDetector := NewAIDetector(site.WAF.CustomAIBots, intel)
