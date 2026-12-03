@@ -13,3 +13,6 @@ key.pem
 # macOS metadata
 .DS_Store
 ._*
+
+# Snyk Code local scan cache
+.dccache
