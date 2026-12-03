@@ -24,6 +24,14 @@ type windowEntry struct {
 
 const rateShardCount = 64
 
+// Size bounds for the in-memory challenge and gate-ticket maps, so a flood of challenge requests or verification
+// attempts cannot grow memory without limit. They sit far above legitimate needs: with the default 300 s TTL,
+// 1<<18 challenges is a sustained ~870 new challenges per second.
+const (
+	defaultMaxChallenges  = 1 << 18
+	defaultMaxGateTickets = 1 << 16
+)
+
 type rateShard struct {
 	mu      sync.Mutex
 	windows map[string]windowEntry
@@ -44,6 +52,9 @@ type MemoryStore struct {
 
 	shards [rateShardCount]rateShard
 	now    func() time.Time
+
+	maxChallenges int
+	maxTickets    int
 }
 
 // NewMemoryStore creates a new in-memory Store using the system clock.
@@ -54,10 +65,12 @@ func NewMemoryStore() *MemoryStore {
 // NewMemoryStoreWithClock creates a MemoryStore with a custom clock function for testing.
 func NewMemoryStoreWithClock(clock func() time.Time) *MemoryStore {
 	m := &MemoryStore{
-		challenges: make(map[string]challengeEntry),
-		tickets:    make(map[string]ticketEntry),
-		clearances: make(map[string]int64),
-		now:        clock,
+		challenges:    make(map[string]challengeEntry),
+		tickets:       make(map[string]ticketEntry),
+		clearances:    make(map[string]int64),
+		now:           clock,
+		maxChallenges: defaultMaxChallenges,
+		maxTickets:    defaultMaxGateTickets,
 	}
 	for i := range m.shards {
 		m.shards[i].windows = make(map[string]windowEntry)
@@ -71,6 +84,9 @@ func (m *MemoryStore) SaveChallenge(_ context.Context, challengeID string, recor
 
 	now := m.now()
 	m.maybeSweepChallengesLocked(now)
+	if _, exists := m.challenges[challengeID]; !exists {
+		makeRoom(m.challenges, m.maxChallenges, func(e challengeEntry) bool { return !e.expiresAt.After(now) })
+	}
 
 	var expiresAt time.Time
 	if ttlSeconds <= 0 {
@@ -122,6 +138,9 @@ func (m *MemoryStore) SaveGateTicket(_ context.Context, token string, ticket Gat
 
 	now := m.now()
 	m.maybeSweepGateLocked(now)
+	if _, exists := m.tickets[token]; !exists {
+		makeRoom(m.tickets, m.maxTickets, func(e ticketEntry) bool { return !e.expiresAt.After(now) })
+	}
 	m.tickets[token] = ticketEntry{
 		ticket:    ticket,
 		expiresAt: now.Add(time.Duration(ttlSeconds) * time.Second),
@@ -237,6 +256,27 @@ func (m *MemoryStore) Increment(_ context.Context, key string, windowSeconds int
 
 func (m *MemoryStore) Close() error {
 	return nil
+}
+
+// makeRoom keeps m below limit entries before a new key is added. It drops expired entries first and, if the map
+// is still full, evicts an arbitrary eighth of the rest (Go randomizes map iteration order). A flood therefore
+// cannot grow memory without bound, and a legitimate user whose entry was evicted just gets a new challenge.
+func makeRoom[V any](m map[string]V, limit int, expired func(V) bool) {
+	if limit <= 0 || len(m) < limit {
+		return
+	}
+	for k, v := range m {
+		if expired(v) {
+			delete(m, k)
+		}
+	}
+	target := limit - limit/8
+	for k := range m {
+		if len(m) < target {
+			break
+		}
+		delete(m, k)
+	}
 }
 
 func (m *MemoryStore) maybeSweepChallengesLocked(now time.Time) {

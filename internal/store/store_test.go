@@ -268,3 +268,41 @@ func TestGateStoreMemoryAndRedis(t *testing.T) {
 		t.Fatalf("Redis IsCleared = (%d, %v, %v), want cleared", rExp, rOK, err)
 	}
 }
+
+// A flood of new challenges or gate tickets must not grow the in-memory maps without bound.
+func TestMemoryStoreBoundsChallengesAndTickets(t *testing.T) {
+	ctx := context.Background()
+	m := NewMemoryStore()
+	m.maxChallenges, m.maxTickets = 64, 32
+
+	for i := 0; i < 1000; i++ {
+		id := fmt.Sprintf("chal-%d", i)
+		if err := m.SaveChallenge(ctx, id, ChallengeRecord{ClientIP: "203.0.113.7", Difficulty: 4}, 300); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.SaveGateTicket(ctx, fmt.Sprintf("tok-%d", i), GateTicket{Service: "ssh", ClientIP: "203.0.113.7"}, 300); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(m.challenges); n > 64 {
+		t.Fatalf("challenge map holds %d entries, want at most 64", n)
+	}
+	if n := len(m.tickets); n > 32 {
+		t.Fatalf("ticket map holds %d entries, want at most 32", n)
+	}
+	if rec, _ := m.GetChallenge(ctx, "chal-999"); rec == nil {
+		t.Fatal("the newest challenge was evicted")
+	}
+	if tk, _ := m.GetGateTicket(ctx, "tok-999"); tk == nil {
+		t.Fatal("the newest ticket was evicted")
+	}
+
+	// Updating an existing challenge (a failed attempt) must not evict anything.
+	before := len(m.challenges)
+	if err := m.SaveChallenge(ctx, "chal-999", ChallengeRecord{ClientIP: "203.0.113.7", Difficulty: 4, Attempts: 1}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.challenges) != before {
+		t.Fatalf("updating an existing challenge changed the map size from %d to %d", before, len(m.challenges))
+	}
+}
