@@ -1674,6 +1674,18 @@ func TestRuntimeSSHOnlyAndAdminHealth(t *testing.T) {
 	waitForTCPReady(t, fmt.Sprintf("127.0.0.1:%d", verifyPort))
 	waitForTCPReady(t, fmt.Sprintf("127.0.0.1:%d", sshPort))
 
+	// DNS rebinding: a page whose hostname now resolves to 127.0.0.1 must not reach the Admin API.
+	rebindReq, _ := http.NewRequest(http.MethodGet, "http://"+adminAddr+"/api/v1/health", nil)
+	rebindReq.Host = "attacker.example"
+	if rebindResp, err := http.DefaultClient.Do(rebindReq); err != nil {
+		t.Fatalf("GET health with foreign Host: %v", err)
+	} else {
+		_ = rebindResp.Body.Close()
+		if rebindResp.StatusCode != http.StatusForbidden {
+			t.Fatalf("Admin API answered a foreign Host with %d, want 403", rebindResp.StatusCode)
+		}
+	}
+
 	resp, err := http.Get("http://" + adminAddr + "/api/v1/health")
 	if err != nil {
 		t.Fatalf("GET health: %v", err)

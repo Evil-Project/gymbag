@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -136,6 +139,40 @@ func NewAdminHandler(ctrl ConfigController) http.Handler {
 		}
 	})
 	return ServerHeaderMiddleware("gymbag", core)
+}
+
+// AdminHostGuard protects the unauthenticated Admin API from web pages. It rejects requests whose Host is not an IP
+// address, "localhost", or the host of adminAddr, which stops DNS rebinding (an attacker's hostname re-resolved to
+// 127.0.0.1 makes the page same-origin with the API), and requests carrying an Origin from another origin. The API
+// has no browser UI, so legitimate clients such as curl and the gymbag CLI are unaffected.
+func AdminHostGuard(adminAddr string, next http.Handler) http.Handler {
+	configured := ""
+	if h, _, err := net.SplitHostPort(adminAddr); err == nil {
+		configured = host.Normalize(h)
+	}
+	allowedHost := func(raw string) bool {
+		h := host.FromHeader(raw)
+		if h == "" {
+			return false
+		}
+		if _, err := netip.ParseAddr(h); err == nil {
+			return true
+		}
+		return h == "localhost" || (configured != "" && h == configured)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !allowedHost(r.Host) {
+			writeAdminError(w, http.StatusForbidden, "forbidden_host", "the Admin API only accepts requests for an IP address, localhost, or the admin_addr host")
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			if u, err := url.Parse(origin); err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
+				writeAdminError(w, http.StatusForbidden, "forbidden_origin", "cross-origin requests to the Admin API are not allowed")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // MinecraftServerStatusProvider is an optional interface implemented by Runtime to report

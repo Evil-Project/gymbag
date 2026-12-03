@@ -1230,7 +1230,7 @@ func (rt *Runtime) Serve(ctx context.Context) error {
 			return fmt.Errorf("failed to bind Admin REST API on %s: %w", cfg.AdminAddr, adminErr)
 		}
 		adminSrv = &http.Server{
-			Handler:           rt.AdminHandler,
+			Handler:           AdminHostGuard(cfg.AdminAddr, rt.AdminHandler),
 			ReadHeaderTimeout: 10 * time.Second,
 		}
 		rt.Logger.Info("Admin REST API listening", "addr", cfg.AdminAddr)
