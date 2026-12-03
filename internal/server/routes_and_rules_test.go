@@ -202,8 +202,8 @@ func TestRuntimeRoutesExecution(t *testing.T) {
 	}
 }
 
-// Redirect templates that start with {path} or {uri} (e.g. nginx `return 301 $uri/;`) must never
-// produce a Location that a browser resolves to another host.
+// Redirect templates must never let request data produce a Location that a browser resolves to another host,
+// e.g. "{path}/" (nginx `return 301 $uri/;`), "{uri}" after strip_prefix, or "{query}".
 func TestRedirectRoutePlaceholdersStayOnSite(t *testing.T) {
 	cfg := config.Default()
 	cfg.Secret = "test-redirect-secret"
@@ -223,6 +223,15 @@ func TestRedirectRoutePlaceholdersStayOnSite(t *testing.T) {
 					Redirect:    &config.RedirectTarget{To: "{uri}", Code: http.StatusFound},
 				},
 				{
+					Path:     "/q",
+					Redirect: &config.RedirectTarget{To: "{query}", Code: http.StatusFound},
+				},
+				{
+					Path:        "/cdn/*",
+					StripPrefix: "/cdn",
+					Redirect:    &config.RedirectTarget{To: "//cdn.example.net{path}", Code: http.StatusFound},
+				},
+				{
 					Path:     "/*",
 					Redirect: &config.RedirectTarget{To: "{path}/", Code: http.StatusMovedPermanently},
 				},
@@ -237,19 +246,22 @@ func TestRedirectRoutePlaceholdersStayOnSite(t *testing.T) {
 	defer rt.Close()
 
 	tests := []struct {
-		target string
-		want   string
+		target   string
+		wantCode int
+		wantLoc  string
 	}{
-		{"/go/docs?x=1", "/docs?x=1"},
-		{"/go//evil.example", "/evil.example"},
-		{"/go/%2F%2Fevil.example", "/evil.example"},
-		{"/go/%5Cevil.example", "/evil.example"},
-		{"/go/%09/evil.example", "/evil.example"},
-		{"/go/%0D%0A/evil.example?x=1", "/evil.example?x=1"},
-		{"/docs", "/docs/"},
-		{"//evil.example", "/evil.example/"},
-		{"/%5C%5Cevil.example", "/evil.example/"},
-		{"/%09/evil.example", "/evil.example/"},
+		{"/go/docs?x=1", http.StatusFound, "/docs?x=1"},
+		{"/go//evil.example", http.StatusFound, "/evil.example"},
+		{"/go/%2F%2Fevil.example", http.StatusFound, "/evil.example"},
+		{"/go/%5Cevil.example", http.StatusFound, "/evil.example"},
+		{"/q?//evil.example", http.StatusFound, "/evil.example"},
+		{"/q?/\\evil.example", http.StatusFound, "/evil.example"},
+		{"/cdn/app.js", http.StatusFound, "//cdn.example.net/app.js"},
+		{"/docs", http.StatusMovedPermanently, "/docs/"},
+		{"//evil.example", http.StatusMovedPermanently, "/evil.example/"},
+		{"/%5C%5Cevil.example", http.StatusMovedPermanently, "/evil.example/"},
+		{"/go/%09/evil.example", http.StatusFound, "/evil.example"},
+		{"/%0D%0A/evil.example", http.StatusMovedPermanently, "/evil.example/"},
 	}
 	for _, tc := range tests {
 		req := httptest.NewRequest(http.MethodGet, tc.target, nil)
@@ -258,12 +270,32 @@ func TestRedirectRoutePlaceholdersStayOnSite(t *testing.T) {
 		addBrowserHeaders(req)
 		rec := httptest.NewRecorder()
 		rt.HTTPSHandler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusFound && rec.Code != http.StatusMovedPermanently {
-			t.Errorf("GET %s status = %d, want a redirect", tc.target, rec.Code)
+		if rec.Code != tc.wantCode {
+			t.Errorf("GET %s status = %d, want %d", tc.target, rec.Code, tc.wantCode)
 			continue
 		}
-		if loc := rec.Header().Get("Location"); loc != tc.want {
-			t.Errorf("GET %s Location = %q, want %q", tc.target, loc, tc.want)
+		if loc := rec.Header().Get("Location"); loc != tc.wantLoc {
+			t.Errorf("GET %s Location = %q, want %q", tc.target, loc, tc.wantLoc)
+		}
+	}
+}
+
+// Browsers drop tab/newline from URLs, so control characters at the start of an expansion must not open a
+// protocol-relative redirect either (the WAF already rejects them in paths; this is the second layer).
+func TestExpandRedirectPlaceholdersStaysOnSite(t *testing.T) {
+	tests := []struct {
+		template, path, query, want string
+	}{
+		{"{path}/", "/\t/evil.example", "", "/evil.example/"},
+		{"{uri}", "/\r\n/evil.example", "x=1", "/evil.example?x=1"},
+		{"{query}", "/", "\\/evil.example", "/evil.example"},
+		{"/{path}", "/docs", "", "/docs"},
+		{"//cdn.example.net{path}", "//app.js", "", "//cdn.example.net//app.js"},
+		{"{scheme}://{host}{uri}", "//docs", "a=1", "https://redir.example.com//docs?a=1"},
+	}
+	for _, tc := range tests {
+		if got := expandRedirectPlaceholders(tc.template, "https", "redir.example.com", tc.path, tc.query); got != tc.want {
+			t.Errorf("expand(%q, path=%q, query=%q) = %q, want %q", tc.template, tc.path, tc.query, got, tc.want)
 		}
 	}
 }

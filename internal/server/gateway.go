@@ -236,7 +236,6 @@ func (g *GatewayHandler) serveCompiledRoute(
 }
 
 func expandRedirectPlaceholders(target, scheme, hostName, effPath, rawQuery string) string {
-	effPath = collapseLeadingSlashes(effPath)
 	uri := effPath
 	if rawQuery != "" {
 		uri += "?" + rawQuery
@@ -248,13 +247,19 @@ func expandRedirectPlaceholders(target, scheme, hostName, effPath, rawQuery stri
 		"{path}", effPath,
 		"{query}", rawQuery,
 	)
-	return repl.Replace(target)
+	expanded := repl.Replace(target)
+	// Request data must not turn a template into a protocol-relative URL. A template the operator wrote as
+	// protocol-relative (e.g. "//cdn.example.net{path}") is kept as written.
+	if collapseLeadingSlashes(target) == target {
+		expanded = collapseLeadingSlashes(expanded)
+	}
+	return expanded
 }
 
 // collapseLeadingSlashes reduces the leading run of '/', '\', and ASCII tab/newline in p to a single '/'.
-// Browsers drop tab/newline from URLs and treat '\' as '/', so request paths such as "//evil.example",
-// "/%5Cevil.example", or "/%09/evil.example" would otherwise turn a redirect template that starts with
-// {path} or {uri} (e.g. nginx `return 301 $uri/;`) into a protocol-relative redirect to another host.
+// Browsers drop tab/newline from URLs and treat '\' as '/', so an expanded redirect such as "//evil.example",
+// "/\evil.example", or "/\t/evil.example" (from templates like "{path}/", "{uri}", or "{query}") would
+// otherwise send the browser to another host.
 func collapseLeadingSlashes(p string) string {
 	trimmed := strings.TrimLeft(p, "/\\\t\r\n")
 	if n := len(p) - len(trimmed); n == 0 || (n == 1 && p[0] == '/') {
