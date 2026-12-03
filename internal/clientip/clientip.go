@@ -87,10 +87,17 @@ func RateLimitKey(ip string) string {
 	return netip.PrefixFrom(addr.WithZone(""), 64).Masked().String()
 }
 
+// inPrefixes reports whether addr is inside one of prefixes. addr is normalized (IPv4-mapped IPv6 unmapped), so an
+// IPv4-mapped prefix such as ::ffff:10.0.0.0/104 is also compared in its IPv4 form.
 func inPrefixes(addr netip.Addr, prefixes []netip.Prefix) bool {
 	for _, p := range prefixes {
 		if p.Contains(addr) {
 			return true
+		}
+		if addr.Is4() && p.Addr().Is4In6() && p.Bits() >= 96 {
+			if netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96).Contains(addr) {
+				return true
+			}
 		}
 	}
 	return false

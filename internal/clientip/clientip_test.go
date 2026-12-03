@@ -38,6 +38,12 @@ func TestResolve(t *testing.T) {
 			t.Errorf("%s: Resolve(%q, %q, %q) = %q, want %q", tc.name, tc.peer, tc.xff, tc.xRealIP, got, tc.want)
 		}
 	}
+	mapped := []netip.Prefix{netip.MustParsePrefix("::ffff:10.0.0.0/104")}
+	for _, peer := range []string{"::ffff:10.0.0.5", "10.0.0.5"} {
+		if got := Resolve(peer, []string{"198.51.100.7"}, "", mapped); got != "198.51.100.7" {
+			t.Errorf("Resolve with IPv4-mapped trusted prefix, peer %q = %q, want 198.51.100.7", peer, got)
+		}
+	}
 	if got := Resolve("10.0.0.5", []string{"1.2.3.4"}, "", nil); got != "10.0.0.5" {
 		t.Errorf("Resolve without trusted proxies = %q, want the peer", got)
 	}
