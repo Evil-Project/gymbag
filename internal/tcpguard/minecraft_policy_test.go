@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +14,17 @@ import (
 	"gymbag/internal/store"
 	"gymbag/internal/waf"
 )
+
+// countingGateStore counts stored gate tickets so tests can tell whether a connection created one.
+type countingGateStore struct {
+	store.GateStore
+	saved atomic.Int32
+}
+
+func (c *countingGateStore) SaveGateTicket(ctx context.Context, token string, ticket store.GateTicket, ttlSeconds int) error {
+	c.saved.Add(1)
+	return c.GateStore.SaveGateTicket(ctx, token, ticket, ttlSeconds)
+}
 
 // A malformed handshake must go through the same policy as a login before a verify link is issued: otherwise a
 // threat-blocked IP could fetch a link, solve it and clear itself, and garbage floods could store tickets unthrottled.
@@ -29,7 +41,8 @@ func TestMinecraftMalformedHandshakeIsEvaluatedFirst(t *testing.T) {
 	mcCfg.RateLimit = 2
 	mcCfg.RateWindow = 60
 
-	proxy := NewMinecraftProxy(mcCfg, config.VerifyServerConfig{}, nil, "block", st, st, intelStub, "203.0.113.200", nil)
+	gates := &countingGateStore{GateStore: st}
+	proxy := NewMinecraftProxy(mcCfg, config.VerifyServerConfig{}, nil, "block", st, gates, intelStub, "203.0.113.200", nil)
 	proxy.dialer = func(context.Context, string, string) (net.Conn, error) {
 		t.Error("a malformed handshake must never be relayed upstream")
 		return nil, errors.New("no upstream")
@@ -62,6 +75,11 @@ func TestMinecraftMalformedHandshakeIsEvaluatedFirst(t *testing.T) {
 		if got := strings.Contains(out, "://"); got != (i <= mcCfg.RateLimit) {
 			t.Fatalf("garbage connection %d from one IP: verify link = %v, want %v (rate limit %d)", i, got, i <= mcCfg.RateLimit, mcCfg.RateLimit)
 		}
+	}
+	// One ticket per link sent: the ordinary client and the two connections within the rate limit. The blocked
+	// and the rate-limited connections must not store one.
+	if n := gates.saved.Load(); n != 3 {
+		t.Fatalf("%d gate tickets stored, want 3 (one per verify link sent)", n)
 	}
 }
 

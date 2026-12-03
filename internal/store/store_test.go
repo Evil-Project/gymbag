@@ -274,12 +274,33 @@ func TestMemoryStoreBoundsChallengesAndTickets(t *testing.T) {
 	ctx := context.Background()
 	m := NewMemoryStore()
 	m.maxChallenges, m.maxTickets = 64, 32
-
-	for i := 0; i < 1000; i++ {
-		id := fmt.Sprintf("chal-%d", i)
-		if err := m.SaveChallenge(ctx, id, ChallengeRecord{ClientIP: "203.0.113.7", Difficulty: 4}, 300); err != nil {
+	saveChallenge := func(id string, attempts, ttl int) {
+		t.Helper()
+		if err := m.SaveChallenge(ctx, id, ChallengeRecord{ClientIP: "203.0.113.7", Difficulty: 4, Attempts: attempts}, ttl); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// Fill the challenge map exactly to its limit; updating an existing entry then must not evict anything.
+	for i := 0; i < 64; i++ {
+		saveChallenge(fmt.Sprintf("chal-%d", i), 0, 300)
+	}
+	if n := len(m.challenges); n != 64 {
+		t.Fatalf("challenge map holds %d entries after 64 saves, want 64", n)
+	}
+	saveChallenge("chal-7", 1, 0)
+	if n := len(m.challenges); n != 64 {
+		t.Fatalf("updating an existing challenge in a full map changed its size to %d", n)
+	}
+	for i := 0; i < 64; i++ {
+		if rec, _ := m.GetChallenge(ctx, fmt.Sprintf("chal-%d", i)); rec == nil {
+			t.Fatalf("updating an existing challenge evicted chal-%d", i)
+		}
+	}
+
+	// Flood both maps with new keys.
+	for i := 64; i < 1000; i++ {
+		saveChallenge(fmt.Sprintf("chal-%d", i), 0, 300)
 		if err := m.SaveGateTicket(ctx, fmt.Sprintf("tok-%d", i), GateTicket{Service: "ssh", ClientIP: "203.0.113.7"}, 300); err != nil {
 			t.Fatal(err)
 		}
@@ -295,14 +316,5 @@ func TestMemoryStoreBoundsChallengesAndTickets(t *testing.T) {
 	}
 	if tk, _ := m.GetGateTicket(ctx, "tok-999"); tk == nil {
 		t.Fatal("the newest ticket was evicted")
-	}
-
-	// Updating an existing challenge (a failed attempt) must not evict anything.
-	before := len(m.challenges)
-	if err := m.SaveChallenge(ctx, "chal-999", ChallengeRecord{ClientIP: "203.0.113.7", Difficulty: 4, Attempts: 1}, 0); err != nil {
-		t.Fatal(err)
-	}
-	if len(m.challenges) != before {
-		t.Fatalf("updating an existing challenge changed the map size from %d to %d", before, len(m.challenges))
 	}
 }

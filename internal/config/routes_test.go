@@ -42,6 +42,7 @@ func TestCanonicalMatchPath(t *testing.T) {
 		{"/admin\\users", "/admin/users"},
 		{"/\\admin/users", "/admin/users"},
 		{"/admin/.", "/admin/"},
+		{"/admin\\.", "/admin/"},
 		{"/admin/..", "/"},
 		{"/.", "/"},
 		{"/.well-known/acme-challenge/x", "/.well-known/acme-challenge/x"},
