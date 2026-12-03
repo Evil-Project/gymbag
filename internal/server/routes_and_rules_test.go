@@ -202,6 +202,105 @@ func TestRuntimeRoutesExecution(t *testing.T) {
 	}
 }
 
+// Redirect templates must never let request data produce a Location that a browser resolves to another host,
+// e.g. "{path}/" (nginx `return 301 $uri/;`), "{uri}" after strip_prefix, or "{query}".
+func TestRedirectRoutePlaceholdersStayOnSite(t *testing.T) {
+	cfg := config.Default()
+	cfg.Secret = "test-redirect-secret"
+	cfg.TLS.Mode = "selfsigned"
+	cfg.TLS.CertDir = t.TempDir()
+	cfg.Intel.IPSecurity = false
+	cfg.Intel.LiveReputation = false
+	cfg.Intel.AIIPList = false
+	cfg.Sites = []config.SiteConfig{
+		{
+			Domain:  "redir.example.com",
+			Protect: false,
+			Routes: []config.RouteConfig{
+				{
+					Path:        "/go/*",
+					StripPrefix: "/go",
+					Redirect:    &config.RedirectTarget{To: "{uri}", Code: http.StatusFound},
+				},
+				{
+					Path:     "/q",
+					Redirect: &config.RedirectTarget{To: "{query}", Code: http.StatusFound},
+				},
+				{
+					Path:        "/cdn/*",
+					StripPrefix: "/cdn",
+					Redirect:    &config.RedirectTarget{To: "//cdn.example.net{path}", Code: http.StatusFound},
+				},
+				{
+					Path:     "/*",
+					Redirect: &config.RedirectTarget{To: "{path}/", Code: http.StatusMovedPermanently},
+				},
+			},
+		},
+	}
+
+	rt, err := BuildRuntime(context.Background(), cfg, RuntimeOptions{})
+	if err != nil {
+		t.Fatalf("BuildRuntime failed: %v", err)
+	}
+	defer rt.Close()
+
+	tests := []struct {
+		target   string
+		wantCode int
+		wantLoc  string
+	}{
+		{"/go/docs?x=1", http.StatusFound, "/docs?x=1"},
+		{"/go//evil.example", http.StatusFound, "/evil.example"},
+		{"/go/%2F%2Fevil.example", http.StatusFound, "/evil.example"},
+		{"/go/%5Cevil.example", http.StatusFound, "/evil.example"},
+		{"/q?//evil.example", http.StatusFound, "/evil.example"},
+		{"/q?/\\evil.example", http.StatusFound, "/evil.example"},
+		{"/cdn/app.js", http.StatusFound, "//cdn.example.net/app.js"},
+		{"/docs", http.StatusMovedPermanently, "/docs/"},
+		{"//evil.example", http.StatusMovedPermanently, "/evil.example/"},
+		{"/%5C%5Cevil.example", http.StatusMovedPermanently, "/evil.example/"},
+		// The WAF shape rule rejects control characters in the path before routing.
+		{"/go/%09/evil.example", http.StatusForbidden, ""},
+		{"/%0D%0A/evil.example", http.StatusForbidden, ""},
+	}
+	for _, tc := range tests {
+		req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+		req.Host = "redir.example.com"
+		req.RemoteAddr = "203.0.113.10:12345"
+		addBrowserHeaders(req)
+		rec := httptest.NewRecorder()
+		rt.HTTPSHandler.ServeHTTP(rec, req)
+		if rec.Code != tc.wantCode {
+			t.Errorf("GET %s status = %d, want %d", tc.target, rec.Code, tc.wantCode)
+			continue
+		}
+		if loc := rec.Header().Get("Location"); loc != tc.wantLoc {
+			t.Errorf("GET %s Location = %q, want %q", tc.target, loc, tc.wantLoc)
+		}
+	}
+}
+
+// Browsers drop tab/newline from URLs, so control characters at the start of an expansion must not open a
+// protocol-relative redirect either (the WAF already rejects them in paths; this is the second layer).
+func TestExpandRedirectPlaceholdersStaysOnSite(t *testing.T) {
+	tests := []struct {
+		template, path, query, want string
+	}{
+		{"{path}/", "/\t/evil.example", "", "/evil.example/"},
+		{"{uri}", "/\r\n/evil.example", "x=1", "/evil.example?x=1"},
+		{"{query}", "/", "\\/evil.example", "/evil.example"},
+		{"/{path}", "/docs", "", "/docs"},
+		{"//cdn.example.net{path}", "//app.js", "", "//cdn.example.net//app.js"},
+		{"{scheme}://{host}{uri}", "//docs", "a=1", "https://redir.example.com//docs?a=1"},
+	}
+	for _, tc := range tests {
+		if got := expandRedirectPlaceholders(tc.template, "https", "redir.example.com", tc.path, tc.query); got != tc.want {
+			t.Errorf("expand(%q, path=%q, query=%q) = %q, want %q", tc.template, tc.path, tc.query, got, tc.want)
+		}
+	}
+}
+
 func TestDynamicAndStaticLocalRuleSources(t *testing.T) {
 	dir := t.TempDir()
 	dynFile := filepath.Join(dir, "dynamic.rules")

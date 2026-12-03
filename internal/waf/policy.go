@@ -19,7 +19,8 @@ func isAllowedHTTPMethod(m string) bool {
 	}
 }
 
-// RequestShapeRule rejects disallowed HTTP verbs, oversized URIs, null bytes, and path traversal.
+// RequestShapeRule rejects disallowed HTTP verbs, oversized URIs, null bytes, control characters in the
+// decoded path, and path traversal.
 type RequestShapeRule struct {
 	maxTargetLength int
 }
@@ -43,7 +44,7 @@ func (r *RequestShapeRule) evaluateView(_ context.Context, v *reqView) *Decision
 		return &d
 	}
 	target := v.getRawTarget()
-	if len(target) > r.maxTargetLength || strings.IndexByte(target, 0) >= 0 || strings.IndexByte(v.path, 0) >= 0 {
+	if len(target) > r.maxTargetLength || strings.IndexByte(target, 0) >= 0 || hasControlByte(v.path) {
 		d := Deny("shape", http.StatusForbidden)
 		return &d
 	}
@@ -56,6 +57,18 @@ func (r *RequestShapeRule) evaluateView(_ context.Context, v *reqView) *Decision
 		return &d
 	}
 	return nil
+}
+
+// hasControlByte reports whether s contains an ASCII control character (0x00-0x1F or 0x7F). Decoded paths
+// such as "/admin%0A" otherwise differ from "/admin" for Gymbag's route and auth matching while backends whose
+// routers let `$` match before a trailing newline (PHP, Python, Ruby) still serve them as "/admin".
+func hasControlByte(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 // hasTraversalFast checks for ".." path segments, "%2e%2e" (case-insensitive), "..\", and "\.."

@@ -576,3 +576,34 @@ func TestVPNProxyIPSuspicionClassification(t *testing.T) {
 		t.Fatalf("verify 2 with VPN IP got %s, want allow", dec.Action)
 	}
 }
+
+// Multi-star globs compile to a regex; "*" must span "\n" there too, or a block rule such as
+// "/api/*/export*" can be sidestepped with "/api/v1/export%0A".
+func TestWildcardMatchersSpanNewlines(t *testing.T) {
+	pm := compilePathMatcher("/api/*/export*")
+	for _, p := range []string{"/api/v1/export", "/api/v1/export\n", "/api/v1\n/export", "/api/v1/export\r\n.csv"} {
+		if !pm.match(p) {
+			t.Errorf("path matcher /api/*/export* did not match %q", p)
+		}
+	}
+	tm := compileTextMatcher("*sqlmap*/*", true)
+	if val := "x sqlmap\n/1.8"; !tm.match(val, strings.ToLower(val)) {
+		t.Errorf("text matcher *sqlmap*/* did not match %q", val)
+	}
+}
+
+// Control characters in the decoded path let "/admin%0A" dodge exact and glob auth/route matchers while
+// newline-tolerant backend routers still serve "/admin", so the shape rule rejects them for every site.
+func TestRequestShapeRuleRejectsControlCharactersInPath(t *testing.T) {
+	rule := NewRequestShapeRule(8192)
+	for _, p := range []string{"/admin\n", "/admin/users\r\n", "/admin/\n/users", "/\t/evil.example", "/a\x00b", "/a\x1fb", "/a\x7fb"} {
+		d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: "/x"})
+		if d == nil || d.Action != ActionDeny {
+			t.Errorf("shape rule allowed path %q, want deny", p)
+		}
+	}
+	allowed := IncomingRequest{Method: "GET", Path: "/notes/café", RawTarget: "/notes/caf%C3%A9?text=line1%0Aline2", Query: "text=line1%0Aline2"}
+	if d := rule.Evaluate(context.Background(), allowed); d != nil {
+		t.Errorf("shape rule denied %+v with decision %+v, want allow", allowed, *d)
+	}
+}

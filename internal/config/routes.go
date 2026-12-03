@@ -230,7 +230,8 @@ func CompilePathMatcher(pattern string) (func(string) bool, error) {
 		for i := range parts {
 			parts[i] = regexp.QuoteMeta(parts[i])
 		}
-		re := regexp.MustCompile("^" + strings.Join(parts, ".*") + "$")
+		// (?s) lets "*" span "\n": otherwise "/admin/users%0A" escapes an "/admin/*" auth route.
+		re := regexp.MustCompile("(?s)^" + strings.Join(parts, ".*") + "$")
 		return re.MatchString, nil
 	default:
 		if !strings.HasPrefix(p, "/") {

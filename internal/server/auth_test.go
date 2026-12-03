@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -219,6 +220,16 @@ func TestRuntimeAutheliaForwardAuthExecution(t *testing.T) {
 	if recAdmin.Code != http.StatusUnauthorized || authCalls != 1 {
 		t.Fatalf("expected /admin/users to hit route auth and return 401, got code=%d auth=%d", recAdmin.Code, authCalls)
 	}
+	// A newline in the path must never reach the unauthenticated site upstream: regex routers in PHP, Python,
+	// and Ruby let `$` match before a trailing "\n", so the backend would serve "/admin/users". The WAF shape
+	// rule rejects such paths before route and auth matching.
+	for _, p := range []string{"/admin/users%0A", "/admin/users%0D%0A", "/admin/%0A/users", "/admin%0A"} {
+		authCalls, upstreamCalls = 0, 0
+		recNL := send("portal.example.com", http.MethodGet, p, map[string]string{"Accept": "application/json"})
+		if recNL.Code != http.StatusForbidden || authCalls != 0 || upstreamCalls != 0 {
+			t.Fatalf("expected %s to be rejected before auth and upstream, got code=%d auth=%d up=%d", p, recNL.Code, authCalls, upstreamCalls)
+		}
+	}
 
 	// 7. WebSocket upgrade checks Authelia before dialing upstream.
 	authMode = "401"
@@ -283,5 +294,28 @@ func TestRuntimeAutheliaForwardAuthExecution(t *testing.T) {
 		if recProbe.Code != http.StatusForbidden || authCalls != 0 || upstreamCalls != 0 {
 			t.Fatalf("expected WAF to block probe %s before Authelia, got code=%d auth=%d up=%d", probe, recProbe.Code, authCalls, upstreamCalls)
 		}
+	}
+}
+
+func TestWarnInsecureAuthTLS(t *testing.T) {
+	var buf bytes.Buffer
+	warnInsecureAuthTLS(slog.New(slog.NewTextHandler(&buf, nil)), []config.SiteConfig{
+		{Domain: "verified.example.com", Auth: &config.ForwardAuthConfig{URL: "https://authelia:9091"}},
+		{Domain: "site.example.com", Auth: &config.ForwardAuthConfig{URL: "https://authelia:9091", InsecureSkipTLS: true}},
+		{Domain: "route.example.com", Routes: []config.RouteConfig{
+			{Path: "/admin/*", Auth: &config.ForwardAuthConfig{URL: "https://authelia:9091", InsecureSkipTLS: true}},
+		}},
+	})
+	out := buf.String()
+	if n := strings.Count(out, "level=WARN"); n != 2 {
+		t.Fatalf("expected 2 insecure_skip_tls warnings, got %d:\n%s", n, out)
+	}
+	for _, want := range []string{"domain=site.example.com", "domain=route.example.com route=/admin/*"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected warning with %q, got:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "verified.example.com") {
+		t.Fatalf("site with TLS verification enabled must not warn, got:\n%s", out)
 	}
 }

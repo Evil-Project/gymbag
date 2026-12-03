@@ -733,6 +733,7 @@ func (rt *Runtime) ReplaceConfig(next config.Config) error {
 	}
 
 	rt.Router.ReloadWithProviders(next.Sites, rt.Store, rt.Clearance, rt.Intel, next.Intel.IPSecurityAction, rt.RemoteRules)
+	warnInsecureAuthTLS(rt.Logger, next.Sites)
 	if rt.SSHProxy != nil && next.SSHEnabled() {
 		rt.SSHProxy.UpdateConfig(*next.SSH, next.Verify, next.Defaults.Rules, next.Intel.IPSecurityAction)
 	}
@@ -1089,6 +1090,7 @@ func (rt *Runtime) Serve(ctx context.Context) error {
 			"custom_rules", len(site.WAF.Rules),
 		)
 	}
+	warnInsecureAuthTLS(rt.Logger, cfg.Sites)
 	if cfg.SSHEnabled() {
 		rt.Logger.Info(
 			"configured SSH protection",
