@@ -165,14 +165,37 @@ func AdminHostGuard(adminAddr string, next http.Handler) http.Handler {
 			writeAdminError(w, http.StatusForbidden, "forbidden_host", "the Admin API only accepts requests for an IP address, localhost, or the admin_addr host")
 			return
 		}
-		if origin := r.Header.Get("Origin"); origin != "" {
-			if u, err := url.Parse(origin); err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
-				writeAdminError(w, http.StatusForbidden, "forbidden_origin", "cross-origin requests to the Admin API are not allowed")
-				return
-			}
+		if origin := r.Header.Get("Origin"); origin != "" && !isAdminOrigin(origin, r) {
+			writeAdminError(w, http.StatusForbidden, "forbidden_origin", "cross-origin requests to the Admin API are not allowed")
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isAdminOrigin reports whether origin is the Admin API's own origin: same scheme, host and effective port. Only
+// comparing hosts would let a page on https://host reach an API on http://host, since both omit default ports.
+func isAdminOrigin(origin string, r *http.Request) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return strings.EqualFold(u.Scheme, scheme) && strings.EqualFold(withDefaultPort(u.Host, scheme), withDefaultPort(r.Host, scheme))
+}
+
+func withDefaultPort(hostport, scheme string) string {
+	if _, _, err := net.SplitHostPort(hostport); err == nil {
+		return hostport
+	}
+	port := "80"
+	if scheme == "https" {
+		port = "443"
+	}
+	return net.JoinHostPort(strings.Trim(hostport, "[]"), port)
 }
 
 // MinecraftServerStatusProvider is an optional interface implemented by Runtime to report

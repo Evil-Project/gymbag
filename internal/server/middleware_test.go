@@ -45,6 +45,10 @@ func TestAdminHostGuard(t *testing.T) {
 		{"127.0.0.1:2019", "127.0.0.1:2019", "http://attacker.example", http.StatusForbidden},
 		{"127.0.0.1:2019", "localhost:2019", "http://localhost:3000", http.StatusForbidden},
 		{"127.0.0.1:2019", "127.0.0.1:2019", "null", http.StatusForbidden},
+		{"127.0.0.1:80", "127.0.0.1", "https://127.0.0.1", http.StatusForbidden},
+		{"127.0.0.1:80", "127.0.0.1:80", "http://127.0.0.1", http.StatusOK},
+		{"127.0.0.1:80", "127.0.0.1", "http://127.0.0.1:80", http.StatusOK},
+		{"[::1]:2019", "[::1]:2019", "http://[::1]:2019", http.StatusOK},
 	}
 	for _, tc := range tests {
 		r := httptest.NewRequest(http.MethodPost, "/api/v1/config", nil)
