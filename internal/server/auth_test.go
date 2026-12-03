@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -292,5 +293,28 @@ func TestRuntimeAutheliaForwardAuthExecution(t *testing.T) {
 		if recProbe.Code != http.StatusForbidden || authCalls != 0 || upstreamCalls != 0 {
 			t.Fatalf("expected WAF to block probe %s before Authelia, got code=%d auth=%d up=%d", probe, recProbe.Code, authCalls, upstreamCalls)
 		}
+	}
+}
+
+func TestWarnInsecureAuthTLS(t *testing.T) {
+	var buf bytes.Buffer
+	warnInsecureAuthTLS(slog.New(slog.NewTextHandler(&buf, nil)), []config.SiteConfig{
+		{Domain: "verified.example.com", Auth: &config.ForwardAuthConfig{URL: "https://authelia:9091"}},
+		{Domain: "site.example.com", Auth: &config.ForwardAuthConfig{URL: "https://authelia:9091", InsecureSkipTLS: true}},
+		{Domain: "route.example.com", Routes: []config.RouteConfig{
+			{Path: "/admin/*", Auth: &config.ForwardAuthConfig{URL: "https://authelia:9091", InsecureSkipTLS: true}},
+		}},
+	})
+	out := buf.String()
+	if n := strings.Count(out, "level=WARN"); n != 2 {
+		t.Fatalf("expected 2 insecure_skip_tls warnings, got %d:\n%s", n, out)
+	}
+	for _, want := range []string{"domain=site.example.com", "domain=route.example.com route=/admin/*"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected warning with %q, got:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "verified.example.com") {
+		t.Fatalf("site with TLS verification enabled must not warn, got:\n%s", out)
 	}
 }

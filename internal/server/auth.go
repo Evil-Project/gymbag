@@ -12,8 +12,26 @@ import (
 	"strings"
 	"time"
 
+	"gymbag/internal/config"
 	"gymbag/internal/proxy"
 )
+
+// warnInsecureAuthTLS logs a warning for every site- or route-level forward-auth endpoint that skips
+// TLS certificate verification (insecure_skip_tls), like Caddy does for tls_insecure_skip_verify.
+func warnInsecureAuthTLS(logger *slog.Logger, sites []config.SiteConfig) {
+	const msg = "forward-auth TLS certificate verification is disabled (insecure_skip_tls); " +
+		"anyone on the network path to the auth service can impersonate it and approve any request"
+	for _, site := range sites {
+		if site.Auth != nil && site.Auth.InsecureSkipTLS {
+			logger.Warn(msg, "domain", site.Domain)
+		}
+		for _, rc := range site.Routes {
+			if rc.Auth != nil && rc.Auth.InsecureSkipTLS {
+				logger.Warn(msg, "domain", site.Domain, "route", rc.Path)
+			}
+		}
+	}
+}
 
 // ForwardAuthenticator verifies incoming HTTP/WebSocket requests against an external
 // forward-authentication service (such as Authelia) before forwarding to upstreams.
