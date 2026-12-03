@@ -53,3 +53,31 @@ func TestCanonicalMatchPath(t *testing.T) {
 		}
 	}
 }
+
+// Many backends route case-insensitively, so "/ADMIN/users" must not dodge an "/admin/*" matcher.
+func TestCompilePathMatcherIgnoresCase(t *testing.T) {
+	tests := []struct {
+		pattern, path string
+		want          bool
+	}{
+		{"/admin/*", "/ADMIN/users", true},
+		{"/admin/*", "/adMIN/Users", true},
+		{"/login", "/LOGIN", true},
+		{"*.PHP", "/index.php", true},
+		{"~^/admin/", "/Admin/users", true},
+		{"~(?-i)^/admin/", "/Admin/users", false},
+		{"/admin/*", "/administrator", false},
+	}
+	for _, tc := range tests {
+		match, err := CompilePathMatcher(tc.pattern)
+		if err != nil {
+			t.Fatalf("CompilePathMatcher(%q): %v", tc.pattern, err)
+		}
+		if got := match(tc.path); got != tc.want {
+			t.Errorf("CompilePathMatcher(%q)(%q) = %v, want %v", tc.pattern, tc.path, got, tc.want)
+		}
+	}
+	if got := ApplyStripPrefix("/API/users", "/api"); got != "/users" {
+		t.Errorf("ApplyStripPrefix(/API/users, /api) = %q, want /users", got)
+	}
+}

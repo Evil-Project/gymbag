@@ -38,6 +38,10 @@ type RedirectTarget struct {
 //   - "/api/*", "*.php"   glob; "*" matches any sequence of characters (including "/")
 //   - "~^/v[0-9]+/"       regular expression (Go RE2 syntax) after the leading "~"
 //   - "/exact"            exact path match
+//
+// Matching ignores case and uses CanonicalMatchPath, because many backends (Express, ASP.NET Core, IIS, and
+// files on case-insensitive filesystems) serve "/ADMIN" as "/admin". A regex can opt back into case-sensitive
+// matching with "(?-i)".
 type RouteConfig struct {
 	Path        string   `json:"path,omitempty"`
 	StripPrefix string   `json:"strip_prefix,omitempty"` // removed from the request path before proxying / file lookup / placeholders
@@ -218,7 +222,10 @@ func CompilePathMatcher(pattern string) (func(string) bool, error) {
 		if expr == "" {
 			return nil, fmt.Errorf("route path regex must not be empty")
 		}
-		re, err := regexp.Compile(expr)
+		if _, err := regexp.Compile(expr); err != nil {
+			return nil, fmt.Errorf("invalid route path regex %q: %w", expr, err)
+		}
+		re, err := regexp.Compile("(?i)" + expr)
 		if err != nil {
 			return nil, fmt.Errorf("invalid route path regex %q: %w", expr, err)
 		}
@@ -232,13 +239,14 @@ func CompilePathMatcher(pattern string) (func(string) bool, error) {
 			parts[i] = regexp.QuoteMeta(parts[i])
 		}
 		// (?s) lets "*" span "\n": otherwise "/admin/users%0A" escapes an "/admin/*" auth route.
-		re := regexp.MustCompile("(?s)^" + strings.Join(parts, ".*") + "$")
+		// (?i) stops "/ADMIN/users" from escaping it on case-insensitive backends.
+		re := regexp.MustCompile("(?is)^" + strings.Join(parts, ".*") + "$")
 		return re.MatchString, nil
 	default:
 		if !strings.HasPrefix(p, "/") {
 			return nil, fmt.Errorf("route path %q must start with '/', '*', or '~'", p)
 		}
-		return func(s string) bool { return s == p }, nil
+		return func(s string) bool { return strings.EqualFold(s, p) }, nil
 	}
 }
 
@@ -270,13 +278,21 @@ func ApplyStripPrefix(path, prefix string) string {
 	if prefix == "" {
 		return path
 	}
-	if rest, ok := strings.CutPrefix(path, prefix); ok {
+	// Routes match case-insensitively, so strip the prefix the same way ("/API/x" on an "/api" prefix -> "/x").
+	if rest, ok := cutPrefixFold(path, prefix); ok {
 		path = rest
-	} else if rest, ok := strings.CutPrefix(path, strings.TrimRight(prefix, "/")); ok {
+	} else if rest, ok := cutPrefixFold(path, strings.TrimRight(prefix, "/")); ok {
 		path = rest
 	}
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
 	return path
+}
+
+func cutPrefixFold(s, prefix string) (string, bool) {
+	if len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix) {
+		return s[len(prefix):], true
+	}
+	return s, false
 }

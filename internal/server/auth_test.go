@@ -220,8 +220,8 @@ func TestRuntimeAutheliaForwardAuthExecution(t *testing.T) {
 	if recAdmin.Code != http.StatusUnauthorized || authCalls != 1 {
 		t.Fatalf("expected /admin/users to hit route auth and return 401, got code=%d auth=%d", recAdmin.Code, authCalls)
 	}
-	// Paths that backends resolve to /admin/users must hit the /admin/* route auth too.
-	for _, p := range []string{"//admin/users", "/./admin/users", "/%2e/admin/users", "/admin%5Cusers", "/public/%2e%2e/admin/users"} {
+	// Paths that backends resolve to /admin/users (other slashes, dot segments, or case) must hit the /admin/* route auth too.
+	for _, p := range []string{"//admin/users", "/./admin/users", "/%2e/admin/users", "/admin%5Cusers", "/public/%2e%2e/admin/users", "/ADMIN/users", "/adMIN/Users"} {
 		authCalls, upstreamCalls = 0, 0
 		recNC := send("portal.example.com", http.MethodGet, p, map[string]string{"Accept": "application/json"})
 		if upstreamCalls != 0 || (recNC.Code != http.StatusUnauthorized && recNC.Code != http.StatusForbidden) {

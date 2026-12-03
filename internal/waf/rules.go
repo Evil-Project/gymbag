@@ -99,13 +99,16 @@ type pathMatcher struct {
 	trimmed string // for pathMatchDirPrefix: token without trailing "/"
 }
 
+// compilePathMatcher compiles a rule path pattern that matches lowercased canonical paths: request paths are
+// compared case-insensitively because many backends serve "/WP-ADMIN" as "/wp-admin".
 func compilePathMatcher(pattern string) pathMatcher {
 	if strings.HasPrefix(pattern, "~") {
 		expr := strings.TrimPrefix(pattern, "~")
-		if re, err := regexp.Compile(expr); err == nil {
+		if re, err := regexp.Compile("(?i)" + expr); err == nil {
 			return pathMatcher{kind: pathMatchRegex, re: re}
 		}
 	}
+	pattern = asciiLowerIfNeeded(pattern)
 	if strings.Contains(pattern, "*") {
 		starCount := strings.Count(pattern, "*")
 		if starCount == 1 {
@@ -118,7 +121,7 @@ func compilePathMatcher(pattern string) pathMatcher {
 		} else if starCount == 2 && strings.HasPrefix(pattern, "*") && strings.HasSuffix(pattern, "*") {
 			return pathMatcher{kind: pathMatchContains, token: pattern[1 : len(pattern)-1]}
 		}
-		return pathMatcher{kind: pathMatchRegex, re: wildcardToRegexp(pattern, false)}
+		return pathMatcher{kind: pathMatchRegex, re: wildcardToRegexp(pattern, true)}
 	}
 	if len(pattern) > 1 && strings.HasSuffix(pattern, "/") {
 		return pathMatcher{
@@ -305,7 +308,7 @@ func (cr *compiledCustomRule) matchesView(v *reqView) bool {
 		}
 	}
 	if cr.hasPaths {
-		matchPath := v.getMatchPath()
+		matchPath := v.getLowerPath()
 		matched := false
 		if cr.exactPaths != nil {
 			_, matched = cr.exactPaths[matchPath]

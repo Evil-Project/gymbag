@@ -49,6 +49,8 @@ Each route uses one handler:
 - `/api/*`, `*.php`: Glob wildcard (`*` matches any characters, including `/`).
 - `~^/v[0-9]+/`: Go RE2 regex after `~`.
 
+Route, auth, and WAF rule paths match case-insensitively against the cleaned request path: `\` counts as `/`, repeated slashes are merged, and `.`/`..` segments are resolved. Many backends serve `/ADMIN/users`, `//admin/users`, and `/./admin/users` as `/admin/users`, so a protected `/admin/*` route covers all of them. Requests are still forwarded with their original path. A regex can opt back into case-sensitive matching with `(?-i)`.
+
 ### Routes in `gymbag.json` & CLI
 
 In `gymbag.json`, routes sit in a site's `routes` array:

@@ -623,3 +623,16 @@ func TestCustomRulePathsMatchCanonicalPath(t *testing.T) {
 		t.Errorf("block rule matched unrelated path, decision %+v", *d)
 	}
 }
+
+// Rule paths ignore case, so "/WP-ADMIN" cannot dodge a "/wp-admin*" block rule on a case-insensitive backend.
+func TestCustomRulePathsIgnoreCase(t *testing.T) {
+	rule := NewCustomRulesRule([]config.CustomRule{
+		{Name: "block", Action: config.RuleActionBlock, Paths: []string{"/wp-admin*", "/xmlrpc.php", "/api/*/export*", "~^/phpmyadmin/", "*.ENV"}},
+	}, nil, "")
+	for _, p := range []string{"/WP-ADMIN/install.php", "/Wp-Admin/", "/XMLRPC.PHP", "/API/v1/Export.csv", "/phpMyAdmin/index.php", "/app/.env"} {
+		d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: "/x"})
+		if d == nil || d.Action != ActionDeny {
+			t.Errorf("block rule did not match path %q", p)
+		}
+	}
+}
