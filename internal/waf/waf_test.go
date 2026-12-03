@@ -591,3 +591,19 @@ func TestWildcardMatchersSpanNewlines(t *testing.T) {
 		t.Errorf("text matcher *sqlmap*/* did not match %q", val)
 	}
 }
+
+// Control characters in the decoded path let "/admin%0A" dodge exact and glob auth/route matchers while
+// newline-tolerant backend routers still serve "/admin", so the shape rule rejects them for every site.
+func TestRequestShapeRuleRejectsControlCharactersInPath(t *testing.T) {
+	rule := NewRequestShapeRule(8192)
+	for _, p := range []string{"/admin\n", "/admin/users\r\n", "/admin/\n/users", "/\t/evil.example", "/a\x00b", "/a\x1fb", "/a\x7fb"} {
+		d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: "/x"})
+		if d == nil || d.Action != ActionDeny {
+			t.Errorf("shape rule allowed path %q, want deny", p)
+		}
+	}
+	allowed := IncomingRequest{Method: "GET", Path: "/notes/café", RawTarget: "/notes/caf%C3%A9?text=line1%0Aline2", Query: "text=line1%0Aline2"}
+	if d := rule.Evaluate(context.Background(), allowed); d != nil {
+		t.Errorf("shape rule denied %+v with decision %+v, want allow", allowed, *d)
+	}
+}

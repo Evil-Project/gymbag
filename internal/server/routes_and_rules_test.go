@@ -260,8 +260,9 @@ func TestRedirectRoutePlaceholdersStayOnSite(t *testing.T) {
 		{"/docs", http.StatusMovedPermanently, "/docs/"},
 		{"//evil.example", http.StatusMovedPermanently, "/evil.example/"},
 		{"/%5C%5Cevil.example", http.StatusMovedPermanently, "/evil.example/"},
-		{"/go/%09/evil.example", http.StatusFound, "/evil.example"},
-		{"/%0D%0A/evil.example", http.StatusMovedPermanently, "/evil.example/"},
+		// The WAF shape rule rejects control characters in the path before routing.
+		{"/go/%09/evil.example", http.StatusForbidden, ""},
+		{"/%0D%0A/evil.example", http.StatusForbidden, ""},
 	}
 	for _, tc := range tests {
 		req := httptest.NewRequest(http.MethodGet, tc.target, nil)
