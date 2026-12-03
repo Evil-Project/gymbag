@@ -576,3 +576,18 @@ func TestVPNProxyIPSuspicionClassification(t *testing.T) {
 		t.Fatalf("verify 2 with VPN IP got %s, want allow", dec.Action)
 	}
 }
+
+// Multi-star globs compile to a regex; "*" must span "\n" there too, or a block rule such as
+// "/api/*/export*" can be sidestepped with "/api/v1/export%0A".
+func TestWildcardMatchersSpanNewlines(t *testing.T) {
+	pm := compilePathMatcher("/api/*/export*")
+	for _, p := range []string{"/api/v1/export", "/api/v1/export\n", "/api/v1\n/export", "/api/v1/export\r\n.csv"} {
+		if !pm.match(p) {
+			t.Errorf("path matcher /api/*/export* did not match %q", p)
+		}
+	}
+	tm := compileTextMatcher("*sqlmap*/*", true)
+	if val := "x sqlmap\n/1.8"; !tm.match(val, strings.ToLower(val)) {
+		t.Errorf("text matcher *sqlmap*/* did not match %q", val)
+	}
+}

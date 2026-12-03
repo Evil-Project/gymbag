@@ -195,6 +195,8 @@ func (m kvCompiledMatcher) matchValue(rawVal string) bool {
 
 func wildcardToRegexp(glob string, caseInsensitive bool) *regexp.Regexp {
 	var b strings.Builder
+	// (?s) lets "*" span "\n", matching the single-star prefix/suffix/contains fast paths.
+	b.WriteString("(?s)")
 	if caseInsensitive {
 		b.WriteString("(?i)")
 	}
