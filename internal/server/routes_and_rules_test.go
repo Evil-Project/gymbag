@@ -202,6 +202,72 @@ func TestRuntimeRoutesExecution(t *testing.T) {
 	}
 }
 
+// Redirect templates that start with {path} or {uri} (e.g. nginx `return 301 $uri/;`) must never
+// produce a Location that a browser resolves to another host.
+func TestRedirectRoutePlaceholdersStayOnSite(t *testing.T) {
+	cfg := config.Default()
+	cfg.Secret = "test-redirect-secret"
+	cfg.TLS.Mode = "selfsigned"
+	cfg.TLS.CertDir = t.TempDir()
+	cfg.Intel.IPSecurity = false
+	cfg.Intel.LiveReputation = false
+	cfg.Intel.AIIPList = false
+	cfg.Sites = []config.SiteConfig{
+		{
+			Domain:  "redir.example.com",
+			Protect: false,
+			Routes: []config.RouteConfig{
+				{
+					Path:        "/go/*",
+					StripPrefix: "/go",
+					Redirect:    &config.RedirectTarget{To: "{uri}", Code: http.StatusFound},
+				},
+				{
+					Path:     "/*",
+					Redirect: &config.RedirectTarget{To: "{path}/", Code: http.StatusMovedPermanently},
+				},
+			},
+		},
+	}
+
+	rt, err := BuildRuntime(context.Background(), cfg, RuntimeOptions{})
+	if err != nil {
+		t.Fatalf("BuildRuntime failed: %v", err)
+	}
+	defer rt.Close()
+
+	tests := []struct {
+		target string
+		want   string
+	}{
+		{"/go/docs?x=1", "/docs?x=1"},
+		{"/go//evil.example", "/evil.example"},
+		{"/go/%2F%2Fevil.example", "/evil.example"},
+		{"/go/%5Cevil.example", "/evil.example"},
+		{"/go/%09/evil.example", "/evil.example"},
+		{"/go/%0D%0A/evil.example?x=1", "/evil.example?x=1"},
+		{"/docs", "/docs/"},
+		{"//evil.example", "/evil.example/"},
+		{"/%5C%5Cevil.example", "/evil.example/"},
+		{"/%09/evil.example", "/evil.example/"},
+	}
+	for _, tc := range tests {
+		req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+		req.Host = "redir.example.com"
+		req.RemoteAddr = "203.0.113.10:12345"
+		addBrowserHeaders(req)
+		rec := httptest.NewRecorder()
+		rt.HTTPSHandler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusFound && rec.Code != http.StatusMovedPermanently {
+			t.Errorf("GET %s status = %d, want a redirect", tc.target, rec.Code)
+			continue
+		}
+		if loc := rec.Header().Get("Location"); loc != tc.want {
+			t.Errorf("GET %s Location = %q, want %q", tc.target, loc, tc.want)
+		}
+	}
+}
+
 func TestDynamicAndStaticLocalRuleSources(t *testing.T) {
 	dir := t.TempDir()
 	dynFile := filepath.Join(dir, "dynamic.rules")

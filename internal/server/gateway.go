@@ -236,6 +236,7 @@ func (g *GatewayHandler) serveCompiledRoute(
 }
 
 func expandRedirectPlaceholders(target, scheme, hostName, effPath, rawQuery string) string {
+	effPath = collapseLeadingSlashes(effPath)
 	uri := effPath
 	if rawQuery != "" {
 		uri += "?" + rawQuery
@@ -248,6 +249,18 @@ func expandRedirectPlaceholders(target, scheme, hostName, effPath, rawQuery stri
 		"{query}", rawQuery,
 	)
 	return repl.Replace(target)
+}
+
+// collapseLeadingSlashes reduces the leading run of '/', '\', and ASCII tab/newline in p to a single '/'.
+// Browsers drop tab/newline from URLs and treat '\' as '/', so request paths such as "//evil.example",
+// "/%5Cevil.example", or "/%09/evil.example" would otherwise turn a redirect template that starts with
+// {path} or {uri} (e.g. nginx `return 301 $uri/;`) into a protocol-relative redirect to another host.
+func collapseLeadingSlashes(p string) string {
+	trimmed := strings.TrimLeft(p, "/\\\t\r\n")
+	if n := len(p) - len(trimmed); n == 0 || (n == 1 && p[0] == '/') {
+		return p
+	}
+	return "/" + trimmed
 }
 
 func resolveSafePath(absRoot, urlPath string) (string, string, bool) {
