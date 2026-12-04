@@ -202,6 +202,13 @@ func TestAllFourTriggerModesAndDetectors(t *testing.T) {
 func TestPageRendererAndBrowserSolverParity(t *testing.T) {
 	renderer := NewRenderer("")
 	html := renderer.RenderChallengeHTML("challenge-1", 1)
+	const wantFooterLink = `<a href="https://github.com/Evil-Project/gymbag" target="_blank" rel="noopener noreferrer">Protected by <strong>Gymbag</strong></a>`
+	if !strings.Contains(html, wantFooterLink) {
+		t.Fatalf("challenge HTML missing footer repo link")
+	}
+	if rejectHTML := renderer.RenderRejectHTML("blocked", 403); !strings.Contains(rejectHTML, wantFooterLink) {
+		t.Fatalf("reject HTML missing footer repo link")
+	}
 	for _, want := range []string{PensiveAsset, HappyAsset, RejectAsset} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("challenge HTML missing %s", want)

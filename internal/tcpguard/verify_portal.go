@@ -421,6 +421,8 @@ func (p *VerifyPortal) renderVerifyHTML(token, challengeID string, difficulty in
     }
     footer { margin-top: 2rem; font-size: 0.8rem; color: var(--muted); }
     footer strong { color: var(--text); }
+    footer a { color: inherit; text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -438,7 +440,7 @@ func (p *VerifyPortal) renderVerifyHTML(token, challengeID string, difficulty in
     </section>
     <noscript><p>JavaScript is required to pass this verification check.</p></noscript>
   </main>
-  <footer>Protected by <strong>Gymbag</strong></footer>
+  <footer><a href="https://github.com/Evil-Project/gymbag" target="_blank" rel="noopener noreferrer">Protected by <strong>Gymbag</strong></a></footer>
   <script type="application/json" id="gymbag-gate-challenge">%s</script>
   <script>
 %s
@@ -524,8 +526,12 @@ body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:ce
 img{width:min(220px,60vw);margin:1rem 0}
 .card{max-width:28rem;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.25rem}
 p{margin:0;color:var(--muted)}
+footer{margin-top:2rem;font-size:0.8rem;color:var(--muted)}
+footer strong{color:var(--text)}
+footer a{color:inherit;text-decoration:none}
+footer a:hover{text-decoration:underline}
 </style></head>
-<body><h1>%s</h1><img alt="Gymbag" src="%s"><div class="card"><p>%s</p></div></body></html>`,
+<body><h1>%s</h1><img alt="Gymbag" src="%s"><div class="card"><p>%s</p></div><footer><a href="https://github.com/Evil-Project/gymbag" target="_blank" rel="noopener noreferrer">Protected by <strong>Gymbag</strong></a></footer></body></html>`,
 		html.EscapeString(title),
 		html.EscapeString(title),
 		html.EscapeString(imgURL),
