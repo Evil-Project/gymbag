@@ -284,6 +284,9 @@ func TestHTTPOnlyDisabledAutoSSLRuntime(t *testing.T) {
 		t.Fatalf("expected Location %q on direct HTTP, got %q", wantLoc, gotLoc)
 	}
 
+	// A spare keep-alive connection that never sent a request holds http.Server.Shutdown for 5s or more,
+	// longer than the wait below, so close the client's idle connections first.
+	client.CloseIdleConnections()
 	cancel()
 	select {
 	case serveErr := <-errCh:
@@ -419,6 +422,9 @@ func TestDirectHTTPAlongsideHTTPSWithAcmeShAndHotReload(t *testing.T) {
 		t.Fatalf("expected hot-reloaded beta serial %v, got %v", betaSerial2, stBeta2.PeerCertificates[0].SerialNumber)
 	}
 
+	// A spare keep-alive connection that never sent a request holds http.Server.Shutdown for 5s or more,
+	// longer than the wait below, so close the client's idle connections first.
+	httpClient.CloseIdleConnections()
 	cancel()
 	select {
 	case serveErr := <-errCh:
