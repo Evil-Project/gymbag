@@ -114,7 +114,7 @@ func solvePortalVerifyLink(t *testing.T, portal *VerifyPortal, verifyURL string,
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("GET %s status = %d, body = %s", path, getRec.Code, getRec.Body.String())
 	}
-	const wantFooterLink = `<a href="https://github.com/Evil-Project/gymbag" target="_blank" rel="noopener noreferrer">Protected by <strong>Gymbag</strong></a>`
+	const wantFooterLink = `Protected by <a href="https://github.com/Evil-Project/gymbag" target="_blank" rel="noopener noreferrer"><strong>Gymbag</strong></a>`
 	if !strings.Contains(getRec.Body.String(), wantFooterLink) {
 		t.Fatalf("verify portal HTML missing footer repo link:\n%s", getRec.Body.String())
 	}

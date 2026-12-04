@@ -282,7 +282,7 @@ func buildRejectHTML(reason string, statusCode int, rejectImgURL string) string 
       color: var(--muted);
     }
     footer strong { color: var(--text); }
-    footer a { color: inherit; text-decoration: none; }
+    footer a { color: var(--text); text-decoration: none; }
     footer a:hover { text-decoration: underline; }
   </style>
 </head>
@@ -296,7 +296,7 @@ func buildRejectHTML(reason string, statusCode int, rejectImgURL string) string 
     </section>
   </main>
   <footer>
-    <a href="https://github.com/Evil-Project/gymbag" target="_blank" rel="noopener noreferrer">Protected by <strong>Gymbag</strong></a>
+    Protected by <a href="https://github.com/Evil-Project/gymbag" target="_blank" rel="noopener noreferrer"><strong>Gymbag</strong></a>
   </footer>
 </body>
 </html>
