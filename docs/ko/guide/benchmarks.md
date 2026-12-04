@@ -10,11 +10,11 @@ WAF, 기본 차단 규칙, AI/의심 탐지를 켠 상태와 순수 TLS 리버�
 | :--- | :--- |
 | **하드웨어** | Apple M4 (10코어 CPU, 16 GiB RAM) |
 | **OS / 런타임** | macOS 26.6.1 (`darwin/arm64`), Go `1.27.0` |
-| **테스트 대상** | **Gymbag** `v0.1.0`, **Caddy** `v2.11.9`, **Nginx** `1.31.8` |
+| **테스트 대상** | **Gymbag** `v0.2.0`, **Caddy** `v2.11.9`, **Nginx** `1.31.8` |
 | **동시성** | 동시 워커 `64`개 (HTTP/2는 다중화된 TCP 연결 `8`개) |
 | **측정 구간** | 시나리오별 `2s` 워밍업 + `8s` 측정 (한 번에 하나의 서버만 실행) |
 | **업스트림 튜닝** | 세 서버 모두 유휴 업스트림 keep-alive 연결 `1024`개 설정 및 액세스 로그 비활성화 (Nginx `access_log off`, Caddy `level ERROR`) |
-| **직접 업스트림 기준** | `143,761 req/s` (평문 HTTP/1.1, p50 `0.342 ms`, p99 `1.817 ms`, 오류 `0`) |
+| **직접 업스트림 기준** | `159,692 req/s` (평문 HTTP/1.1, p50 `0.324 ms`, p99 `1.661 ms`, 오류 `0`) |
 
 ## HTTPS 리버스 프록시 비교 (HTTP/1.1 Keep-Alive)
 
@@ -22,11 +22,11 @@ WAF, 기본 차단 규칙, AI/의심 탐지를 켠 상태와 순수 TLS 리버�
 
 | 서버 및 모드 | 처리량 (RPS) | 평균 지연 | p50 | p95 | p99 | RSS 메모리 | 오류 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **85,203** | 0.748 ms | 0.449 ms | 2.428 ms | 6.201 ms | 5.8 MiB | 0 |
-| **Gymbag `v0.1.0`** (`verify 3`, 전체 WAF 활성) | **72,517** | 0.880 ms | 0.743 ms | 1.936 ms | **3.141 ms** | 54.3 MiB | 0 |
-| **Gymbag `v0.1.0`** (`protect off`, 순수 프록시) | **72,479** | 0.880 ms | 0.744 ms | 1.909 ms | **3.154 ms** | 52.1 MiB | 0 |
-| **Gymbag `v0.1.0`** (`verify 0`, 쿠키 통과) | **65,490** | 0.974 ms | 0.791 ms | 2.251 ms | 3.933 ms | ~54 MiB | 0 |
-| **Caddy `v2.11.9`** (Go, keep-alive 튜닝) | **54,741** | 1.167 ms | 0.898 ms | 3.062 ms | 4.901 ms | 76.8 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.757 ms | 0.346 ms | 2.076 ms | 9.108 ms | 62.1 MiB | 0 |
+| **Gymbag `v0.2.0`** (`protect off`, 순수 프록시) | **72,775** | 0.879 ms | 0.771 ms | 1.829 ms | **2.863 ms** | 59.3 MiB | 0 |
+| **Gymbag `v0.2.0`** (`verify 3`, 전체 WAF 활성) | **70,052** | 0.913 ms | 0.790 ms | 1.923 ms | **3.040 ms** | 58.6 MiB | 0 |
+| **Gymbag `v0.2.0`** (`verify 0`, 쿠키 통과) | **70,054** | 0.913 ms | 0.789 ms | 1.940 ms | **3.100 ms** | 58.0 MiB | 0 |
+| **Caddy `v2.11.9`** (Go, keep-alive 튜닝) | **49,821** | 1.285 ms | 0.983 ms | 3.434 ms | 5.471 ms | 70.2 MiB | 0 |
 
 ## HTTPS 리버스 프록시 비교 (HTTP/2)
 
@@ -34,11 +34,11 @@ WAF, 기본 차단 규칙, AI/의심 탐지를 켠 상태와 순수 TLS 리버�
 
 | 서버 및 모드 | 처리량 (RPS) | 평균 지연 | p50 | p95 | p99 | RSS 메모리 | 오류 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **88,775** | 0.717 ms | 0.649 ms | 1.419 ms | 1.960 ms | 5.8 MiB | 0 |
-| **Gymbag `v0.1.0`** (`verify 3`, 전체 WAF 활성) | **66,096** | 0.964 ms | 0.821 ms | 1.969 ms | 3.476 ms | 52.5 MiB | 0 |
-| **Gymbag `v0.1.0`** (`protect off`, 순수 프록시) | **64,048** | 0.995 ms | 0.831 ms | 2.085 ms | 3.940 ms | 47.0 MiB | 0 |
-| **Gymbag `v0.1.0`** (`verify 0`, 쿠키 통과) | **62,108** | 1.026 ms | 0.838 ms | 2.186 ms | 4.265 ms | ~52 MiB | 0 |
-| **Caddy `v2.11.9`** (Go, keep-alive 튜닝) | **39,207** | 1.628 ms | 1.303 ms | 3.701 ms | 6.183 ms | 70.7 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **95,531** | 0.670 ms | 0.394 ms | 1.799 ms | 6.194 ms | 65.0 MiB | 0 |
+| **Gymbag `v0.2.0`** (`protect off`, 순수 프록시) | **63,935** | 1.001 ms | 0.821 ms | 2.083 ms | **4.241 ms** | 55.4 MiB | 0 |
+| **Gymbag `v0.2.0`** (`verify 0`, 쿠키 통과) | **62,994** | 1.016 ms | 0.836 ms | 2.166 ms | **4.203 ms** | 56.0 MiB | 0 |
+| **Gymbag `v0.2.0`** (`verify 3`, 전체 WAF 활성) | **62,088** | 1.031 ms | 0.843 ms | 2.198 ms | **4.348 ms** | 56.5 MiB | 0 |
+| **Caddy `v2.11.9`** (Go, keep-alive 튜닝) | **42,681** | 1.499 ms | 1.259 ms | 3.356 ms | 4.890 ms | 68.8 MiB | 0 |
 
 ## 엣지 WAF 차단 (`/.env` 프로브)
 
@@ -46,22 +46,22 @@ WAF, 기본 차단 규칙, AI/의심 탐지를 켠 상태와 순수 TLS 리버�
 
 | 시나리오 | 처리량 (RPS) | 평균 지연 | p50 | p95 | p99 | 대역폭 | 오류 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Gymbag 엣지 차단 (`/.env`, HTTPS / HTTP/1.1)** | **140,680** | 0.452 ms | 0.348 ms | 1.203 ms | 2.028 ms | 340.6 MiB/s | 0 |
+| **Gymbag 엣지 차단 (`/.env`, HTTPS / HTTP/1.1)** | **133,451** | 0.479 ms | 0.352 ms | 1.276 ms | 2.772 ms | 369.7 MiB/s | 0 |
 
 ## 바이너리 크기 및 메모리 사용량
 
 | 서버 | 실행 파일 크기 | 외부 런타임 의존성 | 정상 상태 RSS (부하 시) |
 | :--- | ---: | :--- | ---: |
-| **Gymbag `v0.1.0`** | **12.9 MB** (정적, 내장 UI 및 에셋 포함) | 없음 (`CGO_ENABLED=0`) | 47 – 54 MiB |
-| **Caddy `v2.11.9`** | 49.0 MB | 없음 | 71 – 77 MiB |
-| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4, PCRE2, libc | 5.8 MiB (master + workers) |
+| **Gymbag `v0.2.0`** | **14.7 MB** (정적, 내장 UI 및 에셋 포함) | 없음 (`CGO_ENABLED=0`) | 55 – 59 MiB |
+| **Caddy `v2.11.9`** | 49.0 MB | 없음 | 69 – 70 MiB |
+| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4, PCRE2, libc | 62 – 65 MiB (master + 10 workers) |
 
 ## 요약
 
-1. **Caddy 대비**: Gymbag은 WAF를 실행하면서도 **HTTP/1.1에서 약 32%(`72.5k` vs `54.7k` RPS)**, **HTTP/2에서 63–69%(`64.0k–66.1k` vs `39.2k` RPS)** 더 빠르며 메모리는 약 30% 적게, 바이너리는 3.8배 작게 유지합니다.
-2. **Nginx 대비**: C로 작성된 Nginx가 처리량(`85.2k` / `88.8k` RPS)과 작은 RSS(`5.8 MiB`)에서는 앞섭니다. Gymbag은 **Nginx HTTP/1.1 처리량의 85%**를 내면서 HTTP/1.1 p99 지연(`3.14 ms` vs `6.20 ms`)은 더 낮고, 동일 바이너리 안에서 ACME, WAF, 위협 피드를 함께 처리합니다.
-3. **WAF 오버헤드**: `verify 3`(형태 검사, 기본 규칙, 샤드 속도 제한, AI/의심 DFA 매칭)은 HTTP/1.1 기준 `protect off`(`72.5k` vs `72.5k` RPS)와 실행 간 오차 범위 안에 있습니다.
-4. **엣지 차단**: `/.env`, `/wp-admin` 같은 프로브는 백엔드에 닿기 전에 TLS 엣지에서 **140,680 req/s**로 거절됩니다.
+1. **Caddy 대비**: Gymbag은 WAF를 실행하면서도 **HTTP/1.1에서 약 41–46%(`70.1k–72.8k` vs `49.8k` RPS)**, **HTTP/2에서 45–50%(`62.1k–63.9k` vs `42.7k` RPS)** 더 빠르며 메모리는 약 16–19% 적게, 바이너리는 3.3배 작게 유지합니다.
+2. **Nginx 대비**: C로 작성된 Nginx가 순수 처리량(`84.5k` / `95.5k` RPS)에서는 여전히 앞섭니다. Gymbag은 **Nginx HTTP/1.1 처리량의 83–86%**를 내면서 꼬리 p99 지연(HTTP/1.1 `2.86–3.04 ms` vs `9.11 ms`; HTTP/2 `4.20–4.35 ms` vs `6.19 ms`)과 총 RSS(`55–59 MiB` vs Nginx 10개 워커 프로세스 합산 `62–65 MiB`)는 더 낮고, 단일 바이너리 안에서 ACME, WAF, 위협 피드를 함께 처리합니다.
+3. **WAF 오버헤드**: `verify 3`(정규화·대소문자 무관 경로 매칭, 형태 검사, 기본 규칙, 샤드 `/64` 속도 제한, AI/의심 DFA 매칭)은 `protect off` 대비 약 3–4%의 처리량 오버헤드만 추가합니다(HTTP/1.1 기준 `70.1k` vs `72.8k` RPS).
+4. **엣지 차단**: `/.env`, `/wp-admin` 같은 프로브는 백엔드에 닿기 전에 TLS 엣지에서 **133,451 req/s**로 거절됩니다.
 
 ## WAF 마이크로벤치마크 (`go test -bench`)
 
@@ -75,10 +75,10 @@ Apple M4(`darwin/arm64`, Go `1.27.0`) 측정 결과입니다.
 
 | 벤치마크 | 시간 / 요청 | 바이트 / Op | 할당 횟수 / Op |
 | :--- | ---: | ---: | ---: |
-| `ProtectOff` (형태 검사 + ACME 우회) | **129.1 ns/op** | 240 B/op | 1 alloc/op |
-| `Verify3_BlockDotEnv` (기본 차단 규칙 일치) | **137.8 ns/op** | 288 B/op | 2 allocs/op |
-| `Verify0_ClearedCookie` (캐시된 HMAC 클리어런스) | **899.8 ns/op** | 320 B/op | 3 allocs/op |
-| `Verify3_BrowserPassThrough` (전체 검사 + DFA) | **1,539 ns/op** | 320 B/op | 3 allocs/op |
+| `ProtectOff` (형태 검사 + ACME 우회) | **142.4 ns/op** | 288 B/op | 1 alloc/op |
+| `Verify3_BlockDotEnv` (기본 차단 규칙 일치) | **166.9 ns/op** | 336 B/op | 2 allocs/op |
+| `Verify0_ClearedCookie` (캐시된 HMAC 클리어런스) | **1,039 ns/op** | 368 B/op | 3 allocs/op |
+| `Verify3_BrowserPassThrough` (전체 검사 + DFA) | **1,724 ns/op** | 368 B/op | 3 allocs/op |
 
 ## 핫 패스를 가볍게 유지하는 구조
 

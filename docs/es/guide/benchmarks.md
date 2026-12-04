@@ -10,11 +10,11 @@ Todas las pruebas se ejecutaron en la misma máquina bajo ajustes idénticos, te
 | :--- | :--- |
 | **Hardware** | Apple M4 (CPU de 10 núcleos, 16 GiB RAM) |
 | **SO / Runtime** | macOS 26.6.1 (`darwin/arm64`), Go `1.27.0` |
-| **Proxies probados** | **Gymbag** `v0.1.0`, **Caddy** `v2.11.9`, **Nginx** `1.31.8` |
+| **Proxies probados** | **Gymbag** `v0.2.0`, **Caddy** `v2.11.9`, **Nginx** `1.31.8` |
 | **Concurrencia** | `64` workers concurrentes (`8` conexiones TCP multiplexadas para HTTP/2) |
 | **Ventana** | `2s` de calentamiento + `8s` de medición por escenario (un servidor activo cada vez) |
 | **Ajuste del upstream** | Los tres configurados con `1024` conexiones keep-alive inactivas hacia el upstream y logs de acceso desactivados (`access_log off` en Nginx, `level ERROR` en Caddy) |
-| **Línea base directa al upstream** | `143,761 req/s` (HTTP/1.1 texto plano, `0.342 ms` p50, `1.817 ms` p99, `0` errores) |
+| **Línea base directa al upstream** | `159,692 req/s` (HTTP/1.1 texto plano, `0.324 ms` p50, `1.661 ms` p99, `0` errores) |
 
 ## Comparativa de proxy inverso HTTPS (HTTP/1.1 Keep-Alive)
 
@@ -22,11 +22,11 @@ Todas las pruebas se ejecutaron en la misma máquina bajo ajustes idénticos, te
 
 | Servidor y modo | Caudal (RPS) | Latencia media | p50 | p95 | p99 | Memoria RSS | Errores |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **85,203** | 0.748 ms | 0.449 ms | 2.428 ms | 6.201 ms | 5.8 MiB | 0 |
-| **Gymbag `v0.1.0`** (`verify 3`, WAF completo activo) | **72,517** | 0.880 ms | 0.743 ms | 1.936 ms | **3.141 ms** | 54.3 MiB | 0 |
-| **Gymbag `v0.1.0`** (`protect off`, proxy puro) | **72,479** | 0.880 ms | 0.744 ms | 1.909 ms | **3.154 ms** | 52.1 MiB | 0 |
-| **Gymbag `v0.1.0`** (`verify 0`, cookie válida) | **65,490** | 0.974 ms | 0.791 ms | 2.251 ms | 3.933 ms | ~54 MiB | 0 |
-| **Caddy `v2.11.9`** (Go, keep-alive ajustado) | **54,741** | 1.167 ms | 0.898 ms | 3.062 ms | 4.901 ms | 76.8 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.757 ms | 0.346 ms | 2.076 ms | 9.108 ms | 62.1 MiB | 0 |
+| **Gymbag `v0.2.0`** (`protect off`, proxy puro) | **72,775** | 0.879 ms | 0.771 ms | 1.829 ms | **2.863 ms** | 59.3 MiB | 0 |
+| **Gymbag `v0.2.0`** (`verify 3`, WAF completo activo) | **70,052** | 0.913 ms | 0.790 ms | 1.923 ms | **3.040 ms** | 58.6 MiB | 0 |
+| **Gymbag `v0.2.0`** (`verify 0`, cookie válida) | **70,054** | 0.913 ms | 0.789 ms | 1.940 ms | **3.100 ms** | 58.0 MiB | 0 |
+| **Caddy `v2.11.9`** (Go, keep-alive ajustado) | **49,821** | 1.285 ms | 0.983 ms | 3.434 ms | 5.471 ms | 70.2 MiB | 0 |
 
 ## Comparativa de proxy inverso HTTPS (HTTP/2)
 
@@ -34,11 +34,11 @@ Todas las pruebas se ejecutaron en la misma máquina bajo ajustes idénticos, te
 
 | Servidor y modo | Caudal (RPS) | Latencia media | p50 | p95 | p99 | Memoria RSS | Errores |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **88,775** | 0.717 ms | 0.649 ms | 1.419 ms | 1.960 ms | 5.8 MiB | 0 |
-| **Gymbag `v0.1.0`** (`verify 3`, WAF completo activo) | **66,096** | 0.964 ms | 0.821 ms | 1.969 ms | 3.476 ms | 52.5 MiB | 0 |
-| **Gymbag `v0.1.0`** (`protect off`, proxy puro) | **64,048** | 0.995 ms | 0.831 ms | 2.085 ms | 3.940 ms | 47.0 MiB | 0 |
-| **Gymbag `v0.1.0`** (`verify 0`, cookie válida) | **62,108** | 1.026 ms | 0.838 ms | 2.186 ms | 4.265 ms | ~52 MiB | 0 |
-| **Caddy `v2.11.9`** (Go, keep-alive ajustado) | **39,207** | 1.628 ms | 1.303 ms | 3.701 ms | 6.183 ms | 70.7 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **95,531** | 0.670 ms | 0.394 ms | 1.799 ms | 6.194 ms | 65.0 MiB | 0 |
+| **Gymbag `v0.2.0`** (`protect off`, proxy puro) | **63,935** | 1.001 ms | 0.821 ms | 2.083 ms | **4.241 ms** | 55.4 MiB | 0 |
+| **Gymbag `v0.2.0`** (`verify 0`, cookie válida) | **62,994** | 1.016 ms | 0.836 ms | 2.166 ms | **4.203 ms** | 56.0 MiB | 0 |
+| **Gymbag `v0.2.0`** (`verify 3`, WAF completo activo) | **62,088** | 1.031 ms | 0.843 ms | 2.198 ms | **4.348 ms** | 56.5 MiB | 0 |
+| **Caddy `v2.11.9`** (Go, keep-alive ajustado) | **42,681** | 1.499 ms | 1.259 ms | 3.356 ms | 4.890 ms | 68.8 MiB | 0 |
 
 ## Bloqueo WAF en el borde (sondeo `/.env`)
 
@@ -46,22 +46,22 @@ Medición de sondeos rechazados en el borde de Gymbag (`403 Forbidden`) sin trá
 
 | Escenario | Caudal (RPS) | Latencia media | p50 | p95 | p99 | Ancho de banda | Errores |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Bloqueo en el borde de Gymbag (`/.env`, HTTPS / HTTP/1.1)** | **140,680** | 0.452 ms | 0.348 ms | 1.203 ms | 2.028 ms | 340.6 MiB/s | 0 |
+| **Bloqueo en el borde de Gymbag (`/.env`, HTTPS / HTTP/1.1)** | **133,451** | 0.479 ms | 0.352 ms | 1.276 ms | 2.772 ms | 369.7 MiB/s | 0 |
 
 ## Tamaño del binario y consumo de memoria
 
 | Servidor | Tamaño del ejecutable | Dependencias externas en tiempo de ejecución | RSS estacionario (bajo carga) |
 | :--- | ---: | :--- | ---: |
-| **Gymbag `v0.1.0`** | **12.9 MB** (estático, UI y recursos incrustados) | Ninguna (`CGO_ENABLED=0`) | 47 – 54 MiB |
-| **Caddy `v2.11.9`** | 49.0 MB | Ninguna | 71 – 77 MiB |
-| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4, PCRE2, libc | 5.8 MiB (master + workers) |
+| **Gymbag `v0.2.0`** | **14.7 MB** (estático, UI y recursos incrustados) | Ninguna (`CGO_ENABLED=0`) | 55 – 59 MiB |
+| **Caddy `v2.11.9`** | 49.0 MB | Ninguna | 69 – 70 MiB |
+| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4, PCRE2, libc | 62 – 65 MiB (master + 10 workers) |
 
 ## Resumen
 
-1. **Frente a Caddy**: Gymbag es alrededor de un **32% más rápido en HTTP/1.1** (`72.5k` frente a `54.7k` RPS) y un **63–69% más rápido en HTTP/2** (`64.0k–66.1k` frente a `39.2k` RPS), con ~30% menos de memoria y un binario 3.8 veces más pequeño manteniendo el WAF activo.
-2. **Frente a Nginx**: Nginx en C conserva el liderazgo de caudal (`85.2k` / `88.8k` RPS) y una huella RSS mínima (`5.8 MiB`). Gymbag alcanza el **85% del caudal HTTP/1.1 de Nginx** con menor latencia p99 en HTTP/1.1 (`3.14 ms` frente a `6.20 ms`) mientras resuelve ACME, WAF y feeds de amenazas en el mismo binario.
-3. **Sobrecarga del WAF**: `verify 3` (validación básica, reglas predeterminadas, limitación de tasa con shards y coincidencia DFA para IA/sospechosos) se mide dentro del margen de variación entre ejecuciones respecto a `protect off` (`72.5k` frente a `72.5k` RPS en HTTP/1.1).
-4. **Descartes en el borde**: sondeos como `/.env` y `/wp-admin` se rechazan a **140,680 req/s** sobre TLS antes de tocar el backend.
+1. **Frente a Caddy**: Gymbag es alrededor de un **41–46% más rápido en HTTP/1.1** (`70.1k–72.8k` frente a `49.8k` RPS) y un **45–50% más rápido en HTTP/2** (`62.1k–63.9k` frente a `42.7k` RPS), con ~16–19% menos de memoria y un binario 3.3 veces más pequeño manteniendo el WAF activo.
+2. **Frente a Nginx**: Nginx en C conserva el liderazgo de caudal bruto (`84.5k` / `95.5k` RPS). Gymbag alcanza el **83–86% del caudal HTTP/1.1 de Nginx** con menor latencia p99 de cola (`2.86–3.04 ms` frente a `9.11 ms` en HTTP/1.1; `4.20–4.35 ms` frente a `6.19 ms` en HTTP/2) y menor RSS total (`55–59 MiB` frente a `62–65 MiB` entre los 10 procesos worker de Nginx) mientras resuelve ACME, WAF y feeds de amenazas en un solo binario.
+3. **Sobrecarga del WAF**: `verify 3` (coincidencia de rutas canónica e insensible a mayúsculas, validación básica, reglas predeterminadas, limitación de tasa `/64` con shards y coincidencia DFA para IA/sospechosos) añade solo ~3–4% de sobrecarga de caudal respecto a `protect off` (`70.1k` frente a `72.8k` RPS en HTTP/1.1).
+4. **Descartes en el borde**: sondeos como `/.env` y `/wp-admin` se rechazan a **133,451 req/s** sobre TLS antes de tocar el backend.
 
 ## Microbenchmarks del WAF (`go test -bench`)
 
@@ -75,10 +75,10 @@ Medido en Apple M4 (`darwin/arm64`, Go `1.27.0`):
 
 | Benchmark | Tiempo / petición | Bytes / op | Asigns / op |
 | :--- | ---: | ---: | ---: |
-| `ProtectOff` (validación básica + bypass ACME) | **129.1 ns/op** | 240 B/op | 1 alloc/op |
-| `Verify3_BlockDotEnv` (acierto en regla base de bloqueo) | **137.8 ns/op** | 288 B/op | 2 allocs/op |
-| `Verify0_ClearedCookie` (autorización HMAC en caché) | **899.8 ns/op** | 320 B/op | 3 allocs/op |
-| `Verify3_BrowserPassThrough` (inspección completa + DFA) | **1,539 ns/op** | 320 B/op | 3 allocs/op |
+| `ProtectOff` (validación básica + bypass ACME) | **142.4 ns/op** | 288 B/op | 1 alloc/op |
+| `Verify3_BlockDotEnv` (acierto en regla base de bloqueo) | **166.9 ns/op** | 336 B/op | 2 allocs/op |
+| `Verify0_ClearedCookie` (autorización HMAC en caché) | **1,039 ns/op** | 368 B/op | 3 allocs/op |
+| `Verify3_BrowserPassThrough` (inspección completa + DFA) | **1,724 ns/op** | 368 B/op | 3 allocs/op |
 
 ## Qué mantiene ligera la ruta crítica
 

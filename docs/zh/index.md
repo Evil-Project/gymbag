@@ -22,7 +22,7 @@ hero:
 features:
   - icon: ⚡
     title: 代理路径够快
-    details: Aho-Corasick 规则匹配、分片限流和缓冲池让 WAF 不拖慢代理：走 TLS 约 72.5k RPS，边缘直接丢弃探测请求可达 140k+ RPS。
+    details: Aho-Corasick 规则匹配、分片限流和缓冲池让 WAF 不拖慢代理：走 TLS 约 70.1k–72.8k RPS，边缘直接丢弃探测请求可达 133k+ RPS。
   - icon: 🛡️
     title: HTTP、SSH 与 Minecraft
     details: 单进程同时防护网站、WebSocket、OpenSSH 和 Minecraft Java 服务器。SSH 会在断开界面直接输出 HTTPS 验证链接；Minecraft 1.20.5+ 会将未验证玩家送入纯内存空世界，在聊天栏发送可点击链接并在验证完成后通过 Transfer 自动重定向回真实服务器。

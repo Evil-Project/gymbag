@@ -22,7 +22,7 @@ hero:
 features:
   - icon: ⚡
     title: 빠른 프록시 경로
-    details: "Aho-Corasick 규칙 매칭, 샤드 단위 속도 제한, 버퍼 풀링으로 WAF 부하를 줄였습니다. TLS 경유 시 약 72.5k RPS, 엣지 프로브 차단 시 140k+ RPS를 처리합니다."
+    details: "Aho-Corasick 규칙 매칭, 샤드 단위 속도 제한, 버퍼 풀링으로 WAF 부하를 줄였습니다. TLS 경유 시 약 70.1k–72.8k RPS, 엣지 프로브 차단 시 133k+ RPS를 처리합니다."
   - icon: 🛡️
     title: HTTP, SSH, Minecraft 통합 보호
     details: "웹사이트, WebSocket, OpenSSH, Minecraft Java 서버를 한 프로세스에서 보호합니다. SSH는 연결 해제 화면에 HTTPS 링크를 출력하고, Minecraft 1.20.5+는 미인증 플레이어를 메모리 내 빈 월드로 보내 채팅에 클릭 가능한 링크를 제공한 뒤 완료 시 Transfer로 자동 리디렉션합니다."

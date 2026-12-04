@@ -22,7 +22,7 @@ hero:
 features:
   - icon: ⚡
     title: Fast proxy path
-    details: "Aho-Corasick rule matching, sharded rate limiters, and pooled buffers keep the WAF out of the way: ~72.5k RPS through TLS, and 140k+ RPS dropping probes at the edge."
+    details: "Aho-Corasick rule matching, sharded rate limiters, and pooled buffers keep the WAF out of the way: ~70.1k–72.8k RPS through TLS, and 133k+ RPS dropping probes at the edge."
   - icon: 🛡️
     title: HTTP, SSH, and Minecraft
     details: "Guards websites, WebSockets, OpenSSH, and Minecraft Java servers from one process. SSH prints an HTTPS link in the disconnect screen; Minecraft 1.20.5+ drops unverified players into an in-memory empty world with a clickable chat link and automatic Transfer redirect."

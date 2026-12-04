@@ -22,7 +22,7 @@ hero:
 features:
   - icon: ⚡
     title: 速いプロキシ経路
-    details: "Aho-Corasick ルール照合、シャード化したレート制限、再利用バッファで WAF の負荷を最小限に抑えます。TLS 経由で約 72.5k RPS、エッジでの探査ブロックは 140k+ RPS。"
+    details: "Aho-Corasick ルール照合、シャード化したレート制限、再利用バッファで WAF の負荷を最小限に抑えます。TLS 経由で約 70.1k–72.8k RPS、エッジでの探査ブロックは 133k+ RPS。"
   - icon: 🛡️
     title: HTTP・SSH・Minecraft を 1 プロセスで
     details: "Web サイト、WebSocket、OpenSSH、Minecraft Java サーバーをまとめて保護。SSH は切断画面に HTTPS リンクを表示し、Minecraft 1.20.5+ は未認証プレイヤーをメモリ上の空ワールドへ入れてチャットにクリック可能なリンクを送り、完了後に Transfer で自動リダイレクトします。"

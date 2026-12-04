@@ -545,17 +545,17 @@ Keep the Admin API bound to loopback (`127.0.0.1:2019`) or a private interface �
 
 ## Benchmarks against Caddy and Nginx
 
-Measured on Apple M4 (10-core, macOS, Go `1.27.0`), TLS 1.3 with the same ECDSA P-256 cert, 64 concurrent workers, `1 KiB` response body, `1024` upstream keep-alive connections, `0` errors:
+Measured on Apple M4 (10-core, macOS 26.6.1, Go `1.27.0`), TLS 1.3 with the same ECDSA P-256 cert, 64 concurrent workers, `1 KiB` response body, `1024` upstream keep-alive connections, `0` errors:
 
 | Server & Mode | HTTP/1.1 TLS (RPS) | H1 p50 / p99 | HTTP/2 TLS (RPS) | H2 p50 / p99 | Binary Size | RSS (Under Load) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **85,203** | 0.45 / 6.20 ms | **88,775** | 0.65 / 1.96 ms | 1.5 MB (+libs) | 5.8 MiB |
-| **Gymbag `v0.1.0`** (`verify 3`, full WAF active) | **72,517** | 0.74 / 3.14 ms | **66,096** | 0.82 / 3.48 ms | 12.9 MB (static) | 54.3 MiB |
-| **Gymbag `v0.1.0`** (`protect off`, pure proxy) | **72,479** | 0.74 / 3.15 ms | **64,048** | 0.83 / 3.94 ms | 12.9 MB (static) | 52.1 MiB |
-| **Gymbag `v0.1.0`** (`verify 0`, cleared cookie) | **65,490** | 0.79 / 3.93 ms | **62,108** | 0.84 / 4.27 ms | 12.9 MB (static) | ~54 MiB |
-| **Caddy `v2.11.9`** (Go, tuned keep-alive) | **54,741** | 0.90 / 4.90 ms | **39,207** | 1.30 / 6.18 ms | 49.0 MB | 76.8 MiB |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.35 / 9.11 ms | **95,531** | 0.39 / 6.19 ms | 1.5 MB (+libs) | 62 – 65 MiB (master + 10 workers) |
+| **Gymbag `v0.2.0`** (`protect off`, pure proxy) | **72,775** | 0.77 / **2.86 ms** | **63,935** | 0.82 / **4.24 ms** | 14.7 MB (static) | 55 – 59 MiB |
+| **Gymbag `v0.2.0`** (`verify 3`, full WAF active) | **70,052** | 0.79 / **3.04 ms** | **62,088** | 0.84 / **4.35 ms** | 14.7 MB (static) | 57 – 59 MiB |
+| **Gymbag `v0.2.0`** (`verify 0`, cleared cookie) | **70,054** | 0.79 / **3.10 ms** | **62,994** | 0.84 / **4.20 ms** | 14.7 MB (static) | 56 – 58 MiB |
+| **Caddy `v2.11.9`** (Go, tuned keep-alive) | **49,821** | 0.98 / 5.47 ms | **42,681** | 1.26 / 4.89 ms | 49.0 MB | 69 – 70 MiB |
 
-Nginx in C is still faster in raw throughput, though Gymbag keeps lower p99 latency (`3.14 ms` vs `6.20 ms`) on HTTP/1.1 while running the WAF inline, and outpaces Caddy (`+32%` on HTTP/1.1, `+63%` to `+69%` on HTTP/2) with roughly 30% less memory and a 3.8x smaller binary. Known exploit probes like `/.env` drop at the edge over TLS at **140,680 req/s** (`0.35 ms` p50) without hitting the upstream.
+Nginx in C is still faster in raw throughput, though Gymbag keeps lower p99 latency (`2.86–3.04 ms` vs `9.11 ms` on HTTP/1.1; `4.20–4.35 ms` vs `6.19 ms` on HTTP/2) while running the WAF inline, and outpaces Caddy (`+41%` to `+46%` on HTTP/1.1, `+45%` to `+50%` on HTTP/2) with roughly 16–19% less memory and a 3.3x smaller binary. Known exploit probes like `/.env` drop at the edge over TLS at **133,451 req/s** (`0.35 ms` p50) without hitting the upstream.
 
 Methodology, `go test -bench` microbenchmarks, and exact configs are in [Benchmarks & Performance](docs/guide/benchmarks.md).
 
