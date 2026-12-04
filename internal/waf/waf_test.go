@@ -3,6 +3,7 @@ package waf
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -582,7 +583,7 @@ func TestVPNProxyIPSuspicionClassification(t *testing.T) {
 func TestWildcardMatchersSpanNewlines(t *testing.T) {
 	pm := compilePathMatcher("/api/*/export*")
 	for _, p := range []string{"/api/v1/export", "/api/v1/export\n", "/api/v1\n/export", "/api/v1/export\r\n.csv"} {
-		if !pm.match(p) {
+		if !pm.match(p, p) {
 			t.Errorf("path matcher /api/*/export* did not match %q", p)
 		}
 	}
@@ -605,5 +606,89 @@ func TestRequestShapeRuleRejectsControlCharactersInPath(t *testing.T) {
 	allowed := IncomingRequest{Method: "GET", Path: "/notes/café", RawTarget: "/notes/caf%C3%A9?text=line1%0Aline2", Query: "text=line1%0Aline2"}
 	if d := rule.Evaluate(context.Background(), allowed); d != nil {
 		t.Errorf("shape rule denied %+v with decision %+v, want allow", allowed, *d)
+	}
+}
+
+// Rule paths match the canonical path, so "//wp-admin" or "/./wp-admin" cannot dodge a "/wp-admin*" block rule.
+func TestCustomRulePathsMatchCanonicalPath(t *testing.T) {
+	rule := NewCustomRulesRule([]config.CustomRule{
+		{Name: "block-wp-admin", Action: config.RuleActionBlock, Paths: []string{"/wp-admin*", "/xmlrpc.php"}},
+	}, nil, "")
+	for _, p := range []string{"/wp-admin/install.php", "//wp-admin/install.php", "/./wp-admin/", "/wp-admin\\setup.php", "//xmlrpc.php", "/./xmlrpc.php"} {
+		d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: "/x"})
+		if d == nil || d.Action != ActionDeny {
+			t.Errorf("block rule did not match path %q", p)
+		}
+	}
+	if d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: "/blog/wp-admin-tips", RawTarget: "/x"}); d != nil {
+		t.Errorf("block rule matched unrelated path, decision %+v", *d)
+	}
+}
+
+// Rule paths ignore case, so "/WP-ADMIN" cannot dodge a "/wp-admin*" block rule on a case-insensitive backend.
+func TestCustomRulePathsIgnoreCase(t *testing.T) {
+	rule := NewCustomRulesRule([]config.CustomRule{
+		{Name: "block", Action: config.RuleActionBlock, Paths: []string{"/wp-admin*", "/xmlrpc.php", "/api/*/export*", "~^/phpmyadmin/", "*.ENV"}},
+	}, nil, "")
+	for _, p := range []string{"/WP-ADMIN/install.php", "/Wp-Admin/", "/XMLRPC.PHP", "/API/v1/Export.csv", "/phpMyAdmin/index.php", "/app/.env"} {
+		d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: "/x"})
+		if d == nil || d.Action != ActionDeny {
+			t.Errorf("block rule did not match path %q", p)
+		}
+	}
+	// A regex can opt back into case-sensitive matching with (?-i).
+	caseRule := NewCustomRulesRule([]config.CustomRule{
+		{Name: "exact-case", Action: config.RuleActionBlock, Paths: []string{"~(?-i)^/Admin/"}},
+	}, nil, "")
+	for p, want := range map[string]bool{"/Admin/x": true, "//Admin/x": true, "/admin/x": false, "/ADMIN/x": false} {
+		d := caseRule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: "/x"})
+		if got := d != nil && d.Action == ActionDeny; got != want {
+			t.Errorf("(?-i) rule on %q: blocked = %v, want %v", p, got, want)
+		}
+	}
+}
+
+// A clearance cookie must not let a threat-intel IP past a custom verify rule while ip_security_action is block.
+func TestClearanceCookieNeverOutranksThreatBlock(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemoryStore()
+	tokens := NewClearanceTokens([]byte("secret"), 60)
+	intelStub := &stubIntel{threatIPs: map[string]bool{"185.220.101.5": true}}
+	wafCfg := config.DefaultSiteWAFConfig()
+	wafCfg.Rules = []config.CustomRule{{Action: config.RuleActionVerify, Paths: []string{"/*"}}}
+	site := config.SiteConfig{Domain: "app.example.com", Upstreams: []string{"http://localhost:3000"}, Protect: true, WAF: wafCfg}
+	req := IncomingRequest{
+		Method:    "GET",
+		Host:      "app.example.com",
+		Path:      "/",
+		RawTarget: "/",
+		ClientIP:  "185.220.101.5",
+		Headers:   map[string]string{"user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0", "accept": "text/html"},
+		Cookies:   map[string]string{wafCfg.CookieName: tokens.Issue("app.example.com", "185.220.101.5", 60)},
+	}
+	if d := BuildSiteEngineWithIntel(site, st, tokens, intelStub, "block").Decide(ctx, req); d.Action != ActionDeny {
+		t.Fatalf("cleared threat IP got %+v in block mode, want deny", d)
+	}
+	if d := BuildSiteEngineWithIntel(site, st, tokens, intelStub, "verify").Decide(ctx, req); d.Action != ActionAllow {
+		t.Fatalf("cleared threat IP got %+v in verify mode, want allow", d)
+	}
+}
+
+// Rotating through addresses in one IPv6 /64 must not reset the per-client rate limit.
+func TestRateLimitCountsIPv6PerSlash64(t *testing.T) {
+	ctx := context.Background()
+	rule := NewRateLimitRule(store.NewMemoryStore(), "app.example.com", 3, 60)
+	deny := 0
+	for i := 1; i <= 6; i++ {
+		ip := fmt.Sprintf("2001:db8:1:2::%x", i)
+		if d := rule.Evaluate(ctx, IncomingRequest{Method: "GET", Path: "/", RawTarget: "/", ClientIP: ip}); d != nil && d.Action == ActionDeny {
+			deny++
+		}
+	}
+	if deny != 3 {
+		t.Fatalf("6 requests from one /64 with limit 3: %d denied, want 3", deny)
+	}
+	if d := rule.Evaluate(ctx, IncomingRequest{Method: "GET", Path: "/", RawTarget: "/", ClientIP: "2001:db8:1:3::1"}); d != nil {
+		t.Fatalf("a different /64 shares the exhausted limit: %+v", *d)
 	}
 }

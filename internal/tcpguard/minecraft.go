@@ -441,8 +441,13 @@ func (p *MinecraftProxy) HandleConn(ctx context.Context, conn net.Conn) {
 	if err != nil || hsPID != 0x00 {
 		_ = conn.SetReadDeadline(time.Time{})
 		if cfg.VerifyLevel == config.VerifyLevelOnlySuspicious || cfg.VerifyLevel == config.VerifyLevelSuspiciousAndAI || cfg.VerifyLevel == config.VerifyLevelAlways {
-			if verifyURL, vErr := p.issueVerifyURL(ctx, cfg, verifyCfg, conn.LocalAddr(), clientIP, ""); vErr == nil {
-				p.sendDisconnect(conn, BuildVerifyDisconnectJSON(verifyURL, ""))
+			// Evaluate like any other connection before storing a ticket, so rate limits, block rules and
+			// threat-intel blocking apply: otherwise a blocked IP could fetch a verify link and clear itself.
+			dec := eng.Evaluate(ctx, ConnInfo{Service: "minecraft", ClientIP: clientIP, ProtoSuspicious: true})
+			if dec.Action == waf.ActionChallenge {
+				if verifyURL, vErr := p.issueVerifyURL(ctx, cfg, verifyCfg, conn.LocalAddr(), clientIP, ""); vErr == nil {
+					p.sendDisconnect(conn, BuildVerifyDisconnectJSON(verifyURL, ""))
+				}
 			}
 		}
 		return

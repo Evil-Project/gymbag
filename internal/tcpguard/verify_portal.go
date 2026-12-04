@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"gymbag/internal/clientip"
 	"gymbag/internal/store"
 	"gymbag/internal/tlsmanager"
 	"gymbag/internal/waf"
@@ -313,22 +314,7 @@ func (p *VerifyPortal) handleGateVerify(w http.ResponseWriter, r *http.Request) 
 }
 
 func (p *VerifyPortal) resolveClientIP(r *http.Request) string {
-	peerIP := extractRemoteIPString(r.RemoteAddr)
-	if len(p.trustedProxies) > 0 && isTrustedPrefixIP(peerIP, p.trustedProxies) {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			for i := len(parts) - 1; i >= 0; i-- {
-				cand := strings.TrimSpace(parts[i])
-				if cand != "" && !isTrustedPrefixIP(cand, p.trustedProxies) {
-					return cand
-				}
-			}
-		}
-		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-			return xri
-		}
-	}
-	return peerIP
+	return clientip.Resolve(extractRemoteIPString(r.RemoteAddr), r.Header.Values("X-Forwarded-For"), r.Header.Get("X-Real-IP"), p.trustedProxies)
 }
 
 func extractRemoteIPString(addr string) string {
@@ -347,19 +333,6 @@ func extractRemoteIPString(addr string) string {
 		}
 	}
 	return strings.Trim(trimmed, "[]")
-}
-
-func isTrustedPrefixIP(ipStr string, trusted []netip.Prefix) bool {
-	addr, err := netip.ParseAddr(ipStr)
-	if err != nil {
-		return false
-	}
-	for _, p := range trusted {
-		if p.Contains(addr) {
-			return true
-		}
-	}
-	return false
 }
 
 func (p *VerifyPortal) renderVerifyHTML(token, challengeID string, difficulty int, ticket *store.GateTicket, mascot waf.MascotSources) string {

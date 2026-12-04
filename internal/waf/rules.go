@@ -99,13 +99,16 @@ type pathMatcher struct {
 	trimmed string // for pathMatchDirPrefix: token without trailing "/"
 }
 
+// compilePathMatcher compiles a rule path pattern that matches lowercased canonical paths: request paths are
+// compared case-insensitively because many backends serve "/WP-ADMIN" as "/wp-admin".
 func compilePathMatcher(pattern string) pathMatcher {
 	if strings.HasPrefix(pattern, "~") {
 		expr := strings.TrimPrefix(pattern, "~")
-		if re, err := regexp.Compile(expr); err == nil {
+		if re, err := regexp.Compile("(?i)" + expr); err == nil {
 			return pathMatcher{kind: pathMatchRegex, re: re}
 		}
 	}
+	pattern = asciiLowerIfNeeded(pattern)
 	if strings.Contains(pattern, "*") {
 		starCount := strings.Count(pattern, "*")
 		if starCount == 1 {
@@ -118,7 +121,7 @@ func compilePathMatcher(pattern string) pathMatcher {
 		} else if starCount == 2 && strings.HasPrefix(pattern, "*") && strings.HasSuffix(pattern, "*") {
 			return pathMatcher{kind: pathMatchContains, token: pattern[1 : len(pattern)-1]}
 		}
-		return pathMatcher{kind: pathMatchRegex, re: wildcardToRegexp(pattern, false)}
+		return pathMatcher{kind: pathMatchRegex, re: wildcardToRegexp(pattern, true)}
 	}
 	if len(pattern) > 1 && strings.HasSuffix(pattern, "/") {
 		return pathMatcher{
@@ -130,7 +133,13 @@ func compilePathMatcher(pattern string) pathMatcher {
 	return pathMatcher{kind: pathMatchExact, token: pattern}
 }
 
-func (m pathMatcher) match(path string) bool {
+// match reports whether the rule pattern matches. lowerPath is the lowercased canonical path used by the literal
+// kinds; regexes get the canonical path in its original case so a pattern can opt out with (?-i).
+func (m pathMatcher) match(path, lowerPath string) bool {
+	if m.kind == pathMatchRegex {
+		return m.re != nil && m.re.MatchString(path)
+	}
+	path = lowerPath
 	switch m.kind {
 	case pathMatchExact:
 		return path == m.token
@@ -142,8 +151,6 @@ func (m pathMatcher) match(path string) bool {
 		return strings.HasSuffix(path, m.token)
 	case pathMatchContains:
 		return strings.Contains(path, m.token)
-	case pathMatchRegex:
-		return m.re != nil && m.re.MatchString(path)
 	default:
 		return false
 	}
@@ -305,13 +312,14 @@ func (cr *compiledCustomRule) matchesView(v *reqView) bool {
 		}
 	}
 	if cr.hasPaths {
+		lowerPath := v.getLowerPath()
 		matched := false
 		if cr.exactPaths != nil {
-			_, matched = cr.exactPaths[v.path]
+			_, matched = cr.exactPaths[lowerPath]
 		}
 		if !matched {
 			for i := range cr.paths {
-				if cr.paths[i].match(v.path) {
+				if cr.paths[i].match(v.getMatchPath(), lowerPath) {
 					matched = true
 					break
 				}
@@ -380,6 +388,7 @@ type CustomRulesRule struct {
 	rules      []compiledCustomRule
 	tokens     ClearanceManager
 	cookieName string
+	blockIntel IntelProvider // set by BlockThreats
 }
 
 // NewCustomRulesRule pre-compiles custom rules for fast per-request evaluation.
@@ -395,12 +404,20 @@ func NewCustomRulesRule(rules []config.CustomRule, tokens ClearanceManager, cook
 	}
 }
 
+// BlockThreats makes "verify" rules deny threat-intel IPs instead of accepting their clearance cookie. Use it on
+// sites whose ip_security_action is "block": custom rules run before the threat-intel rule, and a clearance must
+// never outrank a block.
+func (r *CustomRulesRule) BlockThreats(intel IntelProvider) *CustomRulesRule {
+	r.blockIntel = intel
+	return r
+}
+
 func (r *CustomRulesRule) Evaluate(ctx context.Context, req IncomingRequest) *Decision {
 	v := newIncomingReqView(&req)
 	return r.evaluateView(ctx, &v)
 }
 
-func (r *CustomRulesRule) evaluateView(_ context.Context, v *reqView) *Decision {
+func (r *CustomRulesRule) evaluateView(ctx context.Context, v *reqView) *Decision {
 	for i := range r.rules {
 		rule := &r.rules[i]
 		if !rule.matchesView(v) {
@@ -414,6 +431,10 @@ func (r *CustomRulesRule) evaluateView(_ context.Context, v *reqView) *Decision 
 			d := Deny("rule", http.StatusForbidden)
 			return &d
 		case config.RuleActionVerify:
+			if r.blockIntel != nil && v.checkThreatIP(ctx, r.blockIntel) {
+				d := Deny("threat", http.StatusForbidden)
+				return &d
+			}
 			// Allow CORS preflight and WAF challenge-completion endpoints so browser PoW succeeds.
 			if v.method == http.MethodOptions || isInternalWAFPublicPath(v.path) {
 				d := Allow()

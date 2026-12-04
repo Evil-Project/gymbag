@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"gymbag/internal/clientip"
 	"gymbag/internal/host"
 	"gymbag/internal/proxy"
 	"gymbag/internal/waf"
@@ -44,24 +45,9 @@ func ParseTrustedProxies(rawList []string) []netip.Prefix {
 }
 
 // ResolveClientIP extracts the client IP from RemoteAddr, consulting X-Forwarded-For / X-Real-IP
-// only when the immediate TCP peer belongs to trustedProxies.
+// only when the immediate TCP peer belongs to trustedProxies (see clientip.Resolve).
 func ResolveClientIP(r *http.Request, trustedProxies []netip.Prefix) string {
-	peerIP := stripPort(r.RemoteAddr)
-	if len(trustedProxies) > 0 && isTrustedIP(peerIP, trustedProxies) {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			for i := len(parts) - 1; i >= 0; i-- {
-				candidate := strings.TrimSpace(parts[i])
-				if candidate != "" && !isTrustedIP(candidate, trustedProxies) {
-					return candidate
-				}
-			}
-		}
-		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-			return xri
-		}
-	}
-	return peerIP
+	return clientip.Resolve(stripPort(r.RemoteAddr), r.Header.Values("X-Forwarded-For"), r.Header.Get("X-Real-IP"), trustedProxies)
 }
 
 func stripPort(addr string) string {
@@ -90,19 +76,6 @@ func stripPort(addr string) string {
 		return strings.Trim(h, "[]")
 	}
 	return strings.Trim(trimmed, "[]")
-}
-
-func isTrustedIP(ipStr string, trusted []netip.Prefix) bool {
-	addr, err := netip.ParseAddr(ipStr)
-	if err != nil {
-		return false
-	}
-	for _, p := range trusted {
-		if p.Contains(addr) {
-			return true
-		}
-	}
-	return false
 }
 
 // RequestScheme returns "https" for TLS requests and "http" otherwise.

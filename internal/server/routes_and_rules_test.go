@@ -153,6 +153,15 @@ func TestRuntimeRoutesExecution(t *testing.T) {
 		t.Fatalf("expected appended +X-Multi values, got %v", multiVals)
 	}
 
+	// 1b. A non-canonical path still matches the route and strips its prefix.
+	if recNC := send("GET", "//api/users?a=1"); recNC.Code != http.StatusOK || gotUpstreamURI != "/users?a=1" {
+		t.Fatalf("GET //api/users = (%d, upstream %q), want (200, /users?a=1)", recNC.Code, gotUpstreamURI)
+	}
+
+	if recCase := send("GET", "/API/users?a=1"); recCase.Code != http.StatusOK || gotUpstreamURI != "/users?a=1" {
+		t.Fatalf("GET /API/users = (%d, upstream %q), want (200, /users?a=1)", recCase.Code, gotUpstreamURI)
+	}
+
 	// 2. Static respond route
 	recHealth := send("GET", "/healthz")
 	if recHealth.Code != http.StatusCreated || recHealth.Body.String() != "ok" {
