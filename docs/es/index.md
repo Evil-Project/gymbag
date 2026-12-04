@@ -25,7 +25,7 @@ features:
     details: "La coincidencia Aho-Corasick, los limitadores por shard y los buffers reutilizables dejan el WAF fuera del camino: ~70.1k–72.8k RPS a través de TLS y más de 133k RPS descartando sondeos en el borde."
   - icon: 🛡️
     title: HTTP, SSH y Minecraft
-    details: "Protege sitios web, WebSockets, OpenSSH y servidores Minecraft Java desde un mismo proceso. SSH muestra un enlace HTTPS en la pantalla de desconexión; Minecraft 1.20.5+ lleva a los jugadores sin verificar a un mundo vacío en memoria con enlace clicable en el chat y redirección automática por Transfer."
+    details: "Protege sitios web, WebSockets, OpenSSH y servidores Minecraft Java desde un mismo proceso. SSH muestra un enlace HTTPS en la pantalla de desconexión; Minecraft 1.13–26.3 lleva a los jugadores sin verificar a un mundo vacío en memoria con enlace clicable en el chat (redirección automática por Transfer en 1.20.5+)."
   - icon: 🌐
     title: Inteligencia de amenazas, VPN y listas de IA
     details: "Actualiza automáticamente IPsum, Spamhaus DROP, Feodo, listas VPN/Tor de X4BNet y CIDRs oficiales de rastreadores de IA, además de consultas fail-open en vivo con Shodan InternetDB, StopForumSpam, ipquery.io e ipapi.is."
@@ -34,7 +34,7 @@ features:
     details: "Ejecuta HTTP-01 para Let's Encrypt, ZeroSSL, Google, SSL.com, LiteSSL y Buypass, soporta certificados IP ACME RFC 8738 para portales de verificación y firma nombres *.internal con su propia CA."
   - icon: 🐳
     title: Paquetes y contenedores listos
-    details: "Publica binarios estáticos, paquetes .deb para Debian/Ubuntu, .pkg.tar.zst para Arch, un flake de NixOS, imágenes multiarquitectura en GHCR, compose con Redis y unidades para systemd/launchd/OpenRC/Supervisor."
+    details: "Publica binarios estáticos, paquetes .deb para Debian/Ubuntu, .pkg.tar.zst para Arch, un flake de NixOS, imágenes multiarquitectura en GHCR e imágenes OCI Daemonless nativas de FreeBSD, Podman Quadlet, compose con Redis y unidades para systemd/launchd/OpenRC/BSD rc.d/Supervisor."
   - icon: 🔌
     title: Cambia la configuración en marcha
     details: "Genera gymbag.json o Gymbagfile, lee configuraciones de nginx/Apache/Caddyfile v2, vigila ediciones en directorios de reglas y expone una Admin REST API en vivo sin cortar conexiones."

@@ -180,6 +180,7 @@ minecraft {
 | `server_args <args...>` | 传给 JAR 路径之后的额外参数（仅 `minecraft` 块支持） | — |
 | `work_dir <dir>` | 托管 Minecraft 进程的工作目录（仅 `minecraft` 块支持） | JAR 所在目录 |
 | `auto_restart <on\|off>` | Minecraft 服务端意外退出时是否自动重启（仅 `minecraft` 块支持） | `on` |
+| `console <on\|off>` | 将托管的 Minecraft 服务端控制台接入 Gymbag 前台、`gymbag console` 与 `/api/v1/minecraft/console`（别名 `mc_console`；仅 `minecraft` 块支持） | 非 TTY/守护进程下为 `off`；设置 `server_jar` 且在交互式前台 TTY 运行时自动开启，除非显式设为 `off` |
 | `verify [0\|1\|2\|3\|off]` | 验证级别（不带参数写 `verify` 为 `3`） | `3` |
 | `protect <on\|off>` | 开关该服务的 PoW 验证 | `on` |
 | `difficulty <1-5>` | PoW 前导十六进制零难度 | `4` |
@@ -212,9 +213,10 @@ minecraft {
 ```
 
 顶层 JSON 字段（解析时强制开启 `DisallowUnknownFields`）：
-- `sites`：`{domain, upstreams, routes, headers, protect, mascot, waf, cert_file, key_file, acme_sh_path}` 对象数组，其中 `mascot` 为路径/URL 字符串或 `{default, pensive, happy, reject}`，`waf` 包含 `{verify_level, difficulty, challenge_ttl, clearance_ttl, cookie_name, cookie_secure, rate_limit, rate_window, default_rules, rules, remote_rules, rule_sources, custom_ai_bots, custom_suspicious_uas, custom_suspicious_paths}`。
+- `sites`：`{domain, upstreams, routes, headers, auth, protect, mascot, waf, cert_file, key_file, acme_sh_path}` 对象数组，其中 `mascot` 为路径/URL 字符串或 `{default, pensive, happy, reject}`，`waf` 包含 `{verify_level, difficulty, challenge_ttl, clearance_ttl, cookie_name, cookie_secure, rate_limit, rate_window, default_rules, rules, remote_rules, rule_sources, custom_ai_bots, custom_suspicious_uas, custom_suspicious_paths}`，`auth` 包含 `{provider, url, uri, portal_url, copy_headers, headers, paths, except_paths, timeout, insecure_skip_tls}`。
+- `authelia`：可选的全局前向认证对象，字段与站点级 `auth` 相同。
 - `ssh`：`{enabled, port, upstream, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`。
-- `minecraft`：`{enabled, port, upstream, server_properties, server_jar, java_path, jvm_args, server_args, work_dir, auto_restart, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`。
+- `minecraft`：`{enabled, port, upstream, server_properties, server_jar, java_path, jvm_args, server_args, work_dir, auto_restart, console, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`。
 - `verify`：`{url, port, cert_file, key_file}`。
 - `bind_host`、`http_port`、`https_port`、`direct_http`、`admin_addr`、`remote_rules_refresh`、`rules_watch_interval`、`redis_url`、`secret`、`trusted_proxies`、`mascot`。
 - `tls`：`{mode, auto_ssl, provider, cert_file, key_file, acme_sh_path, key_password, account_key_file, eab_kid, eab_hmac_key, auto_hosts, cert_dir, acme_email, acme_directory, renew_interval, renew_within_days, hsts}`。

@@ -184,7 +184,7 @@ minecraft {
 | `server_args <args...>` | Extra arguments passed after the JAR path (`minecraft` block only) | — |
 | `work_dir <dir>` | Working directory for the managed Minecraft process (`minecraft` block only) | JAR directory |
 | `auto_restart <on\|off>` | Automatically restart the Minecraft server if it exits unexpectedly (`minecraft` block only) | `on` |
-| `console <on\|off>` | Bring the managed Minecraft server console into Gymbag foreground, `gymbag console`, and `/api/v1/minecraft/console` (`mc_console` alias; `minecraft` block only) | `off` |
+| `console <on\|off>` | Bring the managed Minecraft server console into Gymbag foreground, `gymbag console`, and `/api/v1/minecraft/console` (`mc_console` alias; `minecraft` block only) | `off` in non-TTY/daemons; auto-enabled on interactive foreground TTY when `server_jar` is set unless explicitly `off` |
 | `verify [0\|1\|2\|3\|off]` | Verification level (bare `verify` sets `3`) | `3` |
 | `protect <on\|off>` | Toggle PoW verification for this service | `on` |
 | `difficulty <1-5>` | PoW leading-hex-zero difficulty | `4` |

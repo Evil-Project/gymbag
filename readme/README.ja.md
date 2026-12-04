@@ -58,8 +58,9 @@ cd packaging/arch && makepkg -si
 ```bash
 nix run github:Evil-Project/gymbag -- --help
 nix profile install github:Evil-Project/gymbag
+nix build github:Evil-Project/gymbag#ociImage
 ```
-静的リンクされた Linux リリースバイナリは NixOS 上で `patchelf` や `nix-ld` なしにそのまま動作し、`nixosModules.default` で宣言的な `services.gymbag` モジュールも利用できます。
+静的リンクされた Linux リリースバイナリは NixOS 上で `patchelf` や `nix-ld` なしにそのまま動作し、`nixosModules.default`（および単独の `nix/module.nix`）は `settings`/`configText`/`configFile`・ファイアウォールポート・systemd ハードニングを備えた宣言的な `services.gymbag` モジュールを提供し、`default.nix` は非 flake の `nix-build` に対応しています。
 
 起動までは 2 コマンドです。設定ファイルを生成し（デフォルトは `gymbag.json`、`--format gymbagfile` で `Gymbagfile` を出力）、起動します。
 
@@ -85,7 +86,7 @@ sudo ./gymbag init -t http,ssh,minecraft -d app.example.com -u :3000 --server-ja
 sudo ./gymbag
 ```
 
-既存の **nginx**（`nginx.conf`）、**Apache**（`httpd.conf` / `apache2.conf`）、**Caddyfile v2** の設定ファイルをそのまま読み込むことも、システムサービス（`systemd`、`launchd`、`openrc`、`supervisor`）として登録することもできます。
+既存の **nginx**（`nginx.conf`、`auth_request` を含む）、**Apache**（`httpd.conf` / `apache2.conf`）、**Caddyfile v2**（`forward_auth` / `authelia`）の設定ファイルをそのまま読み込むことも、システムサービス（`systemd`、`launchd`、`openrc`、`supervisor`、`freebsd-rc`、`openbsd-rc`、`netbsd-rc`、`quadlet`）として登録することもできます。
 
 ```bash
 ./gymbag init -d app.example.com -u :3000 --service auto
@@ -119,10 +120,10 @@ sudo ./gymbag
 
 ## SSH・Minecraft の保護
 
-未認証の SSH または Minecraft 接続が Gymbag に届き、設定された検証レベルに該当すると、Gymbag はバックエンドのデーモンやゲームサーバーには転送せず、ワンタイム HTTPS 検証リンク（`/v/<token>`）を発行します（SSH は切断メッセージ内、Minecraft 1.20.5+ はメモリ上の空ワールド内のチャットに表示し、完了後に `Transfer` で実サーバーへ自動リダイレクトします）。
+未認証の SSH または Minecraft 接続が Gymbag に届き、設定された検証レベルに該当すると、Gymbag はバックエンドのデーモンやゲームサーバーには転送せず、ワンタイム HTTPS 検証リンク（`/v/<token>`）を発行します（SSH は切断メッセージ内、Minecraft `1.13`–`26.3` はメモリ上の空ワールド内のチャットに表示し、`1.20.5+` では完了後に `Transfer` で実サーバーへ自動リダイレクトします）。
 
-- **SSH（デフォルト `port` `22`）**: `sudo ./gymbag init -t ssh` を実行すると、`20000–59999` の範囲から未使用のローカルポートを選び、`/etc/ssh/sshd_config` を `/etc/ssh/sshd_config.gymbag.bak` へバックアップした上で、すべての `Match` ブロックより前に新しい `Port` を書き込みます。続けて `sshd -t` で検証し（失敗時は自動ロールバック）、`sshd` をリロードして稼働中の Linux ファイアウォール（`ufw`、`firewalld`、`nftables`、`iptables`+`ip6tables`）を更新し、バックエンドポートへの外部アクセスを遮断して `22` と `8443` を開放します。（`sshd_config` 変更中は別の SSH セッションを開いたまま作業してください。手動で設定したい場合は `--ssh-upstream 127.0.0.1:2222`、`--no-auto-setup`、`--no-firewall` を使います。）ブラウザでチャレンジを完了した IP からの接続は、SSH ハンドシェイクに触れず生の TCP リレーでそのまま通過します。レベル `1` と `3` では、不正なバナーやスクリプト化された SSH クライアント（`libssh`、`paramiko`、`zgrab`、`masscan`、`nmap`、`asyncssh`、`ssh2go`、`jsch`、`hydra`、`medusa`、`patator`、`python`、`curl`、`ssh-2.0-go`）がチャレンジ対象となり、それ以外のクライアントは RFC 4253 `SSH_MSG_DISCONNECT` 経由でターミナル上に検証 URL を受け取ります。
-- **Minecraft Java（デフォルト `port` `25565`）**: `./gymbag init -t minecraft --server-properties ./server.properties` は `server.properties` を `server.properties.gymbag.bak` にバックアップし、`server-port` を `20000–59999` の空きポートへ移動して、空またはワイルドカードの `server-ip` を `127.0.0.1` に設定します。Server List Ping（`nextState == 1` および旧形式 `0xFE`）はルールで遮断されない限りそのまま通すため、MOTD やプレイヤー数は通常どおり表示されます。Login または Transfer 時に検証が必要な場合、対応クライアント（`1.20.5`–`26.1`）は純粋なメモリ上の小さな空ワールドに入り（ディスクには一切保存されません）、チャットでクリック可能な検証リンクを受け取り、認証完了後に `Transfer` で実サーバーへ自動リダイレクトされます（旧バージョンは **「Connection Lost」** ダイアログへフォールバックします）。
+- **SSH（デフォルト `port` `22`）**: `sudo ./gymbag init -t ssh` を実行すると、`20000–59999` の範囲から未使用のローカルポートを選び、`/etc/ssh/sshd_config` を `/etc/ssh/sshd_config.gymbag.bak` へバックアップした上で、すべての `Match` ブロックより前に新しい `Port` を書き込みます。続けて `sshd -t` で検証し（失敗時は自動ロールバック）、`sshd` をリロード（`systemctl`/`service`/`rc-service`/`rcctl` 経由）して稼働中の Linux または BSD ファイアウォール（`ufw`、`firewalld`、`nftables`、`iptables`+`ip6tables`、`pf`、`ipfw`、`npf`）を更新し、バックエンドポートへのアクセスをループバックのみに限定して `22` と `8443` を開放します。（`sshd_config` 変更中は別の SSH セッションを開いたまま作業してください。手動で設定したい場合は `--ssh-upstream 127.0.0.1:2222`、`--no-auto-setup`、`--no-firewall` を使います。）ブラウザでチャレンジを完了した IP からの接続は、SSH ハンドシェイクに触れず生の TCP リレーでそのまま通過します。レベル `1` と `3` では、不正なバナーやスクリプト化された SSH クライアント（`libssh`、`paramiko`、`zgrab`、`masscan`、`nmap`、`asyncssh`、`ssh2go`、`jsch`、`hydra`、`medusa`、`patator`、`python`、`curl`、`ssh-2.0-go`）がチャレンジ対象となり、それ以外のクライアントは RFC 4253 `SSH_MSG_DISCONNECT` 経由でターミナル上に検証 URL を受け取ります。
+- **Minecraft Java（デフォルト `port` `25565`）**: `./gymbag init -t minecraft --server-properties ./server.properties` は `server.properties` を `server.properties.gymbag.bak` にバックアップし、`server-port` を `20000–59999` の空きポートへ移動して、空またはワイルドカードの `server-ip` を `127.0.0.1` に設定します。`--server-jar /srv/mc/paper.jar` を指定すると、Gymbag が自動選択した Java を使って分離セッションで JAR も起動します（パイプコマンドが安定して動作するよう JLine フラグは無効化されます）。対話的 TTY 上では `console off` / `GYMBAG_MC_CONSOLE=off` を指定しない限りライブコンソールが自動的に有効になり、`--mc-console`（`console on` / `"console": true`）を設定すると `gymbag console` と `/api/v1/minecraft/console` も有効になります（対話コンソール有効時は `gymbag init` がデフォルトでローカル Admin API をオンにします）。また、`protect off` を設定した場合も管理起動が動作します。Server List Ping（`nextState == 1` および旧形式 `0xFE`）はルールで遮断されない限りそのまま通すため、MOTD やプレイヤー数は通常どおり表示されます。Login または Transfer 時に検証が必要な場合、対応クライアント（`1.13`–`26.3`）は純粋なメモリ上の小さな空ワールドに入り（ディスクには一切保存されません）、チャットでクリック可能な検証リンクを受け取ります。認証完了後、`1.20.5`–`26.3` のクライアントは `Transfer` で実サーバーへ自動リダイレクトされ、`1.13`–`1.20.4` のクライアントはチャット内の確認表示後に再接続でき、`1.13` 未満のクライアントは **「Connection Lost」** ダイアログへフォールバックします。
 - **共有 HTTPS 検証ポータル（デフォルト `:8443`）**: SSH と Minecraft は `verify_port` を共有します（独自ドメインを使う場合は `--verify-url https://verify.example.com:8443` を指定し、空欄のままにすると自動検出したサーバー IP が使われます）。ACME でサーバー IP を使う場合、Gymbag は **RFC 8738** IP 証明書（CA が提供していれば `shortlived` プロファイル）を要求し、HTTP-01 が到達できない環境ではローカル CA または自己署名 IP 証明書へフォールバックします。`verify_port` が `https_port` と一致し HTTP サイトが有効な場合は、ポータルもポート `443` を共有します。
 
 ```caddyfile
@@ -419,24 +420,25 @@ app.example.com {
 ./gymbag ruleset validate ./rules
 ./gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bot --ua "*BadBot*"
 
-# 起動・監視・検証・整形・OS サービス管理
+# 起動・監視・検証・コンソール接続・整形・OS サービス管理
 ./gymbag
 ./gymbag run --config gymbag.json --watch
+./gymbag console --config gymbag.json
 ./gymbag service install --config gymbag.json
 ./gymbag service start
-./gymbag service render --type systemd
+./gymbag service render --type freebsd-rc
 ./gymbag reverse-proxy --from app.internal --to http://localhost:5173 --verify 3
 ./gymbag validate --config gymbag.json
 ./gymbag fmt --overwrite Gymbagfile
 ./gymbag version
 ```
 
-### Docker と Docker Compose
+### コンテナ（Docker、Podman / Quadlet、Daemonless FreeBSD、Apple `container`）
 
-`ghcr.io/evil-project/gymbag` にマルチアーキテクチャの Alpine イメージ（`linux/amd64`、`linux/arm64`）を公開しています。UID `10001`・`cap_net_bind_service=+ep` で動作します。
+OCI 準拠のマルチアーキテクチャイメージを `ghcr.io/evil-project/gymbag` に公開しています（`:latest` の `linux/amd64` & `linux/arm64`、および `:latest-freebsd` のネイティブ FreeBSD `freebsd/amd64` & `freebsd/arm64` Daemonless イメージ）。ダウンロード可能な `.tar` OCI アーカイブも各 GitHub Release に添付されています。
 
 ```bash
-# Gymbagfile をマウントした docker run 例
+# Docker / Podman / Apple `container` (Linux OCI)
 docker run -d \
   --name gymbag \
   --restart unless-stopped \
@@ -446,9 +448,23 @@ docker run -d \
   -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
   -v gymbag-certs:/app/certs \
   ghcr.io/evil-project/gymbag:latest
+
+# Daemonless.io ネイティブ FreeBSD OCI (Podman + ocijail)
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+
+# Apple container、Podman、Docker 向けにローカルビルド
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# ルートレス Podman Quadlet systemd サービスを登録
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
 ```
 
-`compose.yaml` は Gymbag と `redis:8-alpine` を組み合わせて起動し、純 Go 製 RESP2 Redis クライアント経由で PoW ナンス、固定ウィンドウのレート制限、SSH/Minecraft 検証チケット、IP クリアランスをコンテナ再起動や複数レプリカ間で共有します（`docker compose up -d --build`）。Docker から SSH や Minecraft を保護する場合は `-p 22:22` / `-p 25565:25565` と `-p 8443:8443` も公開してください。バインドマウントの権限設定（`chown 10001:10001`）、`--watch`、環境変数のみの構成については [Docker & Docker Compose ガイド](../docs/ja/guide/docker.md) を参照してください。
+`compose.yaml` は Gymbag と `redis:8-alpine` を組み合わせて起動し、純 Go 製 RESP2 Redis クライアント経由で PoW ナンス、固定ウィンドウのレート制限、SSH/Minecraft 検証チケット、IP クリアランスをコンテナ再起動や複数レプリカ間で共有します（`docker compose up -d --build`）。コンテナから SSH や Minecraft を保護する場合は `-p 22:22` / `-p 25565:25565` と `-p 8443:8443` も公開してください。Apple `container`、ルートレス Podman/Quadlet、Daemonless FreeBSD、バインドマウントの権限設定、`--watch` については [コンテナデプロイガイド](../docs/ja/guide/docker.md) を参照してください。
 
 ### 環境変数（`GYMBAG_*`）
 
@@ -491,7 +507,9 @@ docker run -d \
 | `GYMBAG_MC_ENABLED` / `GYMBAG_MC_PORT` / `GYMBAG_MC_UPSTREAM` | Minecraft 保護の有効化（デフォルトポート `25565`）とバックエンド宛先（`GYMBAG_MINECRAFT_*` 別名あり） |
 | `GYMBAG_MC_SERVER_JAR` / `GYMBAG_MC_JAVA` | Minecraft `server.jar` のパス（自動選択した Java でサーバーを自動起動）と任意の Java バイナリ上書き |
 | `GYMBAG_MC_JVM_ARGS` / `GYMBAG_MC_WORK_DIR` / `GYMBAG_MC_AUTO_RESTART` | スペース区切りの JVM フラグ、Minecraft 作業ディレクトリ、クラッシュ時自動再起動の有効/無効（`true`/`false`、デフォルト `true`） |
+| `GYMBAG_MC_CONSOLE` | 管理対象 Minecraft サーバーのコンソールを Gymbag フォアグラウンドと Admin API に統合（`on`/`off`、別名 `GYMBAG_MINECRAFT_CONSOLE`） |
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft 検証レベル（`0`–`3` または `off`）と保護の有効/無効（`on`/`off`） |
+| `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | グローバル Authelia フォワード認証（`http://127.0.0.1:9091`）および任意のブラウザログインリダイレクト URL（`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`） |
 | `GYMBAG_MASCOT` | カスタムマスコットのファイル、ディレクトリ、または `http(s)://` URL（状態別の個別上書き: `GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT`） |
 | `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Redis URL（`redis://` または `rediss://`）、HMAC シークレット、Admin API 待受アドレス（`127.0.0.1:2019` や `off`） |
 
@@ -511,7 +529,7 @@ docker run -d \
 
 **ローカル Admin API (`admin 127.0.0.1:2019` または `--admin`):**
 
-Admin API は認証トークンなしで稼働中のルーティングやファイアウォール状態を変更するため、必ずループバック（`127.0.0.1:2019`）かプライベートネットワークにバインドしてください。
+Admin API は認証トークンなしで稼働中のルーティングやファイアウォール状態を変更するため、必ずループバック（`127.0.0.1:2019`）かプライベートネットワークにバインドしてください。外部からの `Host` または `Origin` ヘッダーを含むリクエストは `403 Forbidden` で拒否され、DNS リバインディングやブラウザ CSRF をブロックします。
 
 | メソッド | パス | 説明 |
 | :--- | :--- | :--- |
@@ -521,8 +539,9 @@ Admin API は認証トークンなしで稼働中のルーティングやファ�
 | `GET` / `POST` | `/api/v1/rules/remote` / `/api/v1/rules/remote/refresh` | リモートルール件数と取得エラー／即時更新と WAF リロード |
 | `GET` / `PUT` | `/api/v1/config` | マスク済み設定の出力／検証して稼働中ランタイム設定を置換 |
 | `GET` / `POST` | `/api/v1/sites` | サイト一覧／実行時サイト追加 |
-| `GET` / `PUT` / `PATCH` / `DELETE` | `/api/v1/sites/{domain}` | 取得・置換・ライブパッチ（`verify_level`、`protect`、`difficulty`、`clearance_ttl`、`upstreams`、`routes`、`headers`、`mascot`、`clear_mascot`、`rules`、`remote_rules`、`rule_sources`）・削除 |
+| `GET` / `PUT` / `PATCH` / `DELETE` | `/api/v1/sites/{domain}` | 取得・置換・ライブパッチ（`verify_level`、`protect`、`difficulty`、`clearance_ttl`、`upstreams`、`routes`、`headers`、`auth`、`clear_auth`、`mascot`、`clear_mascot`、`rules`、`remote_rules`、`rule_sources`）・削除 |
 | `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/sites/{domain}/rules` & `.../{index_or_name}` | サイトのカスタムルール一覧・末尾追加・置換・削除 |
+| `GET` / `POST` | `/api/v1/minecraft/console` | `minecraft.console` 有効時のコンソール出力スナップショット（`lines`）またはストリーム（`?stream=1` SSE）取得とコマンド送信（`{"command":"..."}`） |
 
 ## Caddy・Nginx とのベンチマーク比較
 
@@ -554,16 +573,18 @@ Apple M4（10 コア、macOS 26.6.1、Go `1.27.0`）環境、同一 ECDSA P-256 
 │   ├── localpki/        # 2 階層ローカル CA ("Neuro-sama Headquarters Root CA") ＆ /etc/hosts マネージャー
 │   ├── proxy/           # ロックフリーマルチサイト＆パスルーター、プーリング HTTP ＆ RFC 6455 WebSocket プロキシ
 │   ├── server/          # 統合 HTTPS ゲートウェイ、HTTP->HTTPS/ACME リダイレクター、Admin REST API
-│   ├── service/         # システムサービスレンダラー＆マネージャー (systemd, launchd, openrc, supervisor)
+│   ├── service/         # システムサービスレンダラー＆マネージャー (systemd, launchd, openrc, supervisor, BSD rc.d, quadlet)
 │   ├── setup/           # sshd_config / ファイアウォール自動設定と Minecraft server.properties ポートランダム化
 │   ├── store/           # 64 シャードインメモリストア、純 Go RESP2 Redis クライアント (チャレンジ、レート制限、ゲートチケット/クリアランス)
 │   ├── tcpguard/        # SSH ＆ Minecraft Java TCP 保護プロキシ、ポリシーエンジン、共有 HTTPS 検証ポータル
 │   ├── tlsmanager/      # マルチ CA ACME v2 (RFC 8738 IP 証明書、EAB ＆ ZeroSSL 自動 EAB)、ローカル PKI、アトミック SNI 証明書管理
 │   └── waf/             # PoW 検証、シャード化 HMAC クリアランスキャッシュ、Aho-Corasick DFA、リモート/ローカルルール、埋め込み UI
-├── nix/                 # NixOS モジュール (services.gymbag)
-├── packaging/           # Arch Linux PKGBUILD ＆ Debian/Ubuntu .deb メンテナスクリプト/ユニット
+├── nix/                 # Nix パッケージ定義 (package.nix) と NixOS モジュール (module.nix)
+├── packaging/           # Arch PKGBUILD、Debian .deb、BSD rc.d、Daemonless FreeBSD、Quadlet & OCI ビルドヘルパー
+├── Containerfile
 ├── Dockerfile
 ├── compose.yaml
+├── default.nix
 ├── flake.nix
 ├── Gymbagfile
 └── go.mod

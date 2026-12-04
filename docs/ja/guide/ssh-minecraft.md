@@ -2,7 +2,7 @@
 
 Gymbag は HTTP/HTTPS だけでなく、OpenSSH と Minecraft Java Edition の手前にも同じ SHA-256 Proof-of-Work チャレンジ、レート制限、IP 脅威フィード、VPN/プロキシ/Tor 検出、カスタムルールを配置できます。
 
-SSH や Minecraft のパケット内で直接 PoW を計算させるのではなく、Gymbag は短く手で入力しやすいワンタイム HTTPS リンク（`/v/<token>`、大文字・小文字を区別せず一致する紛らわしくない 8 文字の小文字トークン）を発行します。SSH ではプロトコルの切断画面に表示し、Minecraft 1.20.5+ では未認証プレイヤーをメモリ上の小さな空ワールド（ディスクには何も保存しません）に入れてチャットでクリック可能なリンクを送り、完了後に `Transfer` で実サーバーへ自動リダイレクトします（旧クライアントは切断画面へフォールバックします）。ユーザーがブラウザでそのリンクを開いてパズルを解くと、Gymbag はその IP を `clearance_ttl`（デフォルト `24h`）の間クリア済みとして登録し、以降の接続は生の TCP リレーでそのまま通します。
+SSH や Minecraft のパケット内で直接 PoW を計算させるのではなく、Gymbag は短く手で入力しやすいワンタイム HTTPS リンク（`/v/<token>`、大文字・小文字を区別せず一致する紛らわしくない 8 文字の小文字トークン）を発行します。SSH ではプロトコルの切断画面に表示し、Minecraft `1.13`–`26.3` では未認証プレイヤーをメモリ上の小さな空ワールド（ディスクには何も保存しません）に入れてチャットでクリック可能なリンクを送ります（`1.20.5+` では完了後に `Transfer` で実サーバーへ自動リダイレクト、`1.13`–`1.20.4` では再接続を促すメッセージを表示、`1.13` 未満のクライアントは切断画面へフォールバックします）。ユーザーがブラウザでそのリンクを開いてパズルを解くと、Gymbag はその IP を `clearance_ttl`（デフォルト `24h`）の間クリア済みとして登録し、以降の接続は生の TCP リレーでそのまま通します。
 
 ## SSH 保護
 
@@ -47,9 +47,31 @@ Gymbag 自身に Minecraft プロセスを監視・起動させたい場合は�
 
 管理起動モードでは、Gymbag が以下を行います。
 
-1. **互換 Java ランタイムの自動選択**: `version.json`、バンドラー内のネストされた JAR、`patch.properties`、`.class` バイトコードヘッダを検査して、レガシーな Java 8 サーバーとモダンな Java 17/21+ サーバーを見分け、ホスト上の一致する `java` バイナリを選択します（`--mc-java` / `java_path` で上書き可能）。
+1. **互換 Java ランタイムの自動選択**: `version.json`、バンドラー内のネストされた JAR、`patch.properties`、`.class` バイトコードヘッダを検査して、レガシーな Java 8 サーバーとモダンな Java 17/21+ サーバーを見分け、Linux・macOS・Windows・BSD（`/usr/local/openjdk*`、`/usr/local/jdk-*`、`/usr/pkg/java/openjdk*`）上で一致する `java` バイナリを自動選択します（`--mc-java` / `java_path` で上書き可能）。
 2. **`server.properties` の安全な配線**: `20000–59999` の未使用ループバックポートを 1 つ選び、`server.properties` がまだ存在しなければ `server-ip=127.0.0.1` 付きで新規作成し（既存ファイルがある場合はバックアップを取って更新）、`upstream` を自動設定します。
 3. **子プロセスの管理**: 指定した `jvm_args` と `server_args` を付けて JAR を起動し、クラッシュ時はデフォルトで自動再起動し（`auto_restart`）、Gymbag 終了時にはコンソールへ `stop` コマンドを送って安全に停止します（タイムアウト 15 秒）。
+
+### Minecraft サーバーコンソールを Gymbag に統合する（`minecraft.console`）
+
+`server_jar` 経由でサーバーを起動する場合、対話的ターミナル（TTY）上で Gymbag を実行すると、明示的に無効化（`console off`、`"console": false`、または `GYMBAG_MC_CONSOLE=off`）しない限りフォアグラウンドでのコンソール入力が自動的に有効になります。また、`console on`（Gymbagfile）、`"console": true`（JSON）、`--mc-console`、または `GYMBAG_MC_CONSOLE=on` を設定すると、`gymbag console` および `/api/v1/minecraft/console` のリモートコンソールエンドポイントも有効になります。
+
+```bash
+# init 時にインタラクティブコンソールを有効化（コンソール有効時はローカル Admin API もデフォルトで有効化）
+./gymbag init -t minecraft --server-jar /srv/mc/paper.jar --mc-console --admin 127.0.0.1:2019
+
+# フォアグラウンドで起動し、Minecraft コンソールの stdout/stderr 表示と stdin コマンド入力を利用
+./gymbag
+
+# またはデーモンとして起動し、別シェルから Admin API 経由で接続:
+./gymbag console                           # ライブコンソールストリーム + コマンドプロンプト
+./gymbag console --cmd "whitelist add Alice"
+./gymbag console --no-stream --tail 100
+```
+
+- Gymbag は子 Java プロセスを独立したセッション（Unix では `Setsid`）に分離し、`jvm_args` で上書きされない限り `-Dterminal.jline=false -Djline.terminal=jline.UnsupportedTerminal` を先頭に付与するため、JLine が `/dev/tty` を奪うことはなく、Paper・Purpur・Spigot・Vanilla でパイプ経由のコンソールコマンドが確実に動作します。
+- `protect off` が設定されている場合でも、管理された `server_jar` の起動およびコンソール転送は（検証ポータルを開かずに）実行されます。
+- コンソール内で `stop`（または `/stop`）を入力すると、`auto_restart` のクラッシュループを発生させずに Minecraft サブプロセスを正常停止できます。Gymbag を再起動せずに再起動するには `start` を入力する（または `/api/v1/minecraft/console` へ `{"command":"start"}` を POST する）だけで再開できます。
+- `console` が `false`（非 TTY やデーモン実行時のデフォルト）の場合、`/api/v1/minecraft/console` は `403 console_disabled` を返します。
 
 すでに Minecraft サーバーを別で稼働させている場合（systemd、tmux、screen、Pterodactyl など）は、代わりに `server.properties` を指定して `init` を実行します。
 
@@ -70,9 +92,9 @@ Gymbag 自身に Minecraft プロセスを監視・起動させたい場合は�
 ### Minecraft トラフィックの処理フロー
 
 - **Server List Ping の透過**: 新形式のステータスハンドシェイク（`nextState == 1`）も 1.6 の旧形式 Ping（`0xFE`）も、カスタムルールや `ip_security_action block` で遮断されない限りアップストリームへ転送します。MOTD、サーバーアイコン、プレイヤー数表示はそのまま動作します。
-- **Login & Transfer のゲーティング（`nextState == 2` / `3`）**: ハンドシェイクと Login Start のユーザー名を検査します。不正なプロトコルバージョン（`<= 0`）、破損したログインパケット、不正なユーザー名（空文字、32 文字超、制御文字を含むもの）、脅威フィード IP、VPN/プロキシ/Tor IP はレベル `1` および `3` で不審（suspicious）として扱われます。
-- **メモリ上の空ワールドでの検証と自動転送（1.20.5+）**: 対応するモダンな Java クライアント（`1.20.5`–`26.1`）では、未認証のプレイヤーを純粋なメモリ上の小さな空ワールド（ワールドファイルは一切ディスクに保存されません）の小さな石の足場へスポーンさせ、ゲーム内チャットにクリック可能な検証リンクを直接送信します。プレイヤーがブラウザでチェックを完了すると、Gymbag は Minecraft の `Transfer` パケットを送信して実サーバーへ自動リダイレクトします（`accepts-transfers=false` のアップストリームでも受け付けられるよう、`nextState=3` を `2` へ透過的に書き換えます）。
-- **切断画面フォールバック（旧バージョンまたはカスタムクライアント）**: `1.20.5` 未満のクライアント、未知の将来プロトコル、または組み込み Known Packs を拒否するクライアントには、**「Connection Lost」**ダイアログ内にクリックでクリップボードへコピーできる検証 URL（1.21.5+ では `click_event`/`hover_event`、1.21.4 以前では `clickEvent`/`hoverEvent`）を含めた Minecraft Login/Configuration Disconnect パケットを返します。
+- **Login & Transfer のゲーティング（`nextState == 2` / `3`）**: ハンドシェイクと Login Start のユーザー名を検査し、不正なハンドシェイクも検証リンクを発行する前にレート制限・カスタムルール・脅威フィードで評価します。不正なプロトコルバージョン（`<= 0`）、破損したログインパケット、不正なユーザー名（空文字、32 文字超、制御文字を含むもの）、脅威フィード IP、VPN/プロキシ/Tor IP はレベル `1` および `3` で不審（suspicious）として扱われます。
+- **メモリ上の空ワールドでの検証と転送（`1.13`–`26.3`）**: `1.13` から `26.3` までの Minecraft Java クライアントでは、未認証のプレイヤーを純粋なメモリ上の小さな空ワールド（ワールドファイルは一切ディスクに保存されません）の小さな石の足場へスポーンさせ、ゲーム内チャットにクリック可能な検証リンクを直接送信します。プレイヤーがブラウザでチェックを完了すると、`1.20.5`–`26.3` のクライアントは `Transfer` パケットによって実サーバーへ自動リダイレクトされ（`accepts-transfers=false` のアップストリームでも受け付けられるよう、`nextState=3` を `2` へ透過的に書き換えます）、`1.13`–`1.20.4` のクライアントには再接続を促す確認メッセージがチャットに表示されます。
+- **切断画面フォールバック（`1.13` 未満またはカスタムクライアント）**: `1.13` 未満のクライアント、未知の将来プロトコル、または組み込み Known Packs を拒否するクライアントには、**「Connection Lost」**ダイアログ内にクリックでクリップボードへコピーできる検証 URL（1.21.5+ では `click_event`/`hover_event`、1.21.4 以前では `clickEvent`/`hoverEvent`）を含めた Minecraft Login/Configuration Disconnect パケットを返します。
 
 ## HTTP・SSH・Minecraft の同時運用
 

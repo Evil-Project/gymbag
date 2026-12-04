@@ -26,6 +26,8 @@ Gymbag 將工作量證明挑戰的 HTML 頁面、SHA-256 瀏覽器解題腳本�
   </div>
 </div>
 
+這三種吉祥物狀態（以及預設圖片）皆可透過 `mascot` / `mascot_pensive` / `mascot_happy` / `mascot_reject`、`--mascot*`、`GYMBAG_MASCOT*` 或即時 Admin API `PATCH`（`mascot` / `clear_mascot`）進行全域或個別站台自訂。
+
 ## 多站台與多服務設定範例
 
 ```caddyfile
@@ -118,5 +120,5 @@ curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
 
 - `difficulty`（`1`–`5`，預設 `4`）：SHA-256 雜湊摘要開頭必須包含的十六進位 `0` 個數（難度 `4` 即要求 `0000...`）。
 - `challenge_ttl`（預設 `300` 秒 / `5m`）：單次使用挑戰 Nonce 的有效期限。
-- `clearance_ttl` / `verify_timeout`（預設 `86400` 秒 / `24h`）：通行 Cookie 或 TCP IP 通行紀錄的有效期限。
-- `rate_limit` / `rate_window`：針對單一 IP 的固定時間視窗請求限制器。網站預設為每 `60` 秒 `240` 次請求；`ssh` 與 `minecraft` 區塊預設為每 `60` 秒 `60` 次嘗試。
+- `clearance_ttl` / `verify_timeout`（預設 `86400` 秒 / `24h`）：通行 Cookie 或 TCP IP 通行紀錄的有效期限（注意：在啟用狀態下，`ip_security_action block` 的優先順序高於既有的通行 Cookie）。
+- `rate_limit` / `rate_window`：針對單一 IP 的固定時間視窗請求限制器（IPv6 用戶端以 `/64` 前綴為單位分組計數）。網站預設為每 `60` 秒 `240` 次請求；`ssh` 與 `minecraft` 區塊預設為每 `60` 秒 `60` 次嘗試。

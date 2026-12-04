@@ -1,6 +1,6 @@
 # 系統服務設定
 
-`gymbag service` 支援橫跨七種 init 系統（涵蓋 Linux、macOS 與 BSD）的作業系統背景服務產生、安裝、啟動、停止、重啟、狀態查詢與移除功能：
+`gymbag service` 支援橫跨八種服務管理器（涵蓋 Linux、macOS 與 BSD）的作業系統背景服務產生、安裝、啟動、停止、重啟、狀態查詢與移除功能：
 
 | 服務管理器 | 目標作業系統 / Init | 預設服務設定檔路徑 |
 | :--- | :--- | :--- |
@@ -11,6 +11,7 @@
 | `freebsd-rc` | FreeBSD / DragonFly BSD（`rc.d` + `sysrc`） | `/usr/local/etc/rc.d/<name>` |
 | `openbsd-rc` | OpenBSD（`rc.d` + `rcctl`） | `/etc/rc.d/<name>` |
 | `netbsd-rc` | NetBSD（`rc.d` + `/etc/rc.conf`） | `/etc/rc.d/<name>` |
+| `quadlet` | Linux（Podman Quadlet + `systemd`） | `/etc/containers/systemd/<name>.container`（加上 `--user` 則為 `~/.config/containers/systemd/<name>.container`） |
 
 ## 兩道指令完成服務設定
 
@@ -95,7 +96,7 @@ sudo systemctl enable --now gymbag
 
 ## NixOS 模組（`services.gymbag`）
 
-在 NixOS 上，可從 flake 匯入 `nixosModules.default`：
+在 NixOS 上，可從 flake 匯入 `nixosModules.default`（或在不使用 flake 的情況下直接匯入 `nix/module.nix`），並可選擇套用 `overlays.default`：
 
 ```nix
 {
@@ -110,12 +111,26 @@ sudo systemctl enable --now gymbag
           services.gymbag = {
             enable = true;
             openFirewall = true;
+            sshPort = 22;
+            minecraftPort = 25565;
+            verifyPort = 8443;
+            checkConfig = true;
+            # 擇一設定 configText、settings（JSON）或 configFile：
             configText = ''
               app.example.com {
                   reverse_proxy http://127.0.0.1:3000
                   verify 3
               }
             '';
+            # 或使用宣告式 Nix JSON 設定：
+            # settings = {
+            #   sites = [
+            #     { domain = "app.example.com"; upstreams = [ "http://127.0.0.1:3000" ]; waf.verify_level = 3; }
+            #   ];
+            # };
+            environment = {
+              GYMBAG_VPN_DETECTION = "on";
+            };
           };
         }
       ];
@@ -124,7 +139,9 @@ sudo systemctl enable --now gymbag
 }
 ```
 
-此模組會以 `DynamicUser = true`、`StateDirectory = "gymbag"` 與 `CAP_NET_BIND_SERVICE` 執行 Gymbag，無需 root 即可使用 `80` 與 `443` 連接埠。
+- 預設會以 `DynamicUser = true` 與安全強化的 systemd 沙盒設定執行（`dataDir = "/var/lib/gymbag"`、`GYMBAG_CERT_DIR = "/var/lib/gymbag/certs"`、`CAP_NET_BIND_SERVICE`），或可設定 `services.gymbag.user = "gymbag"` 以使用持久化的系統帳號。
+- 若不使用 flake，可透過 `nix-build`（`default.nix`）建置，或直接在 `configuration.nix` 中匯入 `./nix/module.nix`。
+- 在 Linux 上可使用 `nix build .#ociImage`（`dockerTools.buildLayeredImage`）可重現建置 OCI 映像檔封存包。
 
 ## 跨平台產生服務設定檔（`render`）
 
@@ -139,7 +156,7 @@ sudo systemctl enable --now gymbag
 
 | 參數 | 說明 |
 | :--- | :--- |
-| `-t`, `--type <mgr>` | `auto`（預設）、`systemd`、`launchd`、`openrc`、`supervisor`、`freebsd-rc`、`openbsd-rc` 或 `netbsd-rc` |
+| `-t`, `--type <mgr>` | `auto`（預設）、`systemd`、`launchd`、`openrc`、`supervisor`、`freebsd-rc`、`openbsd-rc`、`netbsd-rc` 或 `quadlet` |
 | `-n`, `--name <name>` | 服務名稱（預設 `gymbag`） |
 | `--label <id>` | `launchd` 標籤（預設 `io.gymbag.<name>`） |
 | `-c`, `--config <path>` | `gymbag.json`、`Gymbagfile` 或 `Caddyfile` 路徑 |
@@ -150,6 +167,7 @@ sudo systemctl enable --now gymbag
 | `-o`, `--output <path>` | 覆寫輸出的 unit/plist/script 目標路徑 |
 | `--service-user <user>` | 系統層級服務的執行使用者 |
 | `--service-group <grp>` | 系統層級服務的執行群組 |
+| `--image <ref>` | `quadlet` 服務使用的容器映像檔（預設 `ghcr.io/evil-project/gymbag:latest`） |
 | `--user` / `--system` | 強制指定使用者層級或系統層級範圍 |
 | `--watch` | 傳遞 `--watch` 給 `gymbag run`（預設 `true`） |
 | `--enable` | 在 `install` 時設定開機自動啟動（預設 `true`） |

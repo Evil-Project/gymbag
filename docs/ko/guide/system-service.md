@@ -1,6 +1,6 @@
 # 시스템 서비스 설정
 
-`gymbag service`는 네 가지 init 시스템에서 OS 백그라운드 서비스를 생성, 등록, 시작, 중지, 재시작, 상태 확인, 제거합니다.
+`gymbag service`는 Linux, macOS, BSD의 여러 init 시스템에서 OS 백그라운드 서비스를 생성, 등록, 시작, 중지, 재시작, 상태 확인, 제거합니다.
 
 | 관리자 | 대상 OS / Init | 기본 유닛 경로 |
 | :--- | :--- | :--- |
@@ -8,6 +8,10 @@
 | `launchd` | macOS (LaunchDaemons / LaunchAgents) | `/Library/LaunchDaemons/io.gymbag.<name>.plist` (`--user` 시 `~/Library/LaunchAgents/io.gymbag.<name>.plist`) |
 | `openrc` | Linux (Alpine, Gentoo, Artix) | `/etc/init.d/<name>` |
 | `supervisor` | Unix / 컨테이너 (`supervisord`) | `/etc/supervisor/conf.d/<name>.conf` (`--user` 시 `~/.config/supervisor/conf.d/<name>.conf`) |
+| `freebsd-rc` | FreeBSD / DragonFly BSD (`rc.d` + `sysrc`) | `/usr/local/etc/rc.d/<name>` |
+| `openbsd-rc` | OpenBSD (`rc.d` + `rcctl`) | `/etc/rc.d/<name>` |
+| `netbsd-rc` | NetBSD (`rc.d` + `/etc/rc.conf`) | `/etc/rc.d/<name>` |
+| `quadlet` | Linux (Podman Quadlet + `systemd`) | `/etc/containers/systemd/<name>.container` (`--user` 시 `~/.config/containers/systemd/<name>.container`) |
 
 ## 두 줄 서비스 등록
 
@@ -71,7 +75,7 @@ sudo systemctl enable --now gymbag
 
 ## NixOS 모듈 (`services.gymbag`)
 
-NixOS에서는 flake의 `nixosModules.default`를 가져와 선언형으로 설정할 수 있습니다.
+NixOS에서는 flake의 `nixosModules.default`를 가져오거나(또는 flake 없이 `nix/module.nix`를 직접 import) 선택적으로 `overlays.default`를 적용할 수 있습니다.
 
 ```nix
 {
@@ -86,12 +90,26 @@ NixOS에서는 flake의 `nixosModules.default`를 가져와 선언형으로 설�
           services.gymbag = {
             enable = true;
             openFirewall = true;
+            sshPort = 22;
+            minecraftPort = 25565;
+            verifyPort = 8443;
+            checkConfig = true;
+            # configText, settings (JSON), configFile 중 하나를 선택하세요:
             configText = ''
               app.example.com {
                   reverse_proxy http://127.0.0.1:3000
                   verify 3
               }
             '';
+            # 또는 선언형 Nix JSON 설정:
+            # settings = {
+            #   sites = [
+            #     { domain = "app.example.com"; upstreams = [ "http://127.0.0.1:3000" ]; waf.verify_level = 3; }
+            #   ];
+            # };
+            environment = {
+              GYMBAG_VPN_DETECTION = "on";
+            };
           };
         }
       ];
@@ -100,7 +118,9 @@ NixOS에서는 flake의 `nixosModules.default`를 가져와 선언형으로 설�
 }
 ```
 
-이 모듈은 `DynamicUser = true`, `StateDirectory = "gymbag"`, `CAP_NET_BIND_SERVICE`로 실행되므로 root 권한 없이도 `80`과 `443` 포트를 열 수 있습니다.
+- 기본적으로 `DynamicUser = true` 및 강화된 systemd 샌드박싱(`dataDir = "/var/lib/gymbag"`, `GYMBAG_CERT_DIR = "/var/lib/gymbag/certs"`, `CAP_NET_BIND_SERVICE`)으로 실행되며, 영구 시스템 계정이 필요하면 `services.gymbag.user = "gymbag"`을 지정할 수 있습니다.
+- flake 없이 `nix-build`(`default.nix`)로 빌드하거나 `./nix/module.nix`를 `configuration.nix`에 직접 import할 수 있습니다.
+- Linux에서는 `nix build .#ociImage` (`dockerTools.buildLayeredImage`)로 재현 가능한 OCI 이미지 타볼을 빌드할 수 있습니다.
 
 ## 크로스 플랫폼 유닛 파일 렌더링 (`render`)
 
@@ -115,17 +135,18 @@ NixOS에서는 flake의 `nixosModules.default`를 가져와 선언형으로 설�
 
 | 플래그 | 설명 |
 | :--- | :--- |
-| `-t`, `--type <mgr>` | `auto` (기본값), `systemd`, `launchd`, `openrc`, 또는 `supervisor` |
+| `-t`, `--type <mgr>` | `auto` (기본값), `systemd`, `launchd`, `openrc`, `supervisor`, `freebsd-rc`, `openbsd-rc`, `netbsd-rc`, 또는 `quadlet` |
 | `-n`, `--name <name>` | 서비스 이름 (기본 `gymbag`) |
 | `--label <id>` | `launchd` 레이블 (기본 `io.gymbag.<name>`) |
 | `-c`, `--config <path>` | `gymbag.json`, `Gymbagfile`, 또는 `Caddyfile` 경로 |
 | `--bin <path>` | `gymbag` 바이너리 경로 (기본 현재 실행 파일) |
 | `--workdir <dir>` | 작업 디렉터리 (기본 설정 파일 위치) |
 | `--env-file <path>` | 선택적 `.env` 파일 (`<workdir>/.env`가 있으면 자동 감지) |
-| `--log-dir <dir>` | `launchd`, `openrc`, `supervisor`용 로그 디렉터리 |
+| `--log-dir <dir>` | `launchd`, `openrc`, `supervisor`, `freebsd-rc`, `openbsd-rc`, `netbsd-rc`용 로그 디렉터리 |
 | `-o`, `--output <path>` | 대상 유닛/plist/스크립트 경로 재정의 |
 | `--service-user <user>` | 시스템 수준 서비스의 실행 OS 사용자 |
 | `--service-group <grp>` | 시스템 수준 서비스의 실행 OS 그룹 |
+| `--image <ref>` | `quadlet` 서비스용 컨테이너 이미지 (기본 `ghcr.io/evil-project/gymbag:latest`) |
 | `--user` / `--system` | 사용자 또는 시스템 범위 강제 지정 |
 | `--watch` | `gymbag run`에 `--watch` 전달 (기본 `true`) |
 | `--enable` | `install` 시 부팅 자동 실행 활성화 (기본 `true`) |

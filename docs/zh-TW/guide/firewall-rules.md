@@ -4,13 +4,13 @@
 
 在受保護的 HTTP 站台上，每個請求會依序經過以下檢查層：
 
-1. **請求格式檢查**：驗證 HTTP 方法、URI 長度上限，並拒絕 Null 位元組與 `..` / `%2e%2e` 路徑遍歷攻擊。
+1. **請求格式檢查**：驗證 HTTP 方法、URI 長度上限，並拒絕 Null 位元組、控制字元與 `..` / `%2e%2e` 路徑遍歷攻擊。
 2. **ACME HTTP-01 放行**：`/.well-known/acme-challenge/*` 一律直接放行，確保憑證簽發與續期不會中斷。
 3. **本機自訂規則**：先套用全域規則，再套用站台規則，由上而下依序比對（先符合者優先）。
 4. **遠端規則（`remote_rules`）**：從 HTTP/HTTPS 網址取得並驗證通過的規則，依序進行評估。
 5. **內建基礎規則**：常見敏感路徑、CMS 探測、掃描器、SQLi/XSS 查詢與自動化工具 PoW 規則（除非設定 `default_rules off`）。
-6. **單一站台、單一 IP 速率限制器**：`rate_limit` 與 `rate_window`（預設 `240` 次 / `60s`）。
-7. **IP 威脅情資**：`ip_security_action verify`（預設）或 `block`。
+6. **單一站台、單一 IP 速率限制器**：`rate_limit` 與 `rate_window`（預設 `240` 次 / `60s`；IPv6 用戶端以 `/64` 前綴為單位計算，且 `trusted_proxies` 會讀取所有 `X-Forwarded-For` 標頭、僅接受有效 IP 並比對 IPv4-mapped 前綴）。
+7. **IP 威脅情資**：`ip_security_action verify`（預設）或 `block`（啟用時 `block` 的優先順序高於既有的通行 Cookie）。
 8. **工作量證明驗證**：依據設定的 `verify` 等級（`0`–`3`）執行，包含 VPN/代理/Tor 偵測（`1` 與 `3`）及 AI 爬蟲比對（`2` 與 `3`）。
 
 由於本機自訂規則會在遠端規則、基礎規則、速率限制與威脅情資之前執行，因此只要在站台區塊最上方加上一條 `allow` 規則，就能直接將辦公室 CIDR、健康檢查或預覽 Cookie 加入白名單，無須額外繞道設定。寫在 `{ ... }` 內的全域規則也會套用至 `ssh` 與 `minecraft` 服務（與寫在 `ssh { ... }` 或 `minecraft { ... }` 內的個別服務規則並存）。
@@ -23,7 +23,7 @@
 | :--- | :--- | :--- |
 | `ip` | IPv4、IPv6 或 CIDR 網段 | `allow ip 127.0.0.1 10.0.0.0/8 2001:db8::/32` |
 | `user_agent` | 不分大小寫子字串、`*` 萬用字元或 `~regex` | `block user_agent BadBot ~^(?i)python-urllib/` |
-| `path` | 精確/前綴比對、`*` 萬用字元或 `~regex` | `verify path /api/export* ~^/v[0-9]+/search` |
+| `path` | 標準化、不分大小寫的精確/前綴比對、`*` 萬用字元（可跨換行符）或 `~regex`（可使用 `(?-i)` 啟用區分大小寫） | `verify path /api/export* ~^/v[0-9]+/search` |
 | `query` | 原始/解碼後查詢字串比對、`*` 萬用字元或 `~regex` | `block query "union select" ~(?i)<script` |
 | `method` | HTTP 方法（不分大小寫） | `verify method POST DELETE` |
 | `header` | `<Header-Name> [pattern]`（`""` 表示缺少或為空，`*` 表示存在即可） | `verify header Accept-Language ""` |

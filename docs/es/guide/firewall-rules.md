@@ -4,13 +4,13 @@
 
 En los sitios HTTP protegidos, las peticiones pasan por estas capas en orden:
 
-1. **Validación básica de petición**: verificación de método HTTP, longitud máxima de URI y rechazo de bytes nulos y traversal `..` / `%2e%2e`.
+1. **Validación básica de petición**: verificación de método HTTP, longitud máxima de URI y rechazo de bytes nulos, caracteres de control y traversal `..` / `%2e%2e`.
 2. **Exención ACME HTTP-01**: `/.well-known/acme-challenge/*` siempre pasa para no interrumpir la emisión de certificados.
 3. **Reglas personalizadas locales**: primero reglas globales y luego las del sitio, de arriba abajo (gana la primera coincidencia).
 4. **Reglas remotas (`remote_rules`)**: reglas validadas descargadas desde URLs HTTP/HTTPS, evaluadas en orden.
 5. **Reglas base integradas**: rutas sensibles, sondeos de CMS, escáneres, consultas SQLi/XSS y reglas PoW de automatización (salvo `default_rules off`).
-6. **Limitador de tasa por sitio y por IP**: `rate_limit` y `rate_window` (por defecto `240` / `60s`).
-7. **Inteligencia de amenazas IP**: `ip_security_action verify` (por defecto) o `block`.
+6. **Limitador de tasa por sitio y por IP**: `rate_limit` y `rate_window` (por defecto `240` / `60s`; los clientes IPv6 se contabilizan por prefijo `/64`, y `trusted_proxies` lee todas las cabeceras `X-Forwarded-For`, solo acepta IPs válidas y coincide con prefijos IPv4 mapeados).
+7. **Inteligencia de amenazas IP**: `ip_security_action verify` (por defecto) o `block` (`block` tiene prioridad sobre las cookies de autorización existentes).
 8. **Verificación Proof-of-Work**: nivel `verify` configurado (`0`–`3`), incluida la detección de VPN/proxy/Tor (`1` y `3`) y coincidencia con rastreadores de IA (`2` y `3`).
 
 Como las reglas personalizadas locales se evalúan antes que las reglas remotas, las reglas base, los límites de tasa y los feeds de amenazas, colocar una regla `allow` al principio de un bloque de sitio incluye en lista blanca un CIDR de oficina, un health check o una cookie de vista previa sin rodeos. Las reglas globales dentro de `{ ... }` también se aplican a los servicios `ssh` y `minecraft` (junto con las reglas específicas dentro de `ssh { ... }` y `minecraft { ... }`).
@@ -23,7 +23,7 @@ Sintaxis: `<allow | verify | block> <field> <pattern...>` (también funcionan lo
 | :--- | :--- | :--- |
 | `ip` | Direcciones IPv4, IPv6 o rangos CIDR | `allow ip 127.0.0.1 10.0.0.0/8 2001:db8::/32` |
 | `user_agent` | Subcadena insensible a mayúsculas, glob `*` o `~regex` | `block user_agent BadBot ~^(?i)python-urllib/` |
-| `path` | Exacto/prefijo, glob `*` o `~regex` | `verify path /api/export* ~^/v[0-9]+/search` |
+| `path` | Coincidencia exacta/prefijo canónica e insensible a mayúsculas, glob `*` (abarca saltos de línea) o `~regex` (`(?-i)` para distinguir mayúsculas) | `verify path /api/export* ~^/v[0-9]+/search` |
 | `query` | Coincidencia en query raw/decodificada, glob `*` o `~regex` | `block query "union select" ~(?i)<script` |
 | `method` | Verbos HTTP (insensible a mayúsculas) | `verify method POST DELETE` |
 | `header` | `<Header-Name> [pattern]` (`""` = ausente/vacía, `*` = presente) | `verify header Accept-Language ""` |

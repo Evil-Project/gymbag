@@ -4,13 +4,13 @@
 
 보호된 HTTP 사이트에 들어오는 요청은 다음 순서로 각 단계를 거칩니다.
 
-1. **요청 형식 검사**: HTTP 메서드 검증, 최대 URI 길이, 널 바이트 및 `..` / `%2e%2e` 경로 탐색 거부.
+1. **요청 형식 검사**: HTTP 메서드 검증, 최대 URI 길이, 널 바이트, 제어 문자 및 `..` / `%2e%2e` 경로 탐색 거부.
 2. **ACME HTTP-01 우회**: 인증서 발급이 막히지 않도록 `/.well-known/acme-challenge/*`는 항상 통과시킵니다.
 3. **로컬 사용자 지정 규칙**: 전역 규칙 다음 사이트 규칙을 위에서 아래로 평가하며 첫 일치 항목이 적용됩니다.
 4. **원격 규칙 (`remote_rules`)**: HTTP/HTTPS URL에서 가져와 검증한 규칙을 순서대로 평가합니다.
 5. **내장 기본 규칙**: 민감한 경로, CMS 프로브, 스캐너, SQLi/XSS 쿼리, 자동화 PoW 규칙 (`default_rules off` 시 비활성화).
-6. **사이트별·IP별 속도 제한기**: `rate_limit` 및 `rate_window` (기본 `240` / `60s`).
-7. **IP 위협 인텔리전스**: `ip_security_action verify`(기본값) 또는 `block`.
+6. **사이트별·IP별 속도 제한기**: `rate_limit` 및 `rate_window` (기본 `240` / `60s`; IPv6 클라이언트는 `/64` 접두사 단위로 집계하며, `trusted_proxies`는 모든 `X-Forwarded-For` 헤더를 읽어 유효한 IP만 허용하고 IPv4-매핑 접두사를 매칭합니다).
+7. **IP 위협 인텔리전스**: `ip_security_action verify`(기본값) 또는 `block` (`block`은 기존 클리어런스 쿠키보다 우선 적용됩니다).
 8. **작업 증명(PoW) 검증**: 설정된 `verify` 레벨(`0`–`3`)을 적용하며 VPN/프록시/Tor 탐지(`1`, `3`) 및 AI 크롤러 매칭(`2`, `3`)이 포함됩니다.
 
 로컬 사용자 지정 규칙이 원격 규칙, 기본 규칙, 속도 제한, 위협 피드보다 먼저 실행되므로 사이트 블록 맨 위에 `allow` 규칙을 두면 사내 CIDR, 헬스 체크, 미리보기 쿠키를 바로 화이트리스트로 뺄 수 있습니다. `{ ... }` 안에 적은 전역 규칙은 `ssh`와 `minecraft` 서비스에서도(`ssh { ... }` 및 `minecraft { ... }` 내부의 서비스별 규칙과 함께) 실행됩니다.
@@ -23,7 +23,7 @@
 | :--- | :--- | :--- |
 | `ip` | IPv4, IPv6 또는 CIDR 대역 | `allow ip 127.0.0.1 10.0.0.0/8 2001:db8::/32` |
 | `user_agent` | 대소문자 무관 부분 문자열, `*` 글롭 또는 `~regex` | `block user_agent BadBot ~^(?i)python-urllib/` |
-| `path` | 정확/접두사 일치, `*` 글롭 또는 `~regex` | `verify path /api/export* ~^/v[0-9]+/search` |
+| `path` | 정규화된 대소문자 무관 정확/접두사 일치, `*` 글롭(줄바꿈 포함) 또는 `~regex` (대소문자 구분 시 `(?-i)` 사용) | `verify path /api/export* ~^/v[0-9]+/search` |
 | `query` | 원시/디코딩 쿼리 일치, `*` 글롭 또는 `~regex` | `block query "union select" ~(?i)<script` |
 | `method` | HTTP 메서드 (대소문자 무관) | `verify method POST DELETE` |
 | `header` | `<Header-Name> [pattern]` (`""` = 누락/비어 있음, `*` = 존재) | `verify header Accept-Language ""` |

@@ -28,7 +28,7 @@
 可透過 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019` 或環境變數 `GYMBAG_ADMIN=127.0.0.1:2019` 啟用。
 
 ::: warning 僅限綁定 Loopback 或私有網路介面
-管理 API 不需要驗證 Token，且無須重啟 Gymbag 即可即時修改執行中的路由與防火牆狀態。請務必僅將其綁定至 `127.0.0.1:2019` 或內部管理介面。
+管理 API 不需要驗證 Token，且無須重啟 Gymbag 即可即時修改執行中的路由與防火牆狀態。請務必僅將其綁定至 `127.0.0.1:2019` 或內部管理介面。帶有外部來源 `Host` 或 `Origin` 標頭的請求將會以 `403 Forbidden` 拒絕，以防範 DNS rebinding 與瀏覽器 CSRF 攻擊。
 :::
 
 | 方法 | 路徑 | 說明 |
@@ -92,4 +92,4 @@ Gymbag 內建純 Go 實作的 RESP2 Redis 用戶端，支援 `redis://` 與 `red
 - 固定時間窗的單一 IP 速率限制（`gymbag:rate:<key>`）
 - SSH 與 Minecraft 的瀏覽器驗證票證（`gymbag:ticket:<token>`）及 IP 通行紀錄（`gymbag:clearance:<service>:<ip>`）
 
-若啟動時無法連線至 Redis，Gymbag 會記錄警告並自動退回使用 64 分片的記憶體儲存（In-Memory Store）。完整的開箱即用堆疊設定請參閱 [Docker 與 Docker Compose 指南](/zh-TW/guide/docker)。
+若啟動時無法連線至 Redis，Gymbag 會記錄警告並自動退回使用具備數量上限的 64 分片記憶體儲存（In-Memory Store，會自動淘汰已過期及最舊的挑戰與閘道票證項目）。完整的開箱即用堆疊設定請參閱 [Docker 與 Docker Compose 指南](/zh-TW/guide/docker)。

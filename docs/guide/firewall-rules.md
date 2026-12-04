@@ -4,13 +4,13 @@
 
 On protected HTTP sites, requests walk through these layers in order:
 
-1. **Request shape sanity**: HTTP method validation, URI length limits, null-byte and `..` / `%2e%2e` traversal rejection.
+1. **Request shape sanity**: HTTP method validation, URI length limits, null-byte, control-character, and `..` / `%2e%2e` traversal rejection.
 2. **ACME HTTP-01 bypass**: `/.well-known/acme-challenge/*` always passes so certificate issuance never breaks.
 3. **Local custom rules**: Global rules first, then site rules, top to bottom (first match wins).
 4. **Remote rules (`remote_rules`)**: Validated rules fetched from HTTP/HTTPS URLs, evaluated in order.
 5. **Built-in baseline rules**: Sensitive paths, CMS probes, scanners, SQLi/XSS queries, and automation PoW rules (unless `default_rules off`).
-6. **Per-site, per-IP rate limiter**: `rate_limit` and `rate_window` (default `240` / `60s`).
-7. **IP threat intelligence**: `ip_security_action verify` (default) or `block`.
+6. **Per-site, per-IP rate limiter**: `rate_limit` and `rate_window` (default `240` / `60s`; IPv6 clients are counted per `/64` prefix, and `trusted_proxies` reads all `X-Forwarded-For` headers, accepts only valid IPs, and matches IPv4-mapped prefixes).
+7. **IP threat intelligence**: `ip_security_action verify` (default) or `block` (`block` takes precedence over existing clearance cookies).
 8. **Proof-of-Work verification**: Configured `verify` level (`0`–`3`), including VPN/proxy/Tor detection (`1` & `3`) and AI crawler matching (`2` & `3`).
 
 Because local custom rules run before remote rules, baseline rules, rate limits, and threat feeds, putting an `allow` rule at the top of a site block whitelists an office CIDR, health check, or preview cookie without extra workarounds. Global rules inside `{ ... }` also run on `ssh` and `minecraft` services (alongside per-service rules inside `ssh { ... }` and `minecraft { ... }`).
@@ -23,7 +23,7 @@ Syntax: `<allow | verify | block> <field> <pattern...>` (aliases `bypass`/`pass`
 | :--- | :--- | :--- |
 | `ip` | IPv4, IPv6, or CIDR ranges | `allow ip 127.0.0.1 10.0.0.0/8 2001:db8::/32` |
 | `user_agent` | Case-insensitive substring, `*` glob, or `~regex` | `block user_agent BadBot ~^(?i)python-urllib/` |
-| `path` | Exact/prefix, `*` glob, or `~regex` | `verify path /api/export* ~^/v[0-9]+/search` |
+| `path` | Canonical, case-insensitive exact/prefix, `*` glob (spans newlines), or `~regex` (`(?-i)` for case-sensitive) | `verify path /api/export* ~^/v[0-9]+/search` |
 | `query` | Raw/decoded query match, `*` glob, or `~regex` | `block query "union select" ~(?i)<script` |
 | `method` | HTTP verbs (case-insensitive) | `verify method POST DELETE` |
 | `header` | `<Header-Name> [pattern]` (`""` = missing/empty, `*` = present) | `verify header Accept-Language ""` |

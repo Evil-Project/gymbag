@@ -26,6 +26,8 @@ Gymbag compila directamente en el binario el HTML del desafío PoW, el resolvedo
   </div>
 </div>
 
+Los tres estados de la mascota (más una imagen predeterminada) pueden personalizarse globalmente o por sitio mediante `mascot` / `mascot_pensive` / `mascot_happy` / `mascot_reject`, `--mascot*`, `GYMBAG_MASCOT*` o mediante `PATCH` en vivo en la Admin API (`mascot` / `clear_mascot`).
+
 ## Ejemplo multisitio y multiservicio
 
 ```caddyfile
@@ -118,5 +120,5 @@ curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
 
 - `difficulty` (`1`–`5`, por defecto `4`): número de ceros hexadecimales iniciales exigidos en el hash SHA-256 (`0000...` con dificultad `4`).
 - `challenge_ttl` (por defecto `300`s / `5m`): caducidad de los nonces de desafío de un solo uso.
-- `clearance_ttl` / `verify_timeout` (por defecto `86400`s / `24h`): tiempo de validez de la cookie de autorización o autorización IP TCP.
-- `rate_limit` / `rate_window`: limitador de peticiones por IP con ventana fija. Los sitios usan `240` peticiones cada `60`s por defecto; los bloques `ssh` y `minecraft` usan `60` intentos cada `60`s.
+- `clearance_ttl` / `verify_timeout` (por defecto `86400`s / `24h`): tiempo de validez de la cookie de autorización o autorización IP TCP (Nota: `ip_security_action block` tiene prioridad sobre una cookie de autorización existente mientras esté activa).
+- `rate_limit` / `rate_window`: limitador de peticiones por IP con ventana fija (los clientes IPv6 se agrupan por prefijo `/64`). Los sitios usan `240` peticiones cada `60`s por defecto; los bloques `ssh` y `minecraft` usan `60` intentos cada `60`s.

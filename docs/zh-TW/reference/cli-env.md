@@ -19,7 +19,7 @@ gymbag
 # 指定設定檔啟動，並在檔案變更時自動熱重載（每 2 秒輪詢一次）
 gymbag run --config Gymbagfile --watch
 
-# 管理作業系統服務（systemd、launchd、openrc、supervisor、freebsd-rc、openbsd-rc、netbsd-rc）
+# 管理作業系統服務（systemd、launchd、openrc、supervisor、freebsd-rc、openbsd-rc、netbsd-rc、quadlet）
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
 
 # 互動式連接或傳送指令至託管的 Minecraft 伺服器主控台

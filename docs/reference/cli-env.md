@@ -19,7 +19,7 @@ gymbag
 # Start with explicit config and hot-reload on file edits (polls every 2s)
 gymbag run --config Gymbagfile --watch
 
-# Manage OS services (systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc)
+# Manage OS services (systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc, quadlet)
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
 
 # Attach interactively or send commands to the managed Minecraft server console

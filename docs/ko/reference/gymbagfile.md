@@ -180,6 +180,7 @@ minecraft {
 | `server_args <args...>` | JAR 경로 뒤에 전달할 추가 인수 (`minecraft` 블록 전용) | — |
 | `work_dir <dir>` | 관리형 Minecraft 프로세스의 작업 디렉터리 (`minecraft` 블록 전용) | JAR 디렉터리 |
 | `auto_restart <on\|off>` | Minecraft 서버가 예기치 않게 종료될 때 자동 재시작 (`minecraft` 블록 전용) | `on` |
+| `console <on\|off>` | 관리형 Minecraft 서버 콘솔을 Gymbag 포그라운드, `gymbag console`, `/api/v1/minecraft/console`로 통합 (`mc_console` 별칭; `minecraft` 블록 전용) | 비-TTY/데몬에서는 `off`; `server_jar` 설정 시 대화형 포그라운드 TTY에서는 명시적으로 `off`로 끄지 않는 한 자동 활성화 |
 | `verify [0\|1\|2\|3\|off]` | 검증 레벨 (단독 `verify`는 `3`) | `3` |
 | `protect <on\|off>` | 이 서비스의 PoW 검증 토글 | `on` |
 | `difficulty <1-5>` | PoW 선행 16진수 `0` 난이도 | `4` |
@@ -212,9 +213,10 @@ minecraft {
 ```
 
 최상위 JSON 키(`DisallowUnknownFields` 적용):
-- `sites`: `{domain, upstreams, routes, headers, protect, mascot, waf, cert_file, key_file, acme_sh_path}` 배열. 여기서 `mascot`은 경로/URL 문자열 또는 `{default, pensive, happy, reject}`이며, `waf`는 `{verify_level, difficulty, challenge_ttl, clearance_ttl, cookie_name, cookie_secure, rate_limit, rate_window, default_rules, rules, remote_rules, rule_sources, custom_ai_bots, custom_suspicious_uas, custom_suspicious_paths}`를 담습니다.
+- `sites`: `{domain, upstreams, routes, headers, auth, protect, mascot, waf, cert_file, key_file, acme_sh_path}` 배열. 여기서 `mascot`은 경로/URL 문자열 또는 `{default, pensive, happy, reject}`이며, `waf`는 `{verify_level, difficulty, challenge_ttl, clearance_ttl, cookie_name, cookie_secure, rate_limit, rate_window, default_rules, rules, remote_rules, rule_sources, custom_ai_bots, custom_suspicious_uas, custom_suspicious_paths}`를 담고, `auth`는 `{provider, url, uri, portal_url, copy_headers, headers, paths, except_paths, timeout, insecure_skip_tls}`를 담습니다.
+- `authelia`: 사이트 `auth`와 동일한 형식의 선택적 전역 포워드 인증 객체.
 - `ssh`: `{enabled, port, upstream, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`.
-- `minecraft`: `{enabled, port, upstream, server_properties, server_jar, java_path, jvm_args, server_args, work_dir, auto_restart, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`.
+- `minecraft`: `{enabled, port, upstream, server_properties, server_jar, java_path, jvm_args, server_args, work_dir, auto_restart, console, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`.
 - `verify`: `{url, port, cert_file, key_file}`.
 - `bind_host`, `http_port`, `https_port`, `direct_http`, `admin_addr`, `remote_rules_refresh`, `rules_watch_interval`, `redis_url`, `secret`, `trusted_proxies`, `mascot`.
 - `tls`: `{mode, auto_ssl, provider, cert_file, key_file, acme_sh_path, key_password, account_key_file, eab_kid, eab_hmac_key, auto_hosts, cert_dir, acme_email, acme_directory, renew_interval, renew_within_days, hsts}`.

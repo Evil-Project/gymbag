@@ -180,6 +180,7 @@ minecraft {
 | `server_args <args...>` | Argumentos extra pasados después de la ruta del JAR (solo bloque `minecraft`) | — |
 | `work_dir <dir>` | Directorio de trabajo para el proceso de Minecraft gestionado (solo bloque `minecraft`) | Directorio del JAR |
 | `auto_restart <on\|off>` | Reiniciar automáticamente el servidor de Minecraft si termina de forma inesperada (solo bloque `minecraft`) | `on` |
+| `console <on\|off>` | Lleva la consola del servidor de Minecraft gestionado al primer plano de Gymbag, `gymbag console` y `/api/v1/minecraft/console` (alias `mc_console`; solo bloque `minecraft`) | `off` en entornos sin TTY/demonios; activado automáticamente en TTY interactiva en primer plano cuando `server_jar` está definido salvo `off` explícito |
 | `verify [0\|1\|2\|3\|off]` | Nivel de verificación (`verify` sin argumentos fija `3`) | `3` |
 | `protect <on\|off>` | Activar o desactivar la verificación PoW en este servicio | `on` |
 | `difficulty <1-5>` | Dificultad PoW en ceros hexadecimales iniciales | `4` |

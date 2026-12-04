@@ -26,6 +26,8 @@ Gymbag 把 PoW 质询页面 HTML、SHA-256 浏览器端求解脚本和三张吉�
   </div>
 </div>
 
+所有三种吉祥物状态（以及默认图片）均可在全局或单站点通过 `mascot` / `mascot_pensive` / `mascot_happy` / `mascot_reject`、`--mascot*`、`GYMBAG_MASCOT*` 或实时 Admin API `PATCH`（`mascot` / `clear_mascot`）进行自定义。
+
 ## 多站点与多服务示例
 
 ```caddyfile
@@ -118,5 +120,5 @@ curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
 
 - `difficulty`（`1`–`5`，默认 `4`）：SHA-256 摘要需要匹配的前导十六进制零数量（难度 `4` 即 `0000...`）。
 - `challenge_ttl`（默认 `300`s / `5m`）：一次性 PoW 质询 nonce 的过期时间。
-- `clearance_ttl` / `verify_timeout`（默认 `86400`s / `24h`）：通行 Cookie 或 TCP IP 放行记录的存活时长。
-- `rate_limit` / `rate_window`：按 IP 的固定窗口限流器。HTTP 站点默认为每 `60`s `240` 次请求；`ssh` 和 `minecraft` 块默认为每 `60`s `60` 次尝试。
+- `clearance_ttl` / `verify_timeout`（默认 `86400`s / `24h`）：通行 Cookie 或 TCP IP 放行记录的存活时长（注：在生效期间，`ip_security_action block` 优先级高于已有的通行 Cookie）。
+- `rate_limit` / `rate_window`：按 IP 的固定窗口限流器（IPv6 客户端按 `/64` 前缀分桶计数）。HTTP 站点默认为每 `60`s `240` 次请求；`ssh` 和 `minecraft` 块默认为每 `60`s `60` 次尝试。

@@ -28,7 +28,7 @@ Servidos en `verify_port` (por defecto `8443`), o en `https_port` (`443`) cuando
 Se habilita con `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019` o `GYMBAG_ADMIN=127.0.0.1:2019`.
 
 ::: warning Enlaza solo a loopback o interfaces privadas
-La Admin API no solicita token de autenticación y modifica el enrutamiento en vivo y el estado del firewall sin reiniciar Gymbag. Enlázala siempre a `127.0.0.1:2019` o a una interfaz privada de gestión.
+La Admin API no solicita token de autenticación y modifica el enrutamiento en vivo y el estado del firewall sin reiniciar Gymbag. Enlázala siempre a `127.0.0.1:2019` o a una interfaz privada de gestión. Las cabeceras `Host` y `Origin` ajenas se rechazan con `403 Forbidden` para evitar ataques de DNS rebinding y CSRF desde el navegador.
 :::
 
 | Método | Ruta | Descripción |
@@ -46,12 +46,14 @@ La Admin API no solicita token de autenticación y modifica el enrutamiento en v
 | `POST` | `/api/v1/sites` | Añade un sitio web en tiempo de ejecución (`201 Created`) |
 | `GET` | `/api/v1/sites/{domain}` | Inspecciona la configuración de un sitio web |
 | `PUT` | `/api/v1/sites/{domain}` | Reemplaza la configuración de un sitio web |
-| `PATCH` | `/api/v1/sites/{domain}` | Parchea en vivo `verify_level`, `protect`, `difficulty`, `clearance_ttl`, `upstreams`, `rate_limit`, `rules`, `remote_rules`, `routes`, `headers`, `mascot`, `clear_mascot` o `rule_sources` |
+| `PATCH` | `/api/v1/sites/{domain}` | Parchea en vivo `verify_level`, `protect`, `difficulty`, `clearance_ttl`, `upstreams`, `rate_limit`, `rules`, `remote_rules`, `routes`, `headers`, `auth`, `clear_auth`, `mascot`, `clear_mascot` o `rule_sources` |
 | `DELETE` | `/api/v1/sites/{domain}` | Elimina un sitio web (`204 No Content`; devuelve `409 Conflict` en el último sitio restante cuando ni SSH ni Minecraft están activos) |
 | `GET` | `/api/v1/sites/{domain}/rules` | Lista reglas personalizadas locales de un sitio web |
 | `POST` | `/api/v1/sites/{domain}/rules` | Añade una regla personalizada (`201 Created`) |
 | `PUT` | `/api/v1/sites/{domain}/rules` | Reemplaza todas las reglas personalizadas de un sitio web |
 | `DELETE` | `/api/v1/sites/{domain}/rules/{index_or_name}` | Elimina una regla personalizada por índice numérico o por `name` (`204 No Content`) |
+| `GET` | `/api/v1/minecraft/console` | Devuelve una instantánea JSON de la consola (`running`, `pid`, `console_enabled`, `lines`) o un flujo SSE en vivo (`?stream=1` / `Accept: text/event-stream`), admitiendo `?since=<seq>` (`Last-Event-ID`) y `?limit=<n>`; devuelve `403 console_disabled` si está desactivada |
+| `POST` | `/api/v1/minecraft/console` | Ejecuta `{"command":"..."}` en la consola gestionada del servidor de Minecraft (admite `"start"` cuando está pausado tras un `stop` manual); devuelve `403 console_disabled` si está desactivada o `409 not_running` si está detenido |
 
 ### Ejemplos de mitigación en vivo
 
@@ -84,4 +86,4 @@ Gymbag incluye un cliente Redis RESP2 en Go puro compatible con URLs `redis://` 
 - Límites de tasa por IP con ventana fija (`gymbag:rate:<key>`)
 - Tickets de verificación en navegador para SSH y Minecraft (`gymbag:ticket:<token>`) y autorizaciones IP (`gymbag:clearance:<service>:<ip>`)
 
-Si Redis no es accesible al arrancar, Gymbag registra una advertencia y recurre a su almacén en memoria de 64 shards. Consulta la [guía de Docker y Docker Compose](/es/guide/docker) para levantar una pila Compose lista para ejecutarse.
+Si Redis no es accesible al arrancar, Gymbag registra una advertencia y recurre a su almacén en memoria acotado de 64 shards (que desaloja automáticamente las entradas caducadas y las más antiguas de desafíos y tickets de puerta). Consulta la [guía de Docker, Podman y contenedores](/es/guide/docker) para levantar una pila Compose lista para ejecutarse.

@@ -39,7 +39,7 @@ app.example.com {
 - **反向代理（`upstreams`）**：將符合條件的 HTTP 請求與 WebSocket 升級連線轉發至該路由專屬的上游伺服器，並可選擇先剝除路徑前綴（`handle_path` / `strip_prefix`）。
 - **靜態檔案伺服器（`root` / `file_server`）**：從 `root` 目錄提供檔案服務，支援 `index` 預設索引檔（預設 `["index.html"]`）、目錄列表（`browse`）以及 SPA `fallback`（`try_files {path} /index.html`）。
 - **靜態回應（`respond`）**：不連線至上游伺服器，直接回傳指定的狀態碼與內容。
-- **重新導向（`redir`）**：回傳 3xx 重新導向（`301`、`302`、`307`、`308`），支援展開 `{scheme}`、`{host}`、`{uri}`、`{path}` 與 `{query}` 變數。
+- **重新導向（`redir`）**：回傳 3xx 重新導向（`301`、`302`、`307`、`308`），支援展開 `{scheme}`、`{host}`、`{uri}`、`{path}` 與 `{query}` 變數，並自動正規化目標路徑。
 - **回應標頭（`headers` / `header`）**：設定標頭（`Header-Name value`），或加上 `-` 前綴移除標頭（`-Server`）。
 
 ### 路徑比對語法
@@ -101,7 +101,7 @@ app.example.com {
 
 - **執行順序**：系統會先處理 `/.well-known/acme-challenge/*` 與 `/.waf/*`，接著執行 WAF 規則 / 工作量證明挑戰，只有通過驗證的請求（包含 HTTP 與 WebSocket 升級請求）才會在抵達上游前觸發轉發驗證。
 - **防偽造保護**：所有設定的 `copy_headers` 目標標頭（包含 `Src>Dst` 重新對應）都會在發出驗證子請求前、以及注入 Authelia 回傳的已驗證標頭前，先從用戶端傳入的請求中清除。
-- **重新導向與 fail-closed 行為**：若 Authelia 回傳 `401` 且未附帶 `Location` 標頭，同時有設定 `portal_url`，則 HTML 瀏覽器的 `GET`/`HEAD` 請求會收到 `302 Found` 並導向至 `<portal_url>?rd=<original_url>`；API/JSON 與 WebSocket 用戶端則直接收到 `401` 狀態碼。若驗證伺服器無法連線，系統會採 fail-closed 原則回傳 `502 Bad Gateway`。
+- **重新導向與 fail-closed 行為**：若 Authelia 回傳 `401` 且未附帶 `Location` 標頭，同時有設定 `portal_url`，則 HTML 瀏覽器的 `GET`/`HEAD` 請求會收到 `302 Found` 並導向至 `<portal_url>?rd=<original_url>`；API/JSON 與 WebSocket 用戶端則直接收到 `401` 狀態碼。若驗證伺服器無法連線，系統會採 fail-closed 原則回傳 `502 Bad Gateway`，且啟用 `insecure_skip_tls` / `tls_insecure_skip_verify` 時會在啟動時記錄安全警告。
 
 ## 匯入 nginx、Apache 與 Caddyfile v2 設定檔
 

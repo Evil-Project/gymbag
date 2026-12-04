@@ -1,12 +1,12 @@
-# Docker & Docker Compose
+# Docker・Podman・Daemonless・Apple `container`
 
-タグ付きリリースおよび `main` ブランチへのプッシュごとに、マルチアーキテクチャ（`linux/amd64`、`linux/arm64`）の Alpine イメージを GitHub Container Registry (`GHCR`) へ公開しています。
+タグ付きリリースおよびワークフロー実行ごとに、厳格な OCI 準拠イメージ（`oci-mediatypes=true`、余分な attestation なし）を GitHub Container Registry (`GHCR`) へ公開し、ダウンロード可能な `.tar` OCI アーカイブを [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) に添付しています。
 
-- **イメージ**: `ghcr.io/evil-project/gymbag`
-- **タグ**: `latest`、`<semver>`（例: `0.1.0`）、`<major>.<minor>`、`<major>`、`main`、コミット SHA
-- **実行ユーザー**: 非 root ユーザー `gymbag`（UID `10001`）、`cap_net_bind_service=+ep` 付与済み
-- **ポート**: デフォルトで `80`（HTTP リダイレクト + ACME HTTP-01）と `443`（HTTPS ゲートウェイ）を公開
-- **ヘルスチェック**: 30 秒ごとに `127.0.0.1:80` へ TCP プローブを実行
+- **Linux マルチアーキテクチャ (`linux/amd64`, `linux/arm64`)**: `ghcr.io/evil-project/gymbag:latest`（Alpine `3.21`、非 root UID/GID `10001`、`cap_net_bind_service=+ep`）
+- **FreeBSD ネイティブ Daemonless (`freebsd/amd64`, `freebsd/arm64`)**: `ghcr.io/evil-project/gymbag:latest-freebsd`（FreeBSD Podman / `ocijail` 向けに `ghcr.io/daemonless/base-exec:15` ベースで構築）
+- **タグ**: `latest`、`<semver>`（例: `0.2.0`）、`<major>.<minor>`、`<major>`、コミット SHA（FreeBSD 向けには `-freebsd` サフィックス付きタグも提供）
+- **ポート**: デフォルトで `80`（HTTP リダイレクト + ACME HTTP-01）、`443`（HTTPS ゲートウェイ）、`8443`（SSH/Minecraft 検証ポータル）を公開
+- **ヘルスチェック (`Dockerfile`)**: 30 秒ごとに `127.0.0.1:${GYMBAG_HTTP_PORT:-80}` へ TCP プローブを実行（純 OCI ビルダー向けの `Containerfile` では `HEALTHCHECK` を省略）
 
 ## `docker run` クイックスタート
 
@@ -217,10 +217,86 @@ environment:
 
 ## イメージのローカルビルド
 
+ルートの `Containerfile`（純 OCI、Docker 専用の `HEALTHCHECK` 警告なし）、`Dockerfile`、または `packaging/daemonless/Containerfile`（FreeBSD ネイティブ）を使用するか、`container`・`podman`・`docker` を自動検出する `packaging/container/build-images.sh` を実行してください。
+
 ```bash
-docker build \
-  --build-arg VERSION=0.1.0 \
-  -t gymbag:local .
+# 自動検出したランタイム（container / podman / docker）で Linux OCI イメージをビルド
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# macOS 上で Apple container を使ってビルド（または OCI tarball をエクスポート）
+./packaging/container/build-images.sh --runtime container --tag gymbag:local --oci-out dist/gymbag-oci.tar
+
+# Podman で OCI フォーマットのビルドを実行
+./packaging/container/build-images.sh --runtime podman --tag gymbag:local
+
+# Linux/macOS から FreeBSD Daemonless OCI アーカイブをクロスビルド
+./packaging/container/build-images.sh --runtime docker --target daemonless --platform freebsd/amd64 --tag gymbag:freebsd --oci-out dist/gymbag-freebsd-amd64.tar
 ```
 
-`Dockerfile` は `golang:1.27-alpine` 上で静的な `CGO_ENABLED=0` バイナリをビルドし、`ca-certificates` と `libcap` を含む `alpine:3.21` へコピーします。
+また、Nix を使って再現可能な OCI イメージを直接ビルドすることもできます（`nix build .#ociImage` -> `./result` tarball。`docker load < result`、`podman load -i result`、または `container image load -i result` で読み込み可能）。
+
+## Apple `container`（`github.com/apple/container`）
+
+[`apple/container`](https://github.com/apple/container) を実行している Apple Silicon Mac では、コンテナシステムサービスを起動し、マルチアーキテクチャの GHCR イメージ（`linux/arm64` が自動選択されます）を実行するか、リリースの OCI tarball を読み込みます。
+
+```bash
+container system start
+
+# GHCR からプルして実行
+container run -d \
+  --name gymbag \
+  -p 80:80 -p 443:443 \
+  --cap-add NET_BIND_SERVICE \
+  -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
+  -v gymbag-certs:/app/certs \
+  ghcr.io/evil-project/gymbag:latest
+
+# またはリリース OCI アーカイブを読み込み、Containerfile からローカルビルド
+container image load -i gymbag_0.2.0_oci_linux_arm64.tar
+container build --file Containerfile -t gymbag:local .
+```
+
+::: tip `apple/container` から macOS ホストのサービスへ接続する
+各 `apple/container` VM はホストブリッジ（デフォルトでは `192.168.64.1`）上に配置されます。Mac ホスト上で直接動作しているアプリへプロキシする場合、`host.docker.internal` が設定されていなければ `reverse_proxy` の宛先に `http://192.168.64.1:3000`（または `container network inspect default` に表示されるブリッジゲートウェイ）を指定してください。
+:::
+
+## Daemonless Linux（Podman & Quadlet）
+
+同じ OCI イメージを使って **Podman** でルートレスまたはシステム全体として実行できます（SELinux が有効な場合は `:ro,Z` / `:Z` ボリュームラベルを付与してください）。
+
+```bash
+# 非特権ホストポート（8080/8443 -> コンテナ 80/443）でのルートレス Podman
+podman run -d \
+  --name gymbag \
+  -p 8080:80 -p 8443:443 \
+  -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro,Z" \
+  -v gymbag-certs:/app/certs:Z \
+  ghcr.io/evil-project/gymbag:latest
+```
+
+**Podman Quadlet** を使って systemd でコンテナをネイティブ管理するには、`gymbag service` で `.container` ユニットを生成または登録します。
+
+```bash
+# ユーザーレベル（ルートレス）Quadlet -> ~/.config/containers/systemd/gymbag.container
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
+
+# または packaging/quadlet/gymbag.container のスタンドアロンテンプレートを確認・カスタマイズ
+./gymbag service render --type quadlet --system --config /etc/gymbag/Gymbagfile
+```
+
+## Daemonless.io（ネイティブ FreeBSD OCI コンテナ）
+
+Podman + `ocijail` を使う FreeBSD 上では、`ghcr.io/evil-project/gymbag:latest-freebsd` が Linux VM なしでネイティブ FreeBSD jail として動作します（`packaging/daemonless/Containerfile`、`ghcr.io/daemonless/base-exec:15` ベース、`/daemonless/init.d/20-gymbag-init` 搭載）。
+
+```bash
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+```
+
+- 初回起動時に `/config/Gymbagfile` が存在しなければ自動的に生成され、証明書やキャッシュは `/config/certs` 配下に永続化されます。
+- FreeBSD コンテナ内で `< 1024` のポート（`80`、`443`、`22`）にバインドするには、ホスト側で `sysctl net.inet.ip.portrange.reservedhigh=0` を有効にするか、`pf`/`ipfw` でポートリダイレクトを行うか、`-e DAEMONLESS_USER=root` を指定してください。
+- そのまま使える Compose 定義は `packaging/daemonless/compose.yaml` を参照してください。

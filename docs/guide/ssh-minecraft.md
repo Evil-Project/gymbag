@@ -2,7 +2,7 @@
 
 Beyond HTTP/HTTPS, Gymbag can gate OpenSSH and Minecraft Java Edition behind the same SHA-256 proof-of-work challenge, rate limiter, IP threat feeds, VPN/proxy/Tor detection, and custom rules.
 
-Instead of requiring clients to solve PoW inside SSH or Minecraft packets, Gymbag issues a short, human-typable one-time HTTPS link (`/v/<token>`, 8 unambiguous lowercase characters matched case-insensitively): SSH returns it in the disconnect screen, while Minecraft 1.20.5+ places unverified players into a tiny in-memory empty world (nothing saved to disk), sends the clickable link in chat, and automatically redirects them to the real server via `Transfer` once completed (older clients fall back to the disconnect screen). Once the user opens that link in a browser and solves the puzzle, Gymbag clears their IP for `clearance_ttl` (default `24h`) and subsequent connections pass straight through over a raw TCP relay.
+Instead of requiring clients to solve PoW inside SSH or Minecraft packets, Gymbag issues a short, human-typable one-time HTTPS link (`/v/<token>`, 8 unambiguous lowercase characters matched case-insensitively): SSH returns it in the disconnect screen, while Minecraft `1.13`–`26.3` places unverified players into a tiny in-memory empty world (nothing saved to disk) and sends the clickable link in chat (`1.20.5+` automatically redirects them to the real server via `Transfer` once completed; `1.13`–`1.20.4` prompts them to reconnect; pre-`1.13` clients fall back to the disconnect screen). Once the user opens that link in a browser and solves the puzzle, Gymbag clears their IP for `clearance_ttl` (default `24h`) and subsequent connections pass straight through over a raw TCP relay.
 
 ## SSH Protection
 
@@ -53,10 +53,10 @@ In managed mode, Gymbag:
 
 ### Bringing the Minecraft Server Console into Gymbag (`minecraft.console`)
 
-When Gymbag launches the server via `server_jar`, set `console on` (Gymbagfile), `"console": true` (JSON), `--mc-console`, or `GYMBAG_MC_CONSOLE=on` to expose the Minecraft console directly in Gymbag:
+When Gymbag launches the server via `server_jar`, running Gymbag on an interactive terminal (TTY) enables foreground console input automatically unless you explicitly turn it off (`console off`, `"console": false`, or `GYMBAG_MC_CONSOLE=off`). Setting `console on` (Gymbagfile), `"console": true` (JSON), `--mc-console`, or `GYMBAG_MC_CONSOLE=on` also enables the remote console endpoints in `gymbag console` and `/api/v1/minecraft/console`:
 
 ```bash
-# Enable interactive console during init (interactive wizard also prompts when server_jar is set)
+# Enable interactive console during init (defaults local Admin API on when console is enabled)
 ./gymbag init -t minecraft --server-jar /srv/mc/paper.jar --mc-console --admin 127.0.0.1:2019
 
 # Run Gymbag in the foreground with raw Minecraft console stdout/stderr + stdin command input
@@ -68,8 +68,10 @@ When Gymbag launches the server via `server_jar`, set `console on` (Gymbagfile),
 ./gymbag console --no-stream --tail 100
 ```
 
+- Gymbag isolates the child Java process in its own session (`Setsid` on Unix) and prepends `-Dterminal.jline=false -Djline.terminal=jline.UnsupportedTerminal` unless overridden in `jvm_args`, so JLine never grabs `/dev/tty` and piped console commands work across Paper, Purpur, Spigot, and Vanilla.
+- Managed `server_jar` startup and console forwarding also run when `protect off` is configured (without opening a verify portal).
 - Typing `stop` (or `/stop`) inside the console stops the Minecraft subprocess cleanly without triggering `auto_restart` crash loops; type `start` (or POST `{"command":"start"}` to `/api/v1/minecraft/console`) to relaunch it without restarting Gymbag.
-- When `console` is `false` (default), `/api/v1/minecraft/console` returns `403 console_disabled`.
+- When `console` is `false` (default in non-TTY/daemon runs), `/api/v1/minecraft/console` returns `403 console_disabled`.
 
 If you already run the Minecraft server separately (systemd, tmux, screen, Pterodactyl), point `init` at its `server.properties` instead:
 
@@ -90,9 +92,9 @@ Pass `--mc-upstream 127.0.0.1:25566` or `--no-auto-setup` if you prefer to manag
 ### How Minecraft Traffic Is Handled
 
 - **Server List Ping passthrough**: Both modern status handshakes (`nextState == 1`) and legacy 1.6 pings (`0xFE`) are forwarded to the upstream server unless hard-blocked by a rule or `ip_security_action block`. Your server's MOTD, icon, and player count keep working normally.
-- **Login & Transfer gating (`nextState == 2` / `3`)**: Gymbag inspects the handshake and Login Start username. Invalid protocol versions (`<= 0`), malformed login packets, invalid usernames (empty, over 32 characters, or containing control characters), threat-feed IPs, and VPN/proxy/Tor IPs count as suspicious at levels `1` and `3`.
-- **In-memory empty-world challenge & automatic transfer (1.20.5+)**: For supported modern Java clients (`1.20.5`–`26.1`), Gymbag drops unverified players into a tiny, purely in-memory empty world (no world files are ever saved to disk) with a small stone spawn platform and sends a clickable verification link directly in in-game chat. Once the player solves the check in their browser, Gymbag sends a Minecraft `Transfer` packet that automatically redirects them into the real server (transparently rewriting `nextState=3` to `2` so upstreams with `accepts-transfers=false` still accept them).
-- **Disconnect fallback (older or custom clients)**: Clients older than `1.20.5`, unknown future protocol versions, or clients that decline built-in known packs receive a Minecraft Login/Configuration Disconnect packet displaying the clickable copy-to-clipboard verification URL (`click_event`/`hover_event` on 1.21.5+ and `clickEvent`/`hoverEvent` on 1.21.4 and older) inside the **"Connection Lost"** dialog.
+- **Login & Transfer gating (`nextState == 2` / `3`)**: Gymbag inspects the handshake and Login Start username, and evaluates malformed handshakes against rate limits, custom rules, and threat feeds before issuing any verification link. Invalid protocol versions (`<= 0`), malformed login packets, invalid usernames (empty, over 32 characters, or containing control characters), threat-feed IPs, and VPN/proxy/Tor IPs count as suspicious at levels `1` and `3`.
+- **In-memory empty-world challenge & transfer (`1.13`–`26.3`)**: For Minecraft Java clients from `1.13` through `26.3`, Gymbag drops unverified players into a tiny, purely in-memory empty world (no world files are ever saved to disk) with a small stone spawn platform and sends a clickable verification link directly in in-game chat. Once the player solves the check in their browser, `1.20.5`–`26.3` clients are automatically redirected to the real server via a `Transfer` packet (transparently rewriting `nextState=3` to `2` so upstreams with `accepts-transfers=false` still accept them), while `1.13`–`1.20.4` clients see an in-chat confirmation prompting them to reconnect.
+- **Disconnect fallback (pre-`1.13` or custom clients)**: Clients older than `1.13`, unknown future protocol versions, or clients that decline built-in known packs receive a Minecraft Login/Configuration Disconnect packet displaying the clickable copy-to-clipboard verification URL (`click_event`/`hover_event` on 1.21.5+ and `clickEvent`/`hoverEvent` on 1.21.4 and older) inside the **"Connection Lost"** dialog.
 
 ## Running HTTP, SSH, and Minecraft Together
 

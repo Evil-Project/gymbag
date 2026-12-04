@@ -39,7 +39,7 @@ app.example.com {
 - 反向代理（`upstreams`）：将匹配的 HTTP 请求与 WebSocket 升级转发到路由专属上游，可选剥离路径前缀（`handle_path` / `strip_prefix`）。
 - 静态文件服务（`root` / `file_server`）：基于 `root` 目录提供静态资源，支持 `index` 索引文件（默认 `["index.html"]`）、目录浏览（`browse`）以及 SPA `fallback`（`try_files {path} /index.html`）。
 - 固定响应（`respond`）：直接返回指定状态码和响应体，不请求上游。
-- 重定向（`redir`）：返回 3xx 重定向（`301`、`302`、`307`、`308`），支持展开 `{scheme}`、`{host}`、`{uri}`、`{path}` 和 `{query}` 占位符。
+- 重定向（`redir`）：返回 3xx 重定向（`301`、`302`、`307`、`308`），展开 `{scheme}`、`{host}`、`{uri}`、`{path}` 和 `{query}` 占位符并规范化目标路径。
 - 响应头（`headers` / `header`）：设置响应头（`Header-Name value`），或用 `-` 前缀删除响应头（`-Server`）。
 
 ### 路径匹配器
@@ -73,11 +73,41 @@ app.example.com {
 ./gymbag config route remove -d app.example.com --index 0
 ```
 
+## Authelia 与前向认证（Forward Authentication）
+
+Gymbag 支持原生 **Authelia** 集成、Caddy v2 `forward_auth` 块以及 nginx `auth_request` / `auth_request_set` 子请求，可配置在全局 `{ ... }`、站点或 `handle` 路由层级：
+
+```caddyfile
+{
+    authelia http://127.0.0.1:9091 {
+        portal_url https://auth.example.com
+    }
+}
+
+auth.example.com {
+    reverse_proxy http://127.0.0.1:9091
+    verify 1
+}
+
+app.example.com {
+    reverse_proxy http://127.0.0.1:3000
+    authelia http://127.0.0.1:9091 {
+        portal_url https://auth.example.com
+        copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+        except /healthz /public/*
+    }
+}
+```
+
+- **执行顺序**：优先处理 `/.well-known/acme-challenge/*` 与 `/.waf/*`，随后执行 WAF 规则 / PoW 质询，仅放行的请求（包括 HTTP 与 WebSocket 升级）会在到达上游前触发前向认证。
+- **防伪造**：发起认证子请求前以及注入 Authelia 返回的已验证请求头之前，都会先清除传入客户端请求中所有已配置的 `copy_headers` 目标头（包含 `Src>Dst` 重映射）。
+- **重定向与故障关闭（fail-closed）行为**：若 Authelia 返回 `401` 且未携带 `Location` 头并配置了 `portal_url`，HTML 浏览器的 `GET`/`HEAD` 请求会收到跳转至 `<portal_url>?rd=<original_url>` 的 `302 Found` 重定向，而 API/JSON 与 WebSocket 客户端会直接收到 `401` 状态码。认证服务器不可达时按故障关闭处理，返回 `502 Bad Gateway`；启用 `insecure_skip_tls` / `tls_insecure_skip_verify` 时会在启动时记录安全警告日志。
+
 ## 导入 nginx、Apache 与 Caddyfile v2
 
 Gymbag 可直接识别以下配置格式：
-- Caddyfile v2：片段 `(name) { ... }`、`import`（文件通配与 `{args[n]}`）、命名 `@matchers`（`path`、`path_regexp`、`method`）、`handle`、`handle_path`、`route`、`root`、`file_server`、`try_files`、`respond`、`redir` 与 `header`。
-- nginx（`nginx.conf`）：`http` / `server` / `location` 块、`upstream` 节点池、`proxy_pass`、`root` / `alias` / `index` / `autoindex` / `try_files`、`return`、`rewrite ... permanent|redirect`、`add_header`、`ssl_certificate` / `ssl_certificate_key` 以及 `include`。
+- Caddyfile v2：片段 `(name) { ... }`、`import`（文件通配与 `{args[n]}`）、命名 `@matchers`（`path`、`path_regexp`、`method`）、`handle`、`handle_path`、`route`、`forward_auth`、`authelia`、`root`、`file_server`、`try_files`、`respond`、`redir` 与 `header`。
+- nginx（`nginx.conf`）：`http` / `server` / `location` 块、`upstream` 节点池、`proxy_pass`、`internal`、`auth_request`、`auth_request_set`（`$upstream_http_*`）、`root` / `alias` / `index` / `autoindex` / `try_files`、`return`、`rewrite ... permanent|redirect`、`add_header`、`ssl_certificate` / `ssl_certificate_key` 以及 `include`。
 - Apache（`httpd.conf` / `apache2.conf`）：`<VirtualHost>`、`ServerName` / `ServerAlias`、`ProxyPass` / `<Proxy balancer://...>`、`DocumentRoot` / `DirectoryIndex`、`Redirect` / `RedirectMatch`、`Header set|unset`、`SSLCertificateFile` / `SSLCertificateKeyFile` 以及 `Include` / `IncludeOptional`。
 
 可以直接用原有配置启动，或转换成 `gymbag.json` / `Gymbagfile`：

@@ -2,7 +2,7 @@
 
 Más allá de HTTP/HTTPS, Gymbag puede colocar OpenSSH y Minecraft Java Edition detrás del mismo desafío proof-of-work SHA-256, limitador de tasa, feeds de amenazas IP, detección de VPN/proxy/Tor y reglas personalizadas.
 
-En lugar de exigir que el cliente resuelva el PoW dentro de paquetes SSH o Minecraft, Gymbag emite un enlace HTTPS corto de un solo uso fácil de teclear (`/v/<token>`, 8 caracteres en minúsculas sin ambigüedades, insensible a mayúsculas/minúsculas): SSH lo muestra en la pantalla de desconexión, mientras que Minecraft 1.20.5+ lleva a los jugadores sin verificar a un pequeño mundo vacío en memoria (sin guardar nada en disco), envía el enlace clicable en el chat y los redirige automáticamente al servidor real mediante `Transfer` al completarlo (los clientes anteriores recurren a la pantalla de desconexión). Cuando el usuario abre ese enlace en un navegador y resuelve el desafío, Gymbag autoriza su IP durante `clearance_ttl` (por defecto `24h`) y las siguientes conexiones pasan directo mediante un relay TCP puro.
+En lugar de exigir que el cliente resuelva el PoW dentro de paquetes SSH o Minecraft, Gymbag emite un enlace HTTPS corto de un solo uso fácil de teclear (`/v/<token>`, 8 caracteres en minúsculas sin ambigüedades, insensible a mayúsculas/minúsculas): SSH lo muestra en la pantalla de desconexión, mientras que Minecraft `1.13`–`26.3` lleva a los jugadores sin verificar a un pequeño mundo vacío en memoria (sin guardar nada en disco) y envía el enlace clicable en el chat (`1.20.5+` los redirige automáticamente al servidor real mediante `Transfer` al completarlo; `1.13`–`1.20.4` les pide que vuelvan a conectarse; los clientes anteriores a `1.13` recurren a la pantalla de desconexión). Cuando el usuario abre ese enlace en un navegador y resuelve el desafío, Gymbag autoriza su IP durante `clearance_ttl` (por defecto `24h`) y las siguientes conexiones pasan directo mediante un relay TCP puro.
 
 ## Protección SSH
 
@@ -51,6 +51,28 @@ En modo gestionado, Gymbag:
 2. **Configura `server.properties` de forma segura**: elige un puerto loopback libre en `20000–59999`, crea `server.properties` con `server-ip=127.0.0.1` si aún no existe (o respalda y actualiza el archivo existente) y fija `upstream` automáticamente.
 3. **Gestiona el proceso hijo**: arranca el JAR con tus `jvm_args` y `server_args`, lo reinicia ante caídas por defecto (`auto_restart`) y envía un `stop` limpio por consola (con timeout de 15s) cuando Gymbag se apaga.
 
+### Llevar la consola del servidor de Minecraft a Gymbag (`minecraft.console`)
+
+Cuando Gymbag arranca el servidor mediante `server_jar`, ejecutar Gymbag en una terminal interactiva (TTY) habilita la entrada de consola en primer plano automáticamente salvo que la desactives explícitamente (`console off`, `"console": false` o `GYMBAG_MC_CONSOLE=off`). Configurar `console on` (Gymbagfile), `"console": true` (JSON), `--mc-console` o `GYMBAG_MC_CONSOLE=on` también habilita los endpoints remotos de consola en `gymbag console` y `/api/v1/minecraft/console`:
+
+```bash
+# Habilitar consola interactiva durante init (activa por defecto la Admin API local si console está habilitado)
+./gymbag init -t minecraft --server-jar /srv/mc/paper.jar --mc-console --admin 127.0.0.1:2019
+
+# Ejecutar Gymbag en primer plano con stdout/stderr directo de Minecraft + entrada de comandos por stdin
+./gymbag
+
+# O ejecutar Gymbag como demonio y conectarse desde otra terminal vía Admin API:
+./gymbag console                           # Flujo interactivo en vivo + prompt de comandos
+./gymbag console --cmd "whitelist add Alice"
+./gymbag console --no-stream --tail 100
+```
+
+- Gymbag aísla el proceso hijo de Java en su propia sesión (`Setsid` en Unix) y antepone `-Dterminal.jline=false -Djline.terminal=jline.UnsupportedTerminal` salvo que se sobrescriba en `jvm_args`, de modo que JLine nunca capture `/dev/tty` y los comandos enviados por tubería funcionen en Paper, Purpur, Spigot y Vanilla.
+- El arranque gestionado mediante `server_jar` y el reenvío de consola también funcionan cuando está configurado `protect off` (sin abrir un portal de verificación).
+- Escribir `stop` (o `/stop`) en la consola detiene limpiamente el subproceso de Minecraft sin disparar bucles de reinicio de `auto_restart`; escribe `start` (o envía un POST `{"command":"start"}` a `/api/v1/minecraft/console`) para relanzarlo sin reiniciar Gymbag.
+- Cuando `console` es `false` (por defecto en ejecuciones sin TTY o como demonio), `/api/v1/minecraft/console` devuelve `403 console_disabled`.
+
 Si ya ejecutas el servidor de Minecraft por separado (systemd, tmux, screen, Pterodactyl), apunta `init` a su `server.properties`:
 
 ```bash
@@ -70,9 +92,9 @@ Pasa `--mc-upstream 127.0.0.1:25566` o `--no-auto-setup` si prefieres gestionar 
 ### Cómo se gestiona el tráfico de Minecraft
 
 - **Paso directo de Server List Ping**: tanto los handshakes de estado modernos (`nextState == 1`) como los pings heredados de la versión 1.6 (`0xFE`) se reenvían al servidor upstream salvo bloqueo explícito por regla o `ip_security_action block`. El MOTD, el icono y el número de jugadores siguen funcionando con normalidad.
-- **Control en Login y Transfer (`nextState == 2` / `3`)**: Gymbag inspecciona el handshake y el nombre de usuario en Login Start. Versiones de protocolo inválidas (`<= 0`), paquetes de login malformados, nombres inválidos (vacíos, de más de 32 caracteres o con caracteres de control), IPs de feeds de amenazas e IPs VPN/proxy/Tor se consideran sospechosos en los niveles `1` y `3`.
-- **Desafío en mundo vacío en memoria y transferencia automática (1.20.5+)**: para clientes Java modernos compatibles (`1.20.5`–`26.1`), Gymbag lleva a los jugadores sin verificar a un pequeño mundo vacío puramente en memoria (nunca se guardan archivos de mundo en disco) con una pequeña plataforma de piedra y envía un enlace de verificación clicable directamente en el chat del juego. Una vez que el jugador resuelve la comprobación en su navegador, Gymbag envía un paquete `Transfer` de Minecraft que lo redirige automáticamente al servidor real (reescribiendo `nextState=3` a `2` de forma transparente para que los upstreams con `accepts-transfers=false` lo acepten).
-- **Respaldo por desconexión (clientes antiguos o personalizados)**: los clientes anteriores a `1.20.5`, versiones futuras desconocidas o clientes que rechacen los packs conocidos integrados reciben un paquete Minecraft Login/Configuration Disconnect con la URL de verificación clicable para copiar al portapapeles (`click_event`/`hover_event` en 1.21.5+ y `clickEvent`/`hoverEvent` en 1.21.4 y anteriores) dentro del diálogo **"Connection Lost"** del jugador.
+- **Control en Login y Transfer (`nextState == 2` / `3`)**: Gymbag inspecciona el handshake y el nombre de usuario en Login Start, y evalúa los handshakes malformados contra los límites de tasa, reglas personalizadas y feeds de amenazas antes de emitir cualquier enlace de verificación. Versiones de protocolo inválidas (`<= 0`), paquetes de login malformados, nombres inválidos (vacíos, de más de 32 caracteres o con caracteres de control), IPs de feeds de amenazas e IPs VPN/proxy/Tor se consideran sospechosos en los niveles `1` y `3`.
+- **Desafío en mundo vacío en memoria y transferencia (`1.13`–`26.3`)**: para clientes Java de Minecraft desde `1.13` hasta `26.3`, Gymbag lleva a los jugadores sin verificar a un pequeño mundo vacío puramente en memoria (nunca se guardan archivos de mundo en disco) con una pequeña plataforma de piedra y envía un enlace de verificación clicable directamente en el chat del juego. Una vez que el jugador resuelve la comprobación en su navegador, los clientes `1.20.5`–`26.3` son redirigidos automáticamente al servidor real mediante un paquete `Transfer` (reescribiendo `nextState=3` a `2` de forma transparente para que los upstreams con `accepts-transfers=false` lo acepten), mientras que los clientes `1.13`–`1.20.4` ven una confirmación en el chat pidiéndoles que se reconecten.
+- **Respaldo por desconexión (clientes anteriores a `1.13` o personalizados)**: los clientes anteriores a `1.13`, versiones futuras desconocidas o clientes que rechacen los packs conocidos integrados reciben un paquete Minecraft Login/Configuration Disconnect con la URL de verificación clicable para copiar al portapapeles (`click_event`/`hover_event` en 1.21.5+ y `clickEvent`/`hoverEvent` en 1.21.4 y anteriores) dentro del diálogo **"Connection Lost"** del jugador.
 
 ## Ejecutar HTTP, SSH y Minecraft juntos
 

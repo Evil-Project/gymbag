@@ -19,8 +19,11 @@ gymbag
 # Iniciar con archivo explícito y recarga en caliente al editar (sondea cada 2s)
 gymbag run --config Gymbagfile --watch
 
-# Gestionar servicios del SO (systemd, launchd, openrc, supervisor)
+# Gestionar servicios del SO (systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc, quadlet)
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
+
+# Conectar de forma interactiva o enviar comandos a la consola gestionada del servidor de Minecraft
+gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--cmd "..."] [--tail 200] [--no-stream]
 
 # Gestionar sitios, rutas, ajustes globales y conversiones de configuración
 gymbag config <list|show|add|update|remove|site|route|set|unset|convert> [flags]
@@ -151,7 +154,9 @@ gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bo
 | `GYMBAG_MC_ENABLED` / `GYMBAG_MC_PORT` / `GYMBAG_MC_UPSTREAM` | Activa protección Minecraft (por defecto `25565`) y fija destino backend (admite alias `GYMBAG_MINECRAFT_*`) |
 | `GYMBAG_MC_SERVER_JAR` / `GYMBAG_MC_JAVA` | Ruta a `server.jar` de Minecraft (arranca el servidor con Java autoseleccionado; alias `GYMBAG_MC_JAR`) y anulación del binario Java (alias `GYMBAG_MC_JAVA_PATH`) |
 | `GYMBAG_MC_JVM_ARGS` / `GYMBAG_MC_WORK_DIR` / `GYMBAG_MC_AUTO_RESTART` | Flags JVM separados por espacios, directorio de trabajo de Minecraft y reinicio automático ante caídas (`true`/`false`, por defecto `true`) |
+| `GYMBAG_MC_CONSOLE` | Lleva la consola gestionada del servidor de Minecraft al primer plano de Gymbag y a la Admin API (`on`/`off`, alias `GYMBAG_MINECRAFT_CONSOLE`) |
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Nivel de verificación Minecraft (`0`–`3` u `off`) e interruptor de protección (`on`/`off`) |
+| `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | URL global de forward-auth de Authelia y URL de redirección al portal de inicio de sesión (`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`) |
 | `GYMBAG_REDIS_URL` | URL de Redis (`redis://` o `rediss://`) |
 | `GYMBAG_MASCOT` | Ruta de imagen, directorio o URL `http(s)://` de mascota global (`GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT` para sobrescribir por estado) |
 | `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Secreto HMAC de autorización y dirección de escucha de la Admin REST API (`127.0.0.1:2019` u `off`) |

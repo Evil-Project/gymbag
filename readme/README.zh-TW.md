@@ -58,8 +58,9 @@ cd packaging/arch && makepkg -si
 ```bash
 nix run github:Evil-Project/gymbag -- --help
 nix profile install github:Evil-Project/gymbag
+nix build github:Evil-Project/gymbag#ociImage
 ```
-靜態 Linux 發行版執行檔無須 `patchelf` 或 `nix-ld` 即可直接在 NixOS 上運行，且 `nixosModules.default` 提供了宣告式的 `services.gymbag` 模組。
+靜態 Linux 發行版執行檔無須 `patchelf` 或 `nix-ld` 即可直接在 NixOS 上運行，`nixosModules.default`（以及獨立的 `nix/module.nix`）提供了具備 `settings`／`configText`／`configFile`、防火牆連接埠與 systemd 安全強化的宣告式 `services.gymbag` 模組，且 `default.nix` 支援非 flake 的 `nix-build`。
 
 只需兩個指令即可上手：先產生設定檔（預設寫入 `gymbag.json`，加上 `--format gymbagfile` 則產生 `Gymbagfile`），接著啟動服務：
 
@@ -119,10 +120,10 @@ sudo ./gymbag
 
 ## SSH 與 Minecraft 防護
 
-當未經驗證的 SSH 或 Minecraft 連線連入 Gymbag 並觸發設定的驗證等級時，Gymbag 不會將其轉發給後端服務或遊戲伺服器，而是核發一個單次使用的 HTTPS 驗證連結（`/v/<token>`）——SSH 會將連結印在斷線訊息中；Minecraft 1.20.5+ 則會讓玩家進入一個純記憶體建構的空世界，在聊天室提供可點擊的驗證連結，並在驗證完成後自動透過 `Transfer` 封包導向真正的伺服器：
+當未經驗證的 SSH 或 Minecraft 連線連入 Gymbag 並觸發設定的驗證等級時，Gymbag 不會將其轉發給後端服務或遊戲伺服器，而是核發一個單次使用的 HTTPS 驗證連結（`/v/<token>`）——SSH 會將連結印在斷線訊息中；Minecraft `1.13`–`26.3` 則會讓玩家進入一個純記憶體建構的空世界，並在聊天室提供可點擊的驗證連結（`1.20.5+` 在驗證完成後會自動透過 `Transfer` 封包導向真正的伺服器）：
 
 - **SSH（預設 `port` `22`）**：`sudo ./gymbag init -t ssh` 會在 `20000–59999` 之間挑選一個未使用的本機連接埠、將 `/etc/ssh/sshd_config` 備份至 `/etc/ssh/sshd_config.gymbag.bak`、在任何 `Match` 區塊之前寫入新的 `Port`、執行 `sshd -t`（若驗證失敗則自動回滾）、重新載入 `sshd`（透過 `systemctl`/`service`/`rc-service`/`rcctl`），並更新系統上的 Linux 或 BSD 防火牆（`ufw`、`firewalld`、`nftables`、`iptables`+`ip6tables`、`pf`、`ipfw` 或 `npf`），確保後端連接埠僅限 loopback 存取，同時保持 `22` 與 `8443` 對外開放。（變更 `sshd_config` 時建議保留第二個 SSH 連線視窗以防萬一，或傳入 `--ssh-upstream 127.0.0.1:2222`、`--no-auto-setup` 或 `--no-firewall` 手動處理。）IP 通過瀏覽器挑戰後，後續連線會直接透過原始 TCP 轉發，完全不干擾 SSH 交握。在等級 `1` 與 `3` 時，格式異常的 Banner 或腳本化 SSH 用戶端（`libssh`、`paramiko`、`zgrab`、`masscan`、`nmap`、`asyncssh`、`ssh2go`、`jsch`、`hydra`、`medusa`、`patator`、`python`、`curl`、`ssh-2.0-go`）會被要求驗證；其餘連線則會在終端機直接看到帶有驗證 URL 的 RFC 4253 `SSH_MSG_DISCONNECT` 訊息。
-- **Minecraft Java 版（預設 `port` `25565`）**：`./gymbag init -t minecraft --server-properties ./server.properties` 會將 `server.properties` 備份為 `server.properties.gymbag.bak`、將 `server-port` 改為 `20000–59999` 之間的隨機可用連接埠，並將空白或萬用字元的 `server-ip` 設為 `127.0.0.1`。若加上 `--server-jar /srv/mc/paper.jar`，Gymbag 還會自動挑選合適的 Java 啟動該 JAR；再搭配 `--mc-console`（`console on` / `"console": true`），即可將即時 Minecraft 伺服器主控台整合進 Gymbag 互動式終端機、`gymbag console` 與 `/api/v1/minecraft/console`。除非被規則明確封鎖，Server List Ping（`nextState == 1` 與舊版 `0xFE`）仍會直接穿透，讓玩家在伺服器列表正常看到 MOTD 與線上人數。在 Login 或 Transfer 階段若需要驗證，支援的用戶端（`1.20.5`–`26.1`）會進入一個極小型的純記憶體空世界（不會在磁碟寫入任何檔案），在聊天室收到可點擊的驗證連結，驗證通過後立即透過 `Transfer` 自動導向真正的伺服器（較舊版本的用戶端則會退回顯示 **"Connection Lost"** 斷線對話框）。
+- **Minecraft Java 版（預設 `port` `25565`）**：`./gymbag init -t minecraft --server-properties ./server.properties` 會將 `server.properties` 備份為 `server.properties.gymbag.bak`、將 `server-port` 改為 `20000–59999` 之間的隨機可用連接埠，並將空白或萬用字元的 `server-ip` 設為 `127.0.0.1`。若加上 `--server-jar /srv/mc/paper.jar`，Gymbag 還會在隔離的工作階段中以自動挑選的 Java 啟動該 JAR（並停用 JLine 旗標，確保管線輸入指令能正常運作）；在互動式 TTY 中會自動啟用即時主控台，除非明確設定 `console off` / `GYMBAG_MC_CONSOLE=off`，而加上 `--mc-console`（`console on` / `"console": true`）則會額外開放 `gymbag console` 與 `/api/v1/minecraft/console`（啟用互動式主控台時，`gymbag init` 預設會同時開啟本機 Admin API）。即使設定 `protect off`，託管啟動一樣會運作。除非被規則明確封鎖，Server List Ping（`nextState == 1` 與舊版 `0xFE`）仍會直接穿透，讓玩家在伺服器列表正常看到 MOTD 與線上人數。在 Login 或 Transfer 階段若需要驗證，支援的用戶端（`1.13`–`26.3`）會進入一個極小型的純記憶體空世界（不會在磁碟寫入任何檔案），並在聊天室收到可點擊的驗證連結：`1.20.5`–`26.3` 用戶端驗證通過後會立即透過 `Transfer` 自動導向真正的伺服器，`1.13`–`1.20.4` 用戶端會在聊天室確認後提示重新連線，而 `1.13` 之前的版本則會退回顯示 **"Connection Lost"** 斷線對話框。
 - **共用 HTTPS 驗證入口（預設 `:8443`）**：SSH 與 Minecraft 共用同一個 `verify_port`（可透過 `--verify-url https://verify.example.com:8443` 指定自訂網域，或留空以自動使用偵測到的伺服器 IP）。當透過 ACME 使用伺服器 IP 時，Gymbag 會申請 **RFC 8738** IP 憑證（若 CA 支援則優先使用 `shortlived` Profile），若無法通過 HTTP-01 驗證則會自動退回使用 Gymbag 本機 CA 或自簽 IP 憑證。若 `verify_port` 與 `https_port` 相同且已設定 HTTP 網站，驗證入口會共用 `443` 連接埠。
 
 ```caddyfile
@@ -432,12 +433,12 @@ app.example.com {
 ./gymbag version
 ```
 
-### Docker 與 Docker Compose
+### 容器部署（Docker、Podman / Quadlet、Daemonless FreeBSD、Apple `container`）
 
-多架構 Alpine 映像檔（`linux/amd64`、`linux/arm64`）發佈於 `ghcr.io/evil-project/gymbag`，以 UID `10001` 身分執行並具備 `cap_net_bind_service=+ep` 權限。
+符合 OCI 標準的多架構映像檔發佈於 `ghcr.io/evil-project/gymbag`（`linux/amd64` 與 `linux/arm64` 位於 `:latest`，另有原生的 FreeBSD `freebsd/amd64` 與 `freebsd/arm64` Daemonless 映像檔位於 `:latest-freebsd`），且每次 GitHub Release 皆會附上可下載的 `.tar` OCI 封存檔：
 
 ```bash
-# 掛載 Gymbagfile 快速啟動容器
+# Docker / Podman / Apple container（Linux OCI）
 docker run -d \
   --name gymbag \
   --restart unless-stopped \
@@ -447,9 +448,23 @@ docker run -d \
   -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
   -v gymbag-certs:/app/certs \
   ghcr.io/evil-project/gymbag:latest
+
+# Daemonless.io 原生 FreeBSD OCI（Podman + ocijail）
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+
+# 針對 Apple container、Podman 或 Docker 進行本地建置
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# 註冊 rootless Podman Quadlet systemd 服務
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
 ```
 
-`compose.yaml` 將 Gymbag 與 `redis:8-alpine` 配對，透過 Gymbag 純 Go 實作的 RESP2 Redis 用戶端，在容器重啟或多副本間共用 PoW 挑戰 Nonce、固定時間窗速率限制以及 SSH/Minecraft 驗證票證與 IP 通行紀錄（`docker compose up -d --build`）。若要在 Docker 中保護 SSH 或 Minecraft，請一併發佈 `-p 22:22` / `-p 25565:25565` 與 `-p 8443:8443`。關於 Bind-Mount 權限（`chown 10001:10001`）、`--watch` 與純環境變數部署，請參閱 [Docker 與 Docker Compose 指南](../docs/zh-TW/guide/docker.md)。
+`compose.yaml` 將 Gymbag 與 `redis:8-alpine` 配對，透過 Gymbag 純 Go 實作的 RESP2 Redis 用戶端，在容器重啟或多副本間共用 PoW 挑戰 Nonce、固定時間窗速率限制以及 SSH/Minecraft 驗證票證與 IP 通行紀錄（`docker compose up -d --build`）。若要在容器中保護 SSH 或 Minecraft，請一併發佈 `-p 22:22` / `-p 25565:25565` 與 `-p 8443:8443`。關於 Apple `container`、無 root Podman/Quadlet、Daemonless FreeBSD、Bind-Mount 權限與 `--watch` 設定，請參閱 [容器部署指南](../docs/zh-TW/guide/docker.md)。
 
 ### 環境變數（`GYMBAG_*`）
 
@@ -514,7 +529,7 @@ docker run -d \
 
 **本機管理 API（`admin 127.0.0.1:2019` 或 `--admin`）：**
 
-請務必將管理 API 綁定在 loopback（`127.0.0.1:2019`）或私有介面上——它不需要驗證 Token，且會即時修改執行中的路由與防火牆狀態。
+請務必將管理 API 綁定在 loopback（`127.0.0.1:2019`）或私有介面上——它不需要驗證 Token，且會即時修改執行中的路由與防火牆狀態。帶有外部來源 `Host` 或 `Origin` 標頭的請求將會被拒絕（`403 Forbidden`），以防範 DNS rebinding 與瀏覽器 CSRF 攻擊。
 
 | 方法 | 路徑 | 說明 |
 | :--- | :--- | :--- |
@@ -558,16 +573,18 @@ docker run -d \
 │   ├── localpki/        # 兩層式本機 CA（"Neuro-sama Headquarters Root CA"）與 /etc/hosts 管理員
 │   ├── proxy/           # 無鎖多站台與路徑路由器、連線池化 HTTP 與 RFC 6455 WebSocket 代理
 │   ├── server/          # 整合式 HTTPS 閘道、HTTP->HTTPS/ACME 重導向器、管理 REST API
-│   ├── service/         # 系統服務範本產生與管理（systemd、launchd、openrc、supervisor、freebsd-rc、openbsd-rc、netbsd-rc）
+│   ├── service/         # 系統服務範本產生與管理（systemd、launchd、openrc、supervisor、BSD rc.d、quadlet）
 │   ├── setup/           # 自動化 sshd_config/防火牆設定與 Minecraft server.properties 連接埠隨機化
 │   ├── store/           # 64 分片記憶體儲存、純 Go RESP2 Redis 用戶端（挑戰、速率限制、閘道票證／通行紀錄）
 │   ├── tcpguard/        # SSH 與 Minecraft Java TCP 防護代理、策略引擎、共用 HTTPS 驗證入口
 │   ├── tlsmanager/      # 多 CA ACME v2（RFC 8738 IP 憑證、EAB 與 ZeroSSL 自動 EAB）、本機 PKI、原子化 SNI 憑證管理
 │   └── waf/             # PoW 驗證器、分片 HMAC 通行快取、Aho-Corasick DFA、遠端／本機規則、內嵌 UI
-├── nix/                 # NixOS 模組（services.gymbag）
-├── packaging/           # Arch Linux PKGBUILD 與 Debian/Ubuntu .deb 套件腳本／systemd unit
+├── nix/                 # Nix 套件衍生腳本（package.nix）與 NixOS 模組（module.nix）
+├── packaging/           # Arch PKGBUILD、Debian .deb、BSD rc.d、Daemonless FreeBSD、Quadlet 與 OCI 建置輔助腳本
+├── Containerfile
 ├── Dockerfile
 ├── compose.yaml
+├── default.nix
 ├── flake.nix
 ├── Gymbagfile
 └── go.mod

@@ -4,13 +4,13 @@
 
 保護対象の HTTP サイトに届いたリクエストは、次の順で評価されます。
 
-1. **リクエスト形式の検証**: HTTP メソッドの確認、URI 長上限、NULL バイトおよび `..` / `%2e%2e` パストラバーサルの拒否。
+1. **リクエスト形式の検証**: HTTP メソッドの確認、URI 長上限、NULL バイト・制御文字および `..` / `%2e%2e` パストラバーサルの拒否。
 2. **ACME HTTP-01 バイパス**: `/.well-known/acme-challenge/*` は常に通過し、証明書の発行や更新を妨げません。
 3. **ローカルカスタムルール**: グローバルルール、続いてサイト固有ルールを上から評価（最初の一致で決定）。
 4. **リモートルール (`remote_rules`)**: HTTP/HTTPS URL から取得・検証されたルールを定義順に評価。
 5. **組み込みベースラインルール**: 機密パス、CMS 探査、スキャナー、SQLi/XSS クエリ、自動化クライアントへの PoW ルール（`default_rules off` 時は無効）。
-6. **サイト別・IP 別レートリミッター**: `rate_limit` と `rate_window`（デフォルト `240` / `60s`）。
-7. **IP 脅威インテリジェンス**: `ip_security_action verify`（デフォルト）または `block`。
+6. **サイト別・IP 別レートリミッター**: `rate_limit` と `rate_window`（デフォルト `240` / `60s`；IPv6 クライアントは `/64` プレフィックス単位でカウントされ、`trusted_proxies` はすべての `X-Forwarded-For` ヘッダーを読み取り、有効な IP のみを受け入れて IPv4 射影プレフィックスにも一致します）。
+7. **IP 脅威インテリジェンス**: `ip_security_action verify`（デフォルト）または `block`（`block` は既存のクリアランス Cookie より優先されます）。
 8. **Proof-of-Work 検証**: 設定された `verify` レベル（`0`–`3`）。VPN/プロキシ/Tor 検出（`1` & `3`）および AI クローラー照合（`2` & `3`）を含みます。
 
 ローカルカスタムルールはリモートルール、ベースラインルール、レート制限、脅威フィードより先に評価されるため、サイトブロックの先頭に `allow` ルールを書けばオフィスの CIDR、ヘルスチェック、プレビュー用 Cookie をそのまま許可できます。`{ ... }` 内のグローバルルールは `ssh` と `minecraft` サービスにも適用されます（`ssh { ... }` や `minecraft { ... }` 内のサービス別ルールも併用できます）。
@@ -23,7 +23,7 @@
 | :--- | :--- | :--- |
 | `ip` | IPv4、IPv6、CIDR レンジ | `allow ip 127.0.0.1 10.0.0.0/8 2001:db8::/32` |
 | `user_agent` | 大文字小文字を区別しない部分一致、`*` グロブ、`~regex` | `block user_agent BadBot ~^(?i)python-urllib/` |
-| `path` | 完全/前方一致、`*` グロブ、`~regex` | `verify path /api/export* ~^/v[0-9]+/search` |
+| `path` | 正規化・大文字小文字を区別しない完全/前方一致、`*` グロブ（改行にも一致）、`~regex`（大文字小文字を区別する場合は `(?-i)`） | `verify path /api/export* ~^/v[0-9]+/search` |
 | `query` | 生/デコード済みクエリ一致、`*` グロブ、`~regex` | `block query "union select" ~(?i)<script` |
 | `method` | HTTP メソッド（大文字小文字不問） | `verify method POST DELETE` |
 | `header` | `<Header-Name> [pattern]`（`""` = 欠落または空、`*` = 存在） | `verify header Accept-Language ""` |

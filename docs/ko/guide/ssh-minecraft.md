@@ -2,7 +2,7 @@
 
 Gymbag은 HTTP/HTTPS뿐만 아니라 OpenSSH와 Minecraft Java Edition 앞단에서도 SHA-256 작업 증명(PoW) 챌린지, 속도 제한, IP 위협 피드, VPN/프록시/Tor 탐지, 사용자 지정 규칙을 동일하게 적용합니다.
 
-SSH나 Minecraft 패킷 내부에서 PoW를 계산하게 하는 대신, Gymbag은 사람이 직접 입력하기 쉬운 짧은 일회용 HTTPS 링크(`/v/<token>`, 대소문자를 구분하지 않고 매칭되는 혼동 없는 소문자 8자리)를 발급합니다. SSH는 프로토콜 연결 해제 화면에 링크를 출력하고, Minecraft 1.20.5+는 미인증 플레이어를 메모리 내 작은 빈 월드(디스크에 아무것도 저장하지 않음)로 들여보내 채팅으로 클릭 가능한 링크를 보낸 뒤 완료 시 `Transfer`로 실제 서버에 자동 리디렉션합니다(구형 클라이언트는 연결 해제 화면으로 폴백). 사용자가 브라우저에서 해당 링크를 열어 퍼즐을 풀면 Gymbag이 `clearance_ttl`(기본 `24h`) 동안 해당 IP를 인증 처리하며, 이후 연결은 원시 TCP 릴레이로 바로 통과합니다.
+SSH나 Minecraft 패킷 내부에서 PoW를 계산하게 하는 대신, Gymbag은 사람이 직접 입력하기 쉬운 짧은 일회용 HTTPS 링크(`/v/<token>`, 대소문자를 구분하지 않고 매칭되는 혼동 없는 소문자 8자리)를 발급합니다. SSH는 프로토콜 연결 해제 화면에 링크를 출력하고, Minecraft `1.13`–`26.3`은 미인증 플레이어를 메모리 내 작은 빈 월드(디스크에 아무것도 저장하지 않음)로 들여보내 채팅으로 클릭 가능한 링크를 보냅니다(`1.20.5+`는 완료 시 `Transfer`로 실제 서버에 자동 리디렉션하며, `1.13`–`1.20.4`는 재접속을 안내하고, `1.13` 미만 클라이언트는 연결 해제 화면으로 폴백합니다). 사용자가 브라우저에서 해당 링크를 열어 퍼즐을 풀면 Gymbag이 `clearance_ttl`(기본 `24h`) 동안 해당 IP를 인증 처리하며, 이후 연결은 원시 TCP 릴레이로 바로 통과합니다.
 
 ## SSH 보호
 
@@ -51,6 +51,28 @@ Gymbag이 Minecraft 프로세스를 직접 관리하도록 하려면 `--server-j
 2. **안전한 `server.properties` 구성**: `20000–59999` 사이의 빈 루프백 포트를 고르고, `server.properties`가 아직 없으면 `server-ip=127.0.0.1`로 새로 생성하며(기존 파일이 있으면 백업 후 갱신), `upstream`을 자동으로 설정합니다.
 3. **자식 프로세스 관리**: `jvm_args`와 `server_args`를 적용해 JAR을 실행하고, 비정상 종료 시 기본 설정(`auto_restart`)에 따라 재시작하며, Gymbag 종료 시 콘솔 `stop`(15s 타임아웃)으로 안전하게 종료합니다.
 
+### Gymbag에 Minecraft 서버 콘솔 통합 (`minecraft.console`)
+
+Gymbag이 `server_jar`로 서버를 실행할 때 대화형 터미널(TTY)에서 실행하면 명시적으로 끄지 않는 한(`console off`, `"console": false`, 또는 `GYMBAG_MC_CONSOLE=off`) 포그라운드 콘솔 입력이 자동으로 활성화됩니다. `console on`(Gymbagfile), `"console": true`(JSON), `--mc-console`, 또는 `GYMBAG_MC_CONSOLE=on`을 설정하면 `gymbag console`과 `/api/v1/minecraft/console`의 원격 콘솔 엔드포인트도 함께 활성화됩니다.
+
+```bash
+# init 중 대화형 콘솔 활성화 (콘솔 활성화 시 로컬 Admin API가 기본으로 켜짐)
+./gymbag init -t minecraft --server-jar /srv/mc/paper.jar --mc-console --admin 127.0.0.1:2019
+
+# 원시 Minecraft 콘솔 stdout/stderr + stdin 명령 입력과 함께 포그라운드에서 Gymbag 실행
+./gymbag
+
+# 또는 데몬으로 실행한 뒤 다른 셸에서 Admin API로 연결:
+./gymbag console                           # 실시간 대화형 콘솔 스트림 + 명령 프롬프트
+./gymbag console --cmd "whitelist add Alice"
+./gymbag console --no-stream --tail 100
+```
+
+- Gymbag은 자식 Java 프로세스를 자체 세션(Unix에서 `Setsid`)으로 격리하고 `jvm_args`에서 재정의하지 않는 한 `-Dterminal.jline=false -Djline.terminal=jline.UnsupportedTerminal`을 앞에 추가하므로, JLine이 `/dev/tty`를 점유하지 않고 Paper, Purpur, Spigot, Vanilla 전반에서 파이프 콘솔 명령이 깔끔하게 동작합니다.
+- 관리형 `server_jar` 시작과 콘솔 포워딩은 `protect off`가 설정된 경우에도 실행됩니다(인증 포털은 열지 않음).
+- 콘솔에서 `stop`(또는 `/stop`)을 입력하면 `auto_restart` 크래시 루프를 유발하지 않고 Minecraft 하위 프로세스를 깔끔하게 중지합니다. Gymbag을 재시작하지 않고 다시 시작하려면 `start`를 입력(또는 `/api/v1/minecraft/console`에 `{"command":"start"}` POST)하세요.
+- `console`이 `false`이면(비-TTY/데몬 실행의 기본값) `/api/v1/minecraft/console`은 `403 console_disabled`를 반환합니다.
+
 이미 별도로(systemd, tmux, screen, Pterodactyl 등) Minecraft 서버를 실행하고 있다면 대신 `server.properties`를 지정해 `init`을 실행하세요.
 
 ```bash
@@ -70,9 +92,9 @@ Gymbag이 Minecraft 프로세스를 직접 관리하도록 하려면 `--server-j
 ### Minecraft 트래픽 처리 방식
 
 - **서버 목록 핑 통과**: 최신 상태 핸드셰이크(`nextState == 1`)와 레거시 1.6 핑(`0xFE`)은 규칙이나 `ip_security_action block`에 걸리지 않는 한 업스트림 서버로 전달됩니다. 따라서 MOTD, 아이콘, 접속자 수 표시는 평소처럼 동작합니다.
-- **로그인 및 전송 게이트 (`nextState == 2` / `3`)**: 핸드셰이크와 Login Start 사용자 이름을 검사합니다. 잘못된 프로토콜 버전(`<= 0`), 기형적인 로그인 패킷, 잘못된 사용자 이름(빈 값, 32자 초과, 제어 문자 포함), 위협 피드 IP, VPN/프록시/Tor IP는 레벨 `1`과 `3`에서 의심 대상으로 처리됩니다.
-- **메모리 내 빈 월드 챌린지 및 자동 전송 (1.20.5+)**: 지원되는 최신 Java 클라이언트(`1.20.5`–`26.1`)의 경우, 미인증 플레이어를 작은 돌 발판이 있는 순수 메모리 기반 빈 월드(월드 파일이 디스크에 전혀 저장되지 않음)로 보내고 게임 내 채팅으로 클릭 가능한 인증 링크를 전송합니다. 플레이어가 브라우저에서 인증을 완료하면 Gymbag은 Minecraft `Transfer` 패킷을 보내 실제 서버로 자동 리디렉션합니다(`accepts-transfers=false`인 업스트림도 받아들이도록 `nextState=3`을 `2`로 투명하게 재작성합니다).
-- **연결 해제 폴백 (구버전 또는 커스텀 클라이언트)**: `1.20.5` 미만 클라이언트, 알 수 없는 미래 프로토콜 버전, 또는 내장 Known Packs를 거부하는 클라이언트에는 플레이어의 **"Connection Lost"** 대화 상자에 클릭해 복사할 수 있는 인증 URL(1.21.5+에서는 `click_event`/`hover_event`, 1.21.4 이하에서는 `clickEvent`/`hoverEvent`)이 포함된 Minecraft Login/Configuration Disconnect 패킷을 반환합니다.
+- **로그인 및 전송 게이트 (`nextState == 2` / `3`)**: 핸드셰이크와 Login Start 사용자 이름을 검사하며, 기형적인 핸드셰이크에 대해서도 인증 링크를 발급하기 전에 속도 제한, 사용자 지정 규칙, 위협 피드를 평가합니다. 잘못된 프로토콜 버전(`<= 0`), 기형적인 로그인 패킷, 잘못된 사용자 이름(빈 값, 32자 초과, 제어 문자 포함), 위협 피드 IP, VPN/프록시/Tor IP는 레벨 `1`과 `3`에서 의심 대상으로 처리됩니다.
+- **메모리 내 빈 월드 챌린지 및 전송 (`1.13`–`26.3`)**: `1.13`부터 `26.3`까지의 Minecraft Java 클라이언트의 경우, 미인증 플레이어를 작은 돌 발판이 있는 순수 메모리 기반 빈 월드(월드 파일이 디스크에 전혀 저장되지 않음)로 보내고 게임 내 채팅으로 클릭 가능한 인증 링크를 전송합니다. 플레이어가 브라우저에서 인증을 완료하면 `1.20.5`–`26.3` 클라이언트는 `Transfer` 패킷을 통해 실제 서버로 자동 리디렉션되며(`accepts-transfers=false`인 업스트림도 받아들이도록 `nextState=3`을 `2`로 투명하게 재작성), `1.13`–`1.20.4` 클라이언트는 채팅에서 재접속을 안내하는 확인 메시지를 받습니다.
+- **연결 해제 폴백 (`1.13` 미만 또는 커스텀 클라이언트)**: `1.13` 미만 클라이언트, 알 수 없는 미래 프로토콜 버전, 또는 내장 Known Packs를 거부하는 클라이언트에는 플레이어의 **"Connection Lost"** 대화 상자에 클릭해 복사할 수 있는 인증 URL(1.21.5+에서는 `click_event`/`hover_event`, 1.21.4 이하에서는 `clickEvent`/`hoverEvent`)이 포함된 Minecraft Login/Configuration Disconnect 패킷을 반환합니다.
 
 ## HTTP, SSH, Minecraft 함께 실행하기
 

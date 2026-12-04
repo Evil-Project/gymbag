@@ -16,13 +16,21 @@ sudo gymbag init -o /etc/gymbag/Gymbagfile --format gymbagfile
 sudo systemctl enable --now gymbag
 ```
 
-```bash [Docker (GHCR)]
+```bash [Docker / Podman / Apple container]
+# Docker / Podman (Linux) 또는 Apple container (macOS):
 docker run -d --name gymbag \
   -p 80:80 -p 443:443 \
   --cap-add NET_BIND_SERVICE \
   -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
   -v gymbag-certs:/app/certs \
   ghcr.io/evil-project/gymbag:latest
+
+# 네이티브 FreeBSD OCI (Daemonless.io / Podman + ocijail):
+podman run -d --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
 ```
 
 ```bash [Arch Linux (pacman)]
@@ -49,7 +57,7 @@ go build -o gymbag ./cmd/gymbag
 ```
 :::
 
-컨테이너 배포, Compose + Redis 스택, 볼륨 권한 설정은 [Docker & Docker Compose 가이드](/ko/guide/docker)를 참고하세요.
+컨테이너 배포, Compose + Redis 스택, 볼륨 권한 설정은 [Docker, Podman, Daemonless & Apple container 가이드](/ko/guide/docker)를 참고하세요.
 
 ## 두 줄로 시작하기
 

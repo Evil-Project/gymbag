@@ -58,8 +58,9 @@ cd packaging/arch && makepkg -si
 ```bash
 nix run github:Evil-Project/gymbag -- --help
 nix profile install github:Evil-Project/gymbag
+nix build github:Evil-Project/gymbag#ociImage
 ```
-Los binarios estáticos de Linux también funcionan directamente en NixOS sin `patchelf` ni `nix-ld`, y `nixosModules.default` expone el módulo declarativo `services.gymbag`.
+Los binarios estáticos de Linux también funcionan directamente en NixOS sin `patchelf` ni `nix-ld`, `nixosModules.default` (y `nix/module.nix` independiente) exponen un módulo declarativo `services.gymbag` con `settings`/`configText`/`configFile`, puertos de firewall y endurecimiento de systemd, y `default.nix` admite `nix-build` sin flakes.
 
 Ponerlo en marcha lleva dos comandos: genera la configuración (por defecto escribe `gymbag.json`, o `Gymbagfile` con `--format gymbagfile`) y arranca:
 
@@ -119,10 +120,10 @@ No hace falta redactar expresiones regulares ni importar listas antes de poner G
 
 ## Protección de SSH y Minecraft
 
-Cuando una conexión SSH o Minecraft sin verificar llega a Gymbag y dispara el nivel de verificación configurado, Gymbag no la reenvía al demonio ni al servidor de juego. En su lugar, emite un enlace HTTPS de un solo uso (`/v/<token>`): en el mensaje de desconexión de SSH, o en el chat de un mundo vacío en memoria para Minecraft 1.20.5+ con redirección automática por `Transfer` al completarlo:
+Cuando una conexión SSH o Minecraft sin verificar llega a Gymbag y dispara el nivel de verificación configurado, Gymbag no la reenvía al demonio ni al servidor de juego. En su lugar, emite un enlace HTTPS de un solo uso (`/v/<token>`): en el mensaje de desconexión de SSH, o en el chat de un mundo vacío en memoria para Minecraft `1.13`–`26.3` (con redirección automática por `Transfer` en `1.20.5+`):
 
-- **SSH (`port` `22` por defecto)**: `sudo ./gymbag init -t ssh` elige un puerto local libre en `20000–59999`, guarda una copia de `/etc/ssh/sshd_config` en `/etc/ssh/sshd_config.gymbag.bak`, escribe el nuevo `Port` antes de cualquier bloque `Match`, ejecuta `sshd -t` (revirtiendo automáticamente si falla la validación), recarga `sshd` y actualiza el firewall Linux activo (`ufw`, `firewalld`, `nftables` o `iptables`+`ip6tables`) para que el puerto interno solo sea accesible desde loopback mientras `22` y `8443` permanecen abiertos. (Deja una segunda sesión SSH abierta mientras modificas `sshd_config`, o pasa `--ssh-upstream 127.0.0.1:2222`, `--no-auto-setup` o `--no-firewall` para encargarte manualmente.) Una vez que una IP supera el desafío en el navegador, las conexiones pasan directo por relay TCP puro sin tocar el handshake SSH. En los niveles `1` y `3`, los banners malformados o clientes SSH automatizados (`libssh`, `paramiko`, `zgrab`, `masscan`, `nmap`, `asyncssh`, `ssh2go`, `jsch`, `hydra`, `medusa`, `patator`, `python`, `curl`, `ssh-2.0-go`) reciben desafío; el resto ve el mensaje RFC 4253 `SSH_MSG_DISCONNECT` con la URL de verificación directamente en la terminal.
-- **Minecraft Java (`port` `25565` por defecto)**: `./gymbag init -t minecraft --server-properties ./server.properties` respalda `server.properties` en `server.properties.gymbag.bak`, mueve `server-port` a un puerto libre aleatorio en `20000–59999` y fija `server-ip` vacío o comodín a `127.0.0.1`. Los Server List Pings (`nextState == 1` y el `0xFE` heredado) siguen pasando salvo bloqueo explícito por regla, así que los jugadores siguen viendo el MOTD y el conteo de jugadores. En Login o Transfer, si hace falta verificar, los clientes compatibles (`1.20.5`–`26.1`) entran en un pequeño mundo vacío puramente en memoria (no se guarda nada en disco), reciben un enlace de verificación clicable en el chat y son redirigidos automáticamente al servidor real mediante `Transfer` al verificarse (los clientes anteriores recurren al diálogo **"Connection Lost"**).
+- **SSH (`port` `22` por defecto)**: `sudo ./gymbag init -t ssh` elige un puerto local libre en `20000–59999`, guarda una copia de `/etc/ssh/sshd_config` en `/etc/ssh/sshd_config.gymbag.bak`, escribe el nuevo `Port` antes de cualquier bloque `Match`, ejecuta `sshd -t` (revirtiendo automáticamente si falla la validación), recarga `sshd` (mediante `systemctl`/`service`/`rc-service`/`rcctl`) y actualiza el firewall activo de Linux o BSD (`ufw`, `firewalld`, `nftables`, `iptables`+`ip6tables`, `pf`, `ipfw` o `npf`) para que el puerto interno solo sea accesible desde loopback mientras `22` y `8443` permanecen abiertos. (Deja una segunda sesión SSH abierta mientras modificas `sshd_config`, o pasa `--ssh-upstream 127.0.0.1:2222`, `--no-auto-setup` o `--no-firewall` para encargarte manualmente.) Una vez que una IP supera el desafío en el navegador, las conexiones pasan directo por relay TCP puro sin tocar el handshake SSH. En los niveles `1` y `3`, los banners malformados o clientes SSH automatizados (`libssh`, `paramiko`, `zgrab`, `masscan`, `nmap`, `asyncssh`, `ssh2go`, `jsch`, `hydra`, `medusa`, `patator`, `python`, `curl`, `ssh-2.0-go`) reciben desafío; el resto ve el mensaje RFC 4253 `SSH_MSG_DISCONNECT` con la URL de verificación directamente en la terminal.
+- **Minecraft Java (`port` `25565` por defecto)**: `./gymbag init -t minecraft --server-properties ./server.properties` respalda `server.properties` en `server.properties.gymbag.bak`, mueve `server-port` a un puerto libre aleatorio en `20000–59999` y fija `server-ip` vacío o comodín a `127.0.0.1`. Con `--server-jar /srv/mc/paper.jar`, Gymbag también arranca el JAR con Java autoseleccionado en una sesión aislada (con los flags de JLine desactivados para que los comandos por tubería funcionen limpiamente); una TTY interactiva habilita la consola en vivo automáticamente salvo que se defina `console off` / `GYMBAG_MC_CONSOLE=off`, y `--mc-console` (`console on` / `"console": true`) expone además `gymbag console` y `/api/v1/minecraft/console` (`gymbag init` activa por defecto la Admin API local cuando la consola interactiva está habilitada). El arranque gestionado también se ejecuta con `protect off`. Los Server List Pings (`nextState == 1` y el `0xFE` heredado) siguen pasando salvo bloqueo explícito por regla, así que los jugadores siguen viendo el MOTD y el conteo de jugadores. En Login o Transfer, si hace falta verificar, los clientes compatibles (`1.13`–`26.3`) entran en un pequeño mundo vacío puramente en memoria (no se guarda nada en disco) y reciben un enlace de verificación clicable en el chat: los clientes `1.20.5`–`26.3` son redirigidos automáticamente al servidor real mediante `Transfer` al verificarse, los clientes `1.13`–`1.20.4` confirman en el chat para reconectarse y los anteriores a `1.13` recurren al diálogo **"Connection Lost"**.
 - **Portal HTTPS de verificación compartido (por defecto `:8443`)**: tanto SSH como Minecraft comparten `verify_port` (pasa `--verify-url https://verify.example.com:8443` para usar un dominio propio, o déjalo vacío para usar la IP detectada del servidor). Al servir por IP con ACME, Gymbag solicita un certificado IP **RFC 8738** (usando el perfil `shortlived` de la CA si está disponible) y recurre a la CA local de Gymbag o a un certificado IP autofirmado si HTTP-01 no es accesible. Si `verify_port` coincide con `https_port` y hay sitios HTTP configurados, el portal comparte el puerto `443`.
 
 ```caddyfile
@@ -431,12 +432,12 @@ Gymbag carga `.env` del directorio de trabajo si existe y luego busca `./gymbag.
 ./gymbag version
 ```
 
-### Docker y Docker Compose
+### Contenedores (Docker, Podman / Quadlet, Daemonless FreeBSD, Apple `container`)
 
-En `ghcr.io/evil-project/gymbag` se publican imágenes Alpine multiarquitectura (`linux/amd64`, `linux/arm64`) ejecutándose como UID `10001` con `cap_net_bind_service=+ep`.
+En `ghcr.io/evil-project/gymbag` se publican imágenes multiarquitectura conformes a OCI (`linux/amd64` y `linux/arm64` en `:latest`, además de imágenes Daemonless nativas para FreeBSD `freebsd/amd64` y `freebsd/arm64` en `:latest-freebsd`), y se adjuntan archivos OCI `.tar` descargables en cada Release de GitHub:
 
 ```bash
-# Ejecución rápida con docker run montando un Gymbagfile
+# Docker / Podman / Apple `container` (OCI Linux)
 docker run -d \
   --name gymbag \
   --restart unless-stopped \
@@ -446,9 +447,23 @@ docker run -d \
   -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
   -v gymbag-certs:/app/certs \
   ghcr.io/evil-project/gymbag:latest
+
+# Daemonless.io OCI nativo de FreeBSD (Podman + ocijail)
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+
+# Compilar localmente para Apple container, Podman o Docker
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# Registrar un servicio systemd Podman Quadlet sin root
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
 ```
 
-`compose.yaml` empareja Gymbag con `redis:8-alpine` usando el cliente Redis RESP2 en Go puro para compartir los nonces PoW, los límites de tasa de ventana fija y los tickets de verificación y autorizaciones IP de SSH/Minecraft entre reinicios o réplicas (`docker compose up -d --build`). Al proteger SSH o Minecraft desde Docker, publica también `-p 22:22` / `-p 25565:25565` y `-p 8443:8443`. Consulta la [Guía de Docker y Docker Compose](../docs/es/guide/docker.md) para ver permisos en montajes bind (`chown 10001:10001`), `--watch` y configuraciones solo por variables de entorno.
+`compose.yaml` empareja Gymbag con `redis:8-alpine` usando el cliente Redis RESP2 en Go puro para compartir los nonces PoW, los límites de tasa de ventana fija y los tickets de verificación y autorizaciones IP de SSH/Minecraft entre reinicios o réplicas (`docker compose up -d --build`). Al proteger SSH o Minecraft desde un contenedor, publica también `-p 22:22` / `-p 25565:25565` y `-p 8443:8443`. Consulta la [Guía de despliegue en contenedores](../docs/es/guide/docker.md) para Apple `container`, Podman/Quadlet sin root, Daemonless FreeBSD, permisos en montajes bind y `--watch`.
 
 ### Variables de entorno (`GYMBAG_*`)
 
@@ -511,7 +526,7 @@ El orden de precedencia es **archivo de configuración -> `.env` / variables de 
 
 **Admin API local (`admin 127.0.0.1:2019` o `--admin`):**
 
-Mantén la Admin API enlazada a loopback (`127.0.0.1:2019`) o a una interfaz privada: no exige token de autenticación y modifica en vivo el enrutamiento y el estado del firewall.
+Mantén la Admin API enlazada a loopback (`127.0.0.1:2019`) o a una interfaz privada: no exige token de autenticación y modifica en vivo el enrutamiento y el estado del firewall. Las peticiones con una cabecera `Host` u `Origin` ajena se rechazan (`403 Forbidden`) para bloquear ataques de DNS rebinding y CSRF desde el navegador.
 
 | Método | Ruta | Descripción |
 | :--- | :--- | :--- |
@@ -554,16 +569,18 @@ La metodología, los microbenchmarks `go test -bench` y las configuraciones exac
 │   ├── localpki/        # CA local de dos niveles ("Neuro-sama Headquarters Root CA") y gestor de /etc/hosts
 │   ├── proxy/           # Enrutador multisitio y por path sin bloqueos, proxies HTTP con pool y WebSocket RFC 6455
 │   ├── server/          # Pasarela HTTPS fusionada, redirector HTTP->HTTPS/ACME, API Admin REST
-│   ├── service/         # Generador y gestor de servicios del sistema (systemd, launchd, openrc, supervisor)
+│   ├── service/         # Generador y gestor de servicios del sistema (systemd, launchd, openrc, supervisor, BSD rc.d, quadlet)
 │   ├── setup/           # Configuración automática de sshd_config/firewall y puerto aleatorio de server.properties en Minecraft
 │   ├── store/           # Almacén en memoria de 64 shards, cliente Redis RESP2 en Go puro (desafíos, límites de tasa, tickets/autorizaciones)
 │   ├── tcpguard/        # Proxies de protección TCP para SSH y Minecraft Java, motor de políticas, portal HTTPS de verificación compartido
 │   ├── tlsmanager/      # ACME v2 multi-CA (certs IP RFC 8738, EAB y ZeroSSL auto-EAB), PKI local, gestor SNI atómico
 │   └── waf/             # Verificador PoW, caché HMAC con shards, DFA Aho-Corasick, reglas remotas/locales, UI incrustada
-├── nix/                 # Módulo NixOS (services.gymbag)
-├── packaging/           # Arch Linux PKGBUILD y scripts/unidad .deb para Debian/Ubuntu
+├── nix/                 # Derivación de paquete Nix (package.nix) y módulo NixOS (module.nix)
+├── packaging/           # Arch PKGBUILD, Debian .deb, BSD rc.d, Daemonless FreeBSD, helpers de Quadlet y compilación OCI
+├── Containerfile
 ├── Dockerfile
 ├── compose.yaml
+├── default.nix
 ├── flake.nix
 ├── Gymbagfile
 └── go.mod

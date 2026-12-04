@@ -1,12 +1,12 @@
-# Docker & Docker Compose
+# Docker, Podman, Daemonless & Apple `container`
 
-릴리스 태그와 `main` 브랜치 푸시마다 GitHub Container Registry(`GHCR`)에 멀티 아키텍처(`linux/amd64`, `linux/arm64`) Alpine 이미지가 게시됩니다.
+릴리스 태그와 워크플로 디스패치마다 GitHub Container Registry(`GHCR`)에 엄격한 OCI 이미지(`oci-mediatypes=true`, 불필요한 attestation 제외)가 게시되며, [GitHub Releases](https://github.com/Evil-Project/gymbag/releases)에는 다운로드 가능한 `.tar` OCI 아카이브가 첨부됩니다.
 
-- **이미지**: `ghcr.io/evil-project/gymbag`
-- **태그**: `latest`, `<semver>` (예: `0.1.0`), `<major>.<minor>`, `<major>`, `main`, 커밋 SHA
-- **실행 사용자**: `cap_net_bind_service=+ep`가 적용된 비루트 `gymbag` (UID `10001`)
-- **포트**: 기본 노출 포트는 `80` (HTTP 리다이렉트 + ACME HTTP-01) 및 `443` (HTTPS 게이트웨이)
-- **헬스체크**: 30초마다 `127.0.0.1:80` TCP 프로브
+- **Linux 멀티 아키텍처 (`linux/amd64`, `linux/arm64`)**: `ghcr.io/evil-project/gymbag:latest` (Alpine `3.21`, 비루트 UID/GID `10001`, `cap_net_bind_service=+ep`)
+- **FreeBSD 네이티브 Daemonless (`freebsd/amd64`, `freebsd/arm64`)**: `ghcr.io/evil-project/gymbag:latest-freebsd` (FreeBSD Podman / `ocijail`용 `ghcr.io/daemonless/base-exec:15` 기반)
+- **태그**: `latest`, `<semver>` (예: `0.2.0`), `<major>.<minor>`, `<major>`, 커밋 SHA (FreeBSD는 `-freebsd` 접미사 태그)
+- **포트**: 기본 노출 포트는 `80` (HTTP 리다이렉트 + ACME HTTP-01), `443` (HTTPS 게이트웨이), `8443` (SSH/Minecraft 인증 포털)
+- **헬스체크 (`Dockerfile`)**: 30초마다 `127.0.0.1:${GYMBAG_HTTP_PORT:-80}` TCP 프로브 (`Containerfile`은 순수 OCI 빌더 호환을 위해 `HEALTHCHECK`를 생략)
 
 ## `docker run`으로 빠른 시작
 
@@ -217,10 +217,86 @@ environment:
 
 ## 로컬에서 이미지 빌드하기
 
+루트 `Containerfile`(순수 OCI, Docker 전용 `HEALTHCHECK` 경고 없음), `Dockerfile`, 또는 `packaging/daemonless/Containerfile`(FreeBSD 네이티브)을 사용하거나, `container`, `podman`, `docker`를 자동 감지하는 `packaging/container/build-images.sh`를 실행하세요.
+
 ```bash
-docker build \
-  --build-arg VERSION=0.1.0 \
-  -t gymbag:local .
+# 자동 감지된 런타임(container / podman / docker)으로 Linux OCI 이미지 빌드
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# macOS에서 Apple container로 빌드 (또는 OCI 타볼 내보내기)
+./packaging/container/build-images.sh --runtime container --tag gymbag:local --oci-out dist/gymbag-oci.tar
+
+# Podman으로 OCI 형식 빌드
+./packaging/container/build-images.sh --runtime podman --tag gymbag:local
+
+# Linux/macOS에서 FreeBSD Daemonless OCI 아카이브 크로스 빌드
+./packaging/container/build-images.sh --runtime docker --target daemonless --platform freebsd/amd64 --tag gymbag:freebsd --oci-out dist/gymbag-freebsd-amd64.tar
 ```
 
-`Dockerfile`은 `golang:1.27-alpine`에서 정적 `CGO_ENABLED=0` 바이너리를 빌드한 뒤 `ca-certificates`와 `libcap`이 포함된 `alpine:3.21` 이미지로 복사합니다.
+Nix를 통해 재현 가능한 OCI 이미지를 직접 빌드할 수도 있습니다(`nix build .#ociImage` -> `./result` 타볼 생성; `docker load < result`, `podman load -i result`, `container image load -i result`로 로드 가능).
+
+## Apple `container` (`github.com/apple/container`)
+
+[`apple/container`](https://github.com/apple/container)를 실행하는 Apple Silicon Mac에서는 컨테이너 시스템 서비스를 시작한 뒤 멀티 아키텍처 GHCR 이미지(자동으로 `linux/arm64` 선택)를 실행하거나 릴리스 OCI 타볼을 불러옵니다.
+
+```bash
+container system start
+
+# GHCR에서 풀 및 실행
+container run -d \
+  --name gymbag \
+  -p 80:80 -p 443:443 \
+  --cap-add NET_BIND_SERVICE \
+  -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
+  -v gymbag-certs:/app/certs \
+  ghcr.io/evil-project/gymbag:latest
+
+# 또는 릴리스 OCI 아카이브 로드 및 Containerfile로 로컬 빌드
+container image load -i gymbag_0.2.0_oci_linux_arm64.tar
+container build --file Containerfile -t gymbag:local .
+```
+
+::: tip `apple/container`에서 macOS 호스트 서비스로 연결하기
+각 `apple/container` VM은 호스트 브리지(기본값 `192.168.64.1`) 위에 위치합니다. Mac 호스트에서 직접 실행 중인 앱을 프록시할 때 `host.docker.internal`이 설정되어 있지 않다면 `reverse_proxy` 대상을 `http://192.168.64.1:3000`(또는 `container network inspect default`에 표시되는 브리지 게이트웨이)으로 지정하세요.
+:::
+
+## Daemonless Linux (Podman & Quadlet)
+
+동일한 OCI 이미지로 **Podman**을 루트리스 또는 시스템 전체 모드로 실행할 수 있습니다(SELinux가 활성화된 경우 `:ro,Z` / `:Z` SELinux 볼륨 레이블을 지정하세요).
+
+```bash
+# 비권한 호스트 포트(8080/8443 -> 컨테이너 80/443)에서 루트리스 Podman 실행
+podman run -d \
+  --name gymbag \
+  -p 8080:80 -p 8443:443 \
+  -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro,Z" \
+  -v gymbag-certs:/app/certs:Z \
+  ghcr.io/evil-project/gymbag:latest
+```
+
+**Podman Quadlet**을 통해 systemd로 컨테이너를 네이티브 관리하려면 `gymbag service`로 `.container` 유닛을 생성하거나 설치하세요.
+
+```bash
+# 사용자 수준(루트리스) Quadlet -> ~/.config/containers/systemd/gymbag.container
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
+
+# 또는 packaging/quadlet/gymbag.container의 독립 템플릿 미리 보기/커스터마이징
+./gymbag service render --type quadlet --system --config /etc/gymbag/Gymbagfile
+```
+
+## Daemonless.io (네이티브 FreeBSD OCI 컨테이너)
+
+FreeBSD의 Podman + `ocijail` 환경에서는 `ghcr.io/evil-project/gymbag:latest-freebsd`가 Linux VM 없이 네이티브 FreeBSD jail로 실행됩니다(`packaging/daemonless/Containerfile`, `/daemonless/init.d/20-gymbag-init`이 포함된 `ghcr.io/daemonless/base-exec:15` 기반).
+
+```bash
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+```
+
+- 첫 부팅 시 `/config/Gymbagfile`이 없으면 자동으로 시드 파일이 생성되며, 인증서와 캐시는 `/config/certs` 아래에 유지됩니다.
+- FreeBSD 컨테이너 내부에서 `< 1024` 포트(`80`, `443`, `22`)에 바인딩하려면 호스트에서 `sysctl net.inet.ip.portrange.reservedhigh=0`을 활성화하거나, `pf`/`ipfw`로 포트를 리다이렉트하거나, `-e DAEMONLESS_USER=root`를 지정하세요.
+- 바로 사용할 수 있는 Compose 정의는 `packaging/daemonless/compose.yaml`을 참고하세요.

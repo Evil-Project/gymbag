@@ -28,12 +28,12 @@
 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019`、または `GYMBAG_ADMIN=127.0.0.1:2019` で有効になります。
 
 ::: warning ループバックまたはプライベートインターフェースにのみバインドしてください
-Admin API には認証トークンがなく、Gymbag を再起動せずに稼働中のルーティングやファイアウォール状態を変更できます。必ず `127.0.0.1:2019` かプライベートな管理インターフェースにバインドしてください。
+Admin API には認証トークンがなく、Gymbag を再起動せずに稼働中のルーティングやファイアウォール状態を変更できます。必ず `127.0.0.1:2019` かプライベートな管理インターフェースにバインドしてください。外部からの `Host` および `Origin` ヘッダーを含むリクエストは `403 Forbidden` で拒否され、DNS リバインディングおよびブラウザ CSRF 攻撃を防止します。
 :::
 
 | メソッド | パス | 説明 |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/health` | ステータス、`sites_count`、`ssh_enabled`、`minecraft_enabled`、`tls_source`、`threat_entries`、`ai_entries`、`vpn_entries`、`remote_rules` 件数、および `server_jar` 設定時の `minecraft_server` ステータス（`running`、`pid`、`java_major`、`required_java`、`mc_version`、`restarts`、`eula_blocked`、`last_error`） |
+| `GET` | `/api/v1/health` | ステータス、`sites_count`、`ssh_enabled`、`minecraft_enabled`、`tls_source`、`threat_entries`、`ai_entries`、`vpn_entries`、`remote_rules` 件数、および `server_jar` 設定時の `minecraft_server` ステータス（`running`、`pid`、`console_enabled`、`java_major`、`required_java`、`mc_version`、`restarts`、`eula_blocked`、`last_error`） |
 | `GET` | `/api/v1/tls` | アクティブ TLS ソース、証明書パス、SSL プロバイダ、HSTS 状態、対応 CA カタログ |
 | `POST` | `/api/v1/tls/renew` | 即時証明書更新とアトミックリロードを実行 |
 | `GET` | `/api/v1/intel` | 脅威・AI クローラー・VPN/Tor フィード件数（`vpn_detection_enabled`, `vpn_entries`, `vpn_cache_size`, `reputation_cache_size`）、更新タイムスタンプ、フィード別ステータス（`threat`, `ai`, `vpn`） |
@@ -46,12 +46,14 @@ Admin API には認証トークンがなく、Gymbag を再起動せずに稼働
 | `POST` | `/api/v1/sites` | 実行時に Web サイトを追加（`201 Created`） |
 | `GET` | `/api/v1/sites/{domain}` | 単一 Web サイトの設定を取得 |
 | `PUT` | `/api/v1/sites/{domain}` | 単一 Web サイトの設定を置換 |
-| `PATCH` | `/api/v1/sites/{domain}` | `verify_level`、`protect`、`difficulty`、`clearance_ttl`、`upstreams`、`rate_limit`、`rules`、`remote_rules`、`routes`、`headers`、`mascot`、`clear_mascot`、`rule_sources` をライブパッチ |
+| `PATCH` | `/api/v1/sites/{domain}` | `verify_level`、`protect`、`difficulty`、`clearance_ttl`、`upstreams`、`rate_limit`、`rules`、`remote_rules`、`routes`、`headers`、`auth`、`clear_auth`、`mascot`、`clear_mascot`、`rule_sources` をライブパッチ |
 | `DELETE` | `/api/v1/sites/{domain}` | Web サイトを削除（`204 No Content`；SSH も Minecraft も有効でない状態で最後の 1 サイトを消そうとすると `409 Conflict`） |
 | `GET` | `/api/v1/sites/{domain}/rules` | Web サイト上のローカルカスタムルールを一覧取得 |
 | `POST` | `/api/v1/sites/{domain}/rules` | カスタムルールを末尾に追加（`201 Created`） |
 | `PUT` | `/api/v1/sites/{domain}/rules` | Web サイト上の全カスタムルールを置換 |
 | `DELETE` | `/api/v1/sites/{domain}/rules/{index_or_name}` | 数値インデックスまたは `name` でカスタムルールを削除（`204 No Content`） |
+| `GET` | `/api/v1/minecraft/console` | JSON コンソールスナップショット（`running`、`pid`、`console_enabled`、`lines`）またはライブ SSE ストリーム（`?stream=1` / `Accept: text/event-stream`）を返却（`?since=<seq>`（`Last-Event-ID`）および `?limit=<n>` に対応；無効時は `403 console_disabled`） |
+| `POST` | `/api/v1/minecraft/console` | 管理対象 Minecraft サーバーコンソールで `{"command":"..."}` を実行（手動 `stop` 後の一時停止状態では `"start"` に対応；無効時は `403 console_disabled`、停止中は `409 not_running`） |
 
 ### ライブ緩和コマンド例
 
@@ -74,6 +76,12 @@ curl -X POST http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
 # リモートルールと脅威・VPN・AI フィードを更新
 curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
 curl -X POST http://127.0.0.1:2019/api/v1/intel/refresh
+
+# 管理対象 Minecraft サーバーコンソールに接続・コマンド送信（minecraft.console: true が必要）
+curl -N http://127.0.0.1:2019/api/v1/minecraft/console?stream=1
+curl -X POST http://127.0.0.1:2019/api/v1/minecraft/console \
+  -H "Content-Type: application/json" \
+  -d '{"command": "say Maintenance in 5 minutes"}'
 ```
 
 ## Redis 共有ステート
@@ -84,4 +92,4 @@ Gymbag は `redis://` および `rediss://` URL に対応した純 Go 製 RESP2 
 - 固定ウィンドウの IP ごとのレート制限（`gymbag:rate:<key>`）
 - SSH および Minecraft 用のブラウザ検証チケット（`gymbag:ticket:<token>`）と IP クリアランス（`gymbag:clearance:<service>:<ip>`）
 
-起動時に Redis へ到達できない場合は警告ログを出し、64 シャードのインメモリストアへフォールバックします。そのまま動かせる Compose スタックについては [Docker & Docker Compose ガイド](/ja/guide/docker) を参照してください。
+起動時に Redis へ到達できない場合は警告ログを出し、自動エビクションを備えた境界付き 64 シャードのインメモリストア（期限切れおよび最古のチャレンジ／ゲートチケットエントリを自動削除）へフォールバックします。そのまま動かせる Compose スタックについては [Docker & Docker Compose ガイド](/ja/guide/docker) を参照してください。

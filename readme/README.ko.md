@@ -58,8 +58,9 @@ cd packaging/arch && makepkg -si
 ```bash
 nix run github:Evil-Project/gymbag -- --help
 nix profile install github:Evil-Project/gymbag
+nix build github:Evil-Project/gymbag#ociImage
 ```
-정적 Linux 릴리스 바이너리는 NixOS에서도 `patchelf`나 `nix-ld` 없이 그대로 실행되며, `nixosModules.default`를 통해 선언형 `services.gymbag` 모듈을 사용할 수 있습니다.
+정적 Linux 릴리스 바이너리는 NixOS에서도 `patchelf`나 `nix-ld` 없이 그대로 실행되며, `nixosModules.default`(및 독립 실행형 `nix/module.nix`)는 `settings`/`configText`/`configFile`, 방화벽 포트, systemd 샌드박싱 강화를 갖춘 선언형 `services.gymbag` 모듈을 제공하고 `default.nix`는 비-flake `nix-build`를 지원합니다.
 
 두 줄이면 설정을 만들고(기본 `gymbag.json`, `--format gymbagfile` 지정 시 `Gymbagfile`) 바로 실행할 수 있습니다.
 
@@ -119,10 +120,10 @@ sudo ./gymbag
 
 ## SSH 및 Minecraft 보호
 
-미인증 SSH나 Minecraft 연결이 Gymbag에 들어와 설정된 검증 레벨에 걸리면, Gymbag은 백엔드 데몬이나 게임 서버로 넘기지 않고 일회용 HTTPS 인증 링크(`/v/<token>`)를 발급합니다(SSH는 연결 해제 메시지 안에 출력하며, Minecraft 1.20.5+는 메모리 내 빈 월드 채팅으로 전송한 뒤 완료 시 `Transfer`로 실제 서버에 자동 리디렉션합니다).
+미인증 SSH나 Minecraft 연결이 Gymbag에 들어와 설정된 검증 레벨에 걸리면, Gymbag은 백엔드 데몬이나 게임 서버로 넘기지 않고 일회용 HTTPS 인증 링크(`/v/<token>`)를 발급합니다(SSH는 연결 해제 메시지 안에 출력하며, Minecraft `1.13`–`26.3`은 메모리 내 빈 월드 채팅으로 전송하며 `1.20.5+`는 완료 시 `Transfer`로 자동 리디렉션합니다).
 
-- **SSH (기본 `port` `22`)**: `sudo ./gymbag init -t ssh`는 `20000–59999` 사이의 빈 로컬 포트를 고른 뒤 `/etc/ssh/sshd_config`를 `/etc/ssh/sshd_config.gymbag.bak`으로 백업하고, 첫 `Match` 블록 앞에 새 `Port`를 기록해 `sshd -t`로 검증합니다(실패 시 자동 롤백). 이어서 `sshd`를 리로드하고 활성 Linux 방화벽(`ufw`, `firewalld`, `nftables`, 또는 `iptables`+`ip6tables`)을 갱신해 백엔드 포트는 루프백에서만 접근 가능하게 막고 `22`와 `8443`만 열어 둡니다. (`sshd_config` 수정 중에는 두 번째 SSH 셸을 열어 두세요. 직접 관리하려면 `--ssh-upstream 127.0.0.1:2222`, `--no-auto-setup`, 또는 `--no-firewall`을 전달하면 됩니다.) 브라우저 챌린지를 통과한 IP는 이후 SSH 핸드셰이크를 건드리지 않고 원시 TCP 릴레이로 바로 통과합니다. 레벨 `1`과 `3`에서는 잘못된 배너나 스크립트 기반 SSH 클라이언트(`libssh`, `paramiko`, `zgrab`, `masscan`, `nmap`, `asyncssh`, `ssh2go`, `jsch`, `hydra`, `medusa`, `patator`, `python`, `curl`, `ssh-2.0-go`)에 챌린지를 띄우며, 터미널에는 RFC 4253 `SSH_MSG_DISCONNECT`와 함께 인증 URL이 표시됩니다.
-- **Minecraft Java (기본 `port` `25565`)**: `./gymbag init -t minecraft --server-properties ./server.properties`는 `server.properties`를 `server.properties.gymbag.bak`으로 백업하고, `server-port`를 `20000–59999`의 빈 포트로 옮기며, 비어 있거나 와일드카드인 `server-ip`를 `127.0.0.1`로 바꿉니다. 서버 목록 핑(`nextState == 1` 및 레거시 `0xFE`)은 규칙에 의해 차단되지 않는 한 그대로 통과하므로 MOTD와 접속자 수 표시는 정상 동작합니다. 로그인이나 전송 시 인증이 필요하면 지원 클라이언트(`1.20.5`–`26.1`)는 순수 메모리 기반의 작은 빈 월드로 들어가(디스크에 아무것도 저장하지 않음) 채팅에서 클릭 가능한 인증 링크를 받고, 인증이 완료되면 `Transfer`를 통해 실제 서버로 자동 리디렉션됩니다(구버전은 **"Connection Lost"** 창으로 폴백).
+- **SSH (기본 `port` `22`)**: `sudo ./gymbag init -t ssh`는 `20000–59999` 사이의 빈 로컬 포트를 고른 뒤 `/etc/ssh/sshd_config`를 `/etc/ssh/sshd_config.gymbag.bak`으로 백업하고, 첫 `Match` 블록 앞에 새 `Port`를 기록해 `sshd -t`로 검증합니다(실패 시 자동 롤백). 이어서 `sshd`를 리로드하고(`systemctl`/`service`/`rc-service`/`rcctl` 사용) 활성 Linux 또는 BSD 방화벽(`ufw`, `firewalld`, `nftables`, `iptables`+`ip6tables`, `pf`, `ipfw`, 또는 `npf`)을 갱신해 백엔드 포트는 루프백에서만 접근 가능하게 막고 `22`와 `8443`만 열어 둡니다. (`sshd_config` 수정 중에는 두 번째 SSH 셸을 열어 두세요. 직접 관리하려면 `--ssh-upstream 127.0.0.1:2222`, `--no-auto-setup`, 또는 `--no-firewall`을 전달하면 됩니다.) 브라우저 챌린지를 통과한 IP는 이후 SSH 핸드셰이크를 건드리지 않고 원시 TCP 릴레이로 바로 통과합니다. 레벨 `1`과 `3`에서는 잘못된 배너나 스크립트 기반 SSH 클라이언트(`libssh`, `paramiko`, `zgrab`, `masscan`, `nmap`, `asyncssh`, `ssh2go`, `jsch`, `hydra`, `medusa`, `patator`, `python`, `curl`, `ssh-2.0-go`)에 챌린지를 띄우며, 터미널에는 RFC 4253 `SSH_MSG_DISCONNECT`와 함께 인증 URL이 표시됩니다.
+- **Minecraft Java (기본 `port` `25565`)**: `./gymbag init -t minecraft --server-properties ./server.properties`는 `server.properties`를 `server.properties.gymbag.bak`으로 백업하고, `server-port`를 `20000–59999`의 빈 포트로 옮기며, 비어 있거나 와일드카드인 `server-ip`를 `127.0.0.1`로 바꿉니다. `--server-jar /srv/mc/paper.jar`를 함께 지정하면 Gymbag은 자동 선택된 Java로 격리된 세션에서 JAR을 실행합니다(파이프 명령이 깔끔하게 동작하도록 JLine 플래그를 비활성화함). 대화형 TTY에서는 `console off` / `GYMBAG_MC_CONSOLE=off`를 설정하지 않는 한 라이브 콘솔이 자동으로 활성화되며, `--mc-console`(`console on` / `"console": true`)을 지정하면 `gymbag console`과 `/api/v1/minecraft/console`도 노출됩니다(대화형 콘솔이 활성화된 경우 `gymbag init`은 기본적으로 로컬 Admin API를 켭니다). `protect off`가 설정된 경우에도 관리형 시작이 실행됩니다. 서버 목록 핑(`nextState == 1` 및 레거시 `0xFE`)은 규칙에 의해 차단되지 않는 한 그대로 통과하므로 MOTD와 접속자 수 표시는 정상 동작합니다. 로그인이나 전송 시 인증이 필요하면 지원 클라이언트(`1.13`–`26.3`)는 순수 메모리 기반의 작은 빈 월드로 들어가(디스크에 아무것도 저장하지 않음) 채팅에서 클릭 가능한 인증 링크를 받습니다. 인증이 완료되면 `1.20.5`–`26.3` 클라이언트는 `Transfer`를 통해 실제 서버로 자동 리디렉션되고, `1.13`–`1.20.4` 클라이언트는 채팅에서 확인 후 재접속하며, `1.13` 미만 클라이언트는 **"Connection Lost"** 창으로 폴백합니다.
 - **공용 HTTPS 인증 포털 (기본 `:8443`)**: SSH와 Minecraft는 `verify_port`를 공유합니다(자체 도메인을 쓰려면 `--verify-url https://verify.example.com:8443`을 지정하고, 비워 두면 감지된 서버 IP를 사용합니다). ACME에서 서버 IP를 사용할 때는 CA가 `shortlived` 프로필을 제공하면 이를 사용해 **RFC 8738** IP 인증서를 요청하고, HTTP-01에 닿지 못하면 Gymbag 로컬 CA나 자체 서명 IP 인증서로 폴백합니다. `verify_port`가 `https_port`와 같고 HTTP 사이트가 설정되어 있으면 포털은 `443` 포트를 함께 씁니다.
 
 ```caddyfile
@@ -431,12 +432,12 @@ Gymbag은 작업 디렉터리에 `.env`가 있으면 먼저 읽은 뒤 `./gymbag
 ./gymbag version
 ```
 
-### Docker 및 Docker Compose
+### 컨테이너 (Docker, Podman / Quadlet, Daemonless FreeBSD, Apple `container`)
 
-`ghcr.io/evil-project/gymbag`에서 `cap_net_bind_service=+ep`가 부여된 UID `10001` 기반 멀티 아키텍처 Alpine 이미지(`linux/amd64`, `linux/arm64`)를 제공합니다.
+OCI 규격을 준수하는 멀티 아키텍처 이미지가 `ghcr.io/evil-project/gymbag`에 게시되며(`:latest`의 `linux/amd64`·`linux/arm64` 및 `:latest-freebsd`의 네이티브 FreeBSD `freebsd/amd64`·`freebsd/arm64` Daemonless 이미지), 각 GitHub Release에는 다운로드 가능한 `.tar` OCI 아카이브가 첨부됩니다.
 
 ```bash
-# Gymbagfile 마운트로 빠른 docker run 실행
+# Docker / Podman / Apple `container` (Linux OCI)
 docker run -d \
   --name gymbag \
   --restart unless-stopped \
@@ -446,9 +447,23 @@ docker run -d \
   -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
   -v gymbag-certs:/app/certs \
   ghcr.io/evil-project/gymbag:latest
+
+# Daemonless.io 네이티브 FreeBSD OCI (Podman + ocijail)
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+
+# Apple container, Podman 또는 Docker용 로컬 빌드
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# 루트리스 Podman Quadlet systemd 서비스 등록
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
 ```
 
-`compose.yaml`은 Gymbag과 `redis:8-alpine`을 함께 띄우고 순수 Go RESP2 Redis 클라이언트로 PoW 챌린지 논스, 고정 윈도우 속도 제한, SSH/Minecraft 인증 티켓과 IP 인증 기록을 재시작 및 레플리카 간에 공유합니다(`docker compose up -d --build`). Docker에서 SSH나 Minecraft를 보호할 때는 `-p 22:22` / `-p 25565:25565`와 `-p 8443:8443`도 함께 여세요. 바인드 마운트 권한(`chown 10001:10001`), `--watch`, 환경 변수 전용 구성은 [Docker & Docker Compose 가이드](../docs/ko/guide/docker.md)를 참고하세요.
+`compose.yaml`은 Gymbag과 `redis:8-alpine`을 함께 띄우고 순수 Go RESP2 Redis 클라이언트로 PoW 챌린지 논스, 고정 윈도우 속도 제한, SSH/Minecraft 인증 티켓과 IP 인증 기록을 재시작 및 레플리카 간에 공유합니다(`docker compose up -d --build`). 컨테이너에서 SSH나 Minecraft를 보호할 때는 `-p 22:22` / `-p 25565:25565`와 `-p 8443:8443`도 함께 여세요. Apple `container`, 루트리스 Podman/Quadlet, Daemonless FreeBSD, 바인드 마운트 권한(`chown 10001:10001`), `--watch`는 [컨테이너 배포 가이드](../docs/ko/guide/docker.md)를 참고하세요.
 
 ### 환경 변수 (`GYMBAG_*`)
 
@@ -511,7 +526,7 @@ docker run -d \
 
 **로컬 Admin API (`admin 127.0.0.1:2019` 또는 `--admin`):**
 
-Admin API는 인증 토큰이 없으며 실시간 라우팅과 방화벽 상태를 변경하므로 반드시 루프백(`127.0.0.1:2019`)이나 사설 인터페이스에만 바인딩하세요.
+Admin API는 인증 토큰이 없으며 실시간 라우팅과 방화벽 상태를 변경하므로 반드시 루프백(`127.0.0.1:2019`)이나 사설 인터페이스에만 바인딩하세요. DNS 리바인딩과 브라우저 CSRF를 차단하기 위해 외부 `Host` 또는 `Origin` 헤더가 포함된 요청은 거부(`403 Forbidden`)됩니다.
 
 | 메서드 | 경로 | 설명 |
 | :--- | :--- | :--- |
@@ -554,16 +569,18 @@ Apple M4(10코어, macOS 26.6.1, Go `1.27.0`)에서 동일한 ECDSA P-256 인증
 │   ├── localpki/        # 2계층 로컬 CA ("Neuro-sama Headquarters Root CA") & /etc/hosts 관리자
 │   ├── proxy/           # 락프리 다중 사이트 & 경로 라우터, 풀링된 HTTP & RFC 6455 WebSocket 프록시
 │   ├── server/          # 통합 HTTPS 게이트웨이, HTTP->HTTPS/ACME 리다이렉터, Admin REST API
-│   ├── service/         # 시스템 서비스 렌더러 & 관리자 (systemd, launchd, openrc, supervisor)
+│   ├── service/         # 시스템 서비스 렌더러 & 관리자 (systemd, launchd, openrc, supervisor, BSD rc.d, quadlet)
 │   ├── setup/           # 자동 sshd_config/방화벽 설정 및 Minecraft server.properties 포트 무작위화
 │   ├── store/           # 64-샤드 인메모리 스토어, 순수 Go RESP2 Redis 클라이언트 (챌린지, 속도 제한, 게이트 티켓/클리어런스)
 │   ├── tcpguard/        # SSH & Minecraft Java TCP 보호 프록시, 정책 엔진, 공용 HTTPS 인증 포털
 │   ├── tlsmanager/      # 멀티 CA ACME v2 (RFC 8738 IP 인증서, EAB & ZeroSSL 자동 EAB), 로컬 PKI, 원자적 SNI 인증서 관리자
 │   └── waf/             # PoW 검증기, 샤딩된 HMAC 클리어런스 캐시, Aho-Corasick DFA, 원격/로컬 규칙, 내장 UI
-├── nix/                 # NixOS 모듈 (services.gymbag)
-├── packaging/           # Arch Linux PKGBUILD & Debian/Ubuntu .deb 패키지 스크립트/유닛
+├── nix/                 # Nix 패키지 derivation (package.nix) & NixOS 모듈 (module.nix)
+├── packaging/           # Arch PKGBUILD, Debian .deb, BSD rc.d, Daemonless FreeBSD, Quadlet & OCI 빌드 헬퍼
+├── Containerfile
 ├── Dockerfile
 ├── compose.yaml
+├── default.nix
 ├── flake.nix
 ├── Gymbagfile
 └── go.mod

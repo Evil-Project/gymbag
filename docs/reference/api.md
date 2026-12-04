@@ -28,7 +28,7 @@ Served on `verify_port` (default `8443`), or on `https_port` (`443`) when `verif
 Enable with `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019`, or `GYMBAG_ADMIN=127.0.0.1:2019`.
 
 ::: warning Bind to Loopback or Private Interfaces Only
-The Admin API takes no authentication token and mutates live routing and firewall state without restarting Gymbag. Always bind it to `127.0.0.1:2019` or a private management interface.
+The Admin API takes no authentication token and mutates live routing and firewall state without restarting Gymbag. Always bind it to `127.0.0.1:2019` or a private management interface. Foreign `Host` and `Origin` headers are rejected with `403 Forbidden` to prevent DNS rebinding and browser CSRF attacks.
 :::
 
 | Method | Path | Description |
@@ -92,4 +92,4 @@ Gymbag includes a pure-Go RESP2 Redis client supporting `redis://` and `rediss:/
 - Fixed-window per-IP rate limits (`gymbag:rate:<key>`)
 - SSH and Minecraft browser verification tickets (`gymbag:ticket:<token>`) and IP clearances (`gymbag:clearance:<service>:<ip>`)
 
-If Redis is unreachable at startup, Gymbag logs a warning and falls back to its 64-shard in-memory store. See the [Docker & Docker Compose guide](/guide/docker) for a ready-to-run Compose stack.
+If Redis is unreachable at startup, Gymbag logs a warning and falls back to its bounded, 64-shard in-memory store (evicting expired and oldest challenge/gate-ticket entries automatically). See the [Docker & Docker Compose guide](/guide/docker) for a ready-to-run Compose stack.

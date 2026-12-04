@@ -39,7 +39,7 @@ app.example.com {
 - **リバースプロキシ (`upstreams`)**: 一致した HTTP リクエストと WebSocket アップグレードをルート固有のアップストリームへ転送します。必要に応じてプレフィックス除去（`handle_path` / `strip_prefix`）も行えます。
 - **静的ファイルサーバー (`root` / `file_server`)**: `root` からファイルを配信します。`index` ファイル（デフォルト `["index.html"]`）、ディレクトリ一覧（`browse`）、SPA 用 `fallback`（`try_files {path} /index.html`）に対応しています。
 - **固定レスポンス (`respond`)**: アップストリームに接続せず、指定したステータスコードとボディを即座に返します。
-- **リダイレクト (`redir`)**: 3xx リダイレクト（`301`、`302`、`307`、`308`）を返します。`{scheme}`、`{host}`、`{uri}`、`{path}`、`{query}` の展開に対応しています。
+- **リダイレクト (`redir`)**: 3xx リダイレクト（`301`、`302`、`307`、`308`）を返します。`{scheme}`、`{host}`、`{uri}`、`{path}`、`{query}` の展開と正規化されたターゲットパスに対応しています。
 - **レスポンスヘッダー (`headers` / `header`)**: ヘッダーを設定（`Header-Name value`）するか、先頭に `-` を付けて削除（`-Server`）します。
 
 ### パスマッチャー
@@ -73,11 +73,41 @@ app.example.com {
 ./gymbag config route remove -d app.example.com --index 0
 ```
 
+## Authelia & フォワード認証
+
+Gymbag はグローバル `{ ... }`、サイト、`handle` ルートの各レベルで、ネイティブの **Authelia** 連携、Caddy v2 の `forward_auth` ブロック、および nginx の `auth_request` / `auth_request_set` サブリクエストに対応しています。
+
+```caddyfile
+{
+    authelia http://127.0.0.1:9091 {
+        portal_url https://auth.example.com
+    }
+}
+
+auth.example.com {
+    reverse_proxy http://127.0.0.1:9091
+    verify 1
+}
+
+app.example.com {
+    reverse_proxy http://127.0.0.1:3000
+    authelia http://127.0.0.1:9091 {
+        portal_url https://auth.example.com
+        copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+        except /healthz /public/*
+    }
+}
+```
+
+- **実行順序**: 最初に `/.well-known/acme-challenge/*` と `/.waf/*` が処理され、次に WAF ルール／PoW チャレンジが実行され、許可されたリクエスト（HTTP と WebSocket アップグレードの両方）のみがアップストリームに到達する前にフォワード認証を呼び出します。
+- **なりすまし防止**: 設定されたすべての `copy_headers` ターゲット（`Src>Dst` リマッピングを含む）は、認証サブリクエストを送信する前および Authelia が返した検証済みヘッダーを注入する前に、クライアントからの受信リクエストから取り除かれます。
+- **リダイレクトとフェイルクローズ動作**: Authelia が `Location` ヘッダーなしで `401` を返し、`portal_url` が設定されている場合、HTML ブラウザの `GET`/`HEAD` リクエストには `<portal_url>?rd=<original_url>` への `302 Found` リダイレクトが返され、API/JSON および WebSocket クライアントには `401` ステータスが直接返されます。認証サーバーに到達できない場合は `502 Bad Gateway` でフェイルクローズし、`insecure_skip_tls` / `tls_insecure_skip_verify` を有効にすると起動時にセキュリティ警告がログ出力されます。
+
 ## nginx・Apache・Caddyfile v2 のインポート
 
 Gymbag は次の形式を直接読み込めます。
-- **Caddyfile v2**: スニペット `(name) { ... }`、`import`（ファイルグロブと `{args[n]}`）、名前付き `@matchers`（`path`、`path_regexp`、`method`）、`handle`、`handle_path`、`route`、`root`、`file_server`、`try_files`、`respond`、`redir`、`header`。
-- **nginx (`nginx.conf`)**: `http` / `server` / `location` ブロック、`upstream` プール、`proxy_pass`、`root` / `alias` / `index` / `autoindex` / `try_files`、`return`、`rewrite ... permanent|redirect`、`add_header`、`ssl_certificate` / `ssl_certificate_key`、`include`。
+- **Caddyfile v2**: スニペット `(name) { ... }`、`import`（ファイルグロブと `{args[n]}`）、名前付き `@matchers`（`path`、`path_regexp`、`method`）、`handle`、`handle_path`、`route`、`forward_auth`、`authelia`、`root`、`file_server`、`try_files`、`respond`、`redir`、`header`。
+- **nginx (`nginx.conf`)**: `http` / `server` / `location` ブロック、`upstream` プール、`proxy_pass`、`internal`、`auth_request`、`auth_request_set`（`$upstream_http_*`）、`root` / `alias` / `index` / `autoindex` / `try_files`、`return`、`rewrite ... permanent|redirect`、`add_header`、`ssl_certificate` / `ssl_certificate_key`、`include`。
 - **Apache (`httpd.conf` / `apache2.conf`)**: `<VirtualHost>`、`ServerName` / `ServerAlias`、`ProxyPass` / `<Proxy balancer://...>`、`DocumentRoot` / `DirectoryIndex`、`Redirect` / `RedirectMatch`、`Header set|unset`、`SSLCertificateFile` / `SSLCertificateKeyFile`、`Include` / `IncludeOptional`。
 
 読み込んだ設定でそのまま起動することも、`gymbag.json` / `Gymbagfile` へ変換することもできます。

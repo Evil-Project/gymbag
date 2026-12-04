@@ -28,12 +28,12 @@
 通过 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019` 或 `GYMBAG_ADMIN=127.0.0.1:2019` 启用。
 
 ::: warning 仅绑定回环或私有网卡
-Admin API 不设鉴权令牌，可以直接在不重启进程的情况下修改路由与防火墙状态。务必将其绑定在 `127.0.0.1:2019` 或私有管理网卡上。
+Admin API 不设鉴权令牌，可以直接在不重启进程的情况下修改路由与防火墙状态。务必将其绑定在 `127.0.0.1:2019` 或私有管理网卡上。携带外部 `Host` 或 `Origin` 请求头的访问会被直接拒绝（返回 `403 Forbidden`），以防 DNS 重绑定与浏览器 CSRF 攻击。
 :::
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/health` | 状态、`sites_count`、`ssh_enabled`、`minecraft_enabled`、`tls_source`、`threat_entries`、`ai_entries`、`vpn_entries`、已加载 `remote_rules` 数量，以及在配置 `server_jar` 时返回 `minecraft_server` 状态（`running`、`pid`、`java_major`、`required_java`、`mc_version`、`restarts`、`eula_blocked`、`last_error`） |
+| `GET` | `/api/v1/health` | 状态、`sites_count`、`ssh_enabled`、`minecraft_enabled`、`tls_source`、`threat_entries`、`ai_entries`、`vpn_entries`、已加载 `remote_rules` 数量，以及在配置 `server_jar` 时返回 `minecraft_server` 状态（`running`、`pid`、`console_enabled`、`java_major`、`required_java`、`mc_version`、`restarts`、`eula_blocked`、`last_error`） |
 | `GET` | `/api/v1/tls` | 当前 TLS 来源、证书路径、SSL 提供商、HSTS 状态及支持的 CA 列表 |
 | `POST` | `/api/v1/tls/renew` | 强制立即执行证书续期并原子重载 |
 | `GET` | `/api/v1/intel` | 威胁、AI 爬虫及 VPN/Tor 条目数（`vpn_detection_enabled`、`vpn_entries`、`vpn_cache_size`、`reputation_cache_size`）、刷新时间戳与各源状态（`threat`、`ai`、`vpn`） |
@@ -46,12 +46,14 @@ Admin API 不设鉴权令牌，可以直接在不重启进程的情况下修改�
 | `POST` | `/api/v1/sites` | 运行时新增网站（`201 Created`） |
 | `GET` | `/api/v1/sites/{domain}` | 查看单个网站配置 |
 | `PUT` | `/api/v1/sites/{domain}` | 整体替换单个网站配置 |
-| `PATCH` | `/api/v1/sites/{domain}` | 局部热更新 `verify_level`、`protect`、`difficulty`、`clearance_ttl`、`upstreams`、`rate_limit`、`rules`、`remote_rules`、`routes`、`headers`、`mascot`、`clear_mascot` 或 `rule_sources` |
+| `PATCH` | `/api/v1/sites/{domain}` | 局部热更新 `verify_level`、`protect`、`difficulty`、`clearance_ttl`、`upstreams`、`rate_limit`、`rules`、`remote_rules`、`routes`、`headers`、`auth`、`clear_auth`、`mascot`、`clear_mascot` 或 `rule_sources` |
 | `DELETE` | `/api/v1/sites/{domain}` | 删除网站（`204 No Content`；当 SSH 与 Minecraft 均未启用时，删除最后一个剩余站点会返回 `409 Conflict`） |
 | `GET` | `/api/v1/sites/{domain}/rules` | 列出网站上的本地自定义规则 |
 | `POST` | `/api/v1/sites/{domain}/rules` | 追加一条自定义规则（`201 Created`） |
 | `PUT` | `/api/v1/sites/{domain}/rules` | 整体替换网站的全部自定义规则 |
 | `DELETE` | `/api/v1/sites/{domain}/rules/{index_or_name}` | 按数字索引或规则 `name` 删除自定义规则（`204 No Content`） |
+| `GET` | `/api/v1/minecraft/console` | 返回 JSON 控制台快照（`running`、`pid`、`console_enabled`、`lines`）或实时 SSE 输出流（`?stream=1` / `Accept: text/event-stream`），支持 `?since=<seq>`（`Last-Event-ID`）与 `?limit=<n>`；未开启时返回 `403 console_disabled` |
+| `POST` | `/api/v1/minecraft/console` | 向托管的 Minecraft 服务端控制台发送 `{"command":"..."}`（手动 `stop` 暂停后支持发送 `"start"`）；未开启时返回 `403 console_disabled`，已停止时返回 `409 not_running` |
 
 ### 线上实时调整示例
 
@@ -74,6 +76,12 @@ curl -X POST http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
 # 刷新远程规则与威胁/VPN/AI 列表
 curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
 curl -X POST http://127.0.0.1:2019/api/v1/intel/refresh
+
+# 接入或向托管的 Minecraft 服务端控制台发送指令（需启用 minecraft.console: true）
+curl -N http://127.0.0.1:2019/api/v1/minecraft/console?stream=1
+curl -X POST http://127.0.0.1:2019/api/v1/minecraft/console \
+  -H "Content-Type: application/json" \
+  -d '{"command": "say Maintenance in 5 minutes"}'
 ```
 
 ## Redis 共享状态
@@ -84,4 +92,4 @@ Gymbag 内置纯 Go 实现的 RESP2 Redis 客户端，支持 `redis://` 与 `red
 - 固定窗口按 IP 限流计数（`gymbag:rate:<key>`）
 - SSH 与 Minecraft 浏览器验证凭证（`gymbag:ticket:<token>`）及 IP 放行记录（`gymbag:clearance:<service>:<ip>`）
 
-如果启动时 Redis 不可达，Gymbag 会输出警告并回退到自带的 64 分片内存存储。立即可用的 Compose 编排见 [Docker 与 Docker Compose 指南](/zh/guide/docker)。
+如果启动时 Redis 不可达，Gymbag 会输出警告并回退到自带的有界 64 分片内存存储（自动淘汰已过期和最旧的质询/门户凭证条目）。立即可用的 Compose 编排见 [容器部署指南](/zh/guide/docker)。

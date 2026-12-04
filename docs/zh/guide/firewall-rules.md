@@ -4,13 +4,13 @@
 
 受保护的 HTTP 站点会按固定顺序依次执行下列检查：
 
-1. **请求格式检查**：校验 HTTP 方法、限制最大 URI 长度，拦截空字节和 `..` / `%2e%2e` 路径穿越。
+1. **请求格式检查**：校验 HTTP 方法、限制最大 URI 长度，拦截空字节、控制字符和 `..` / `%2e%2e` 路径穿越。
 2. **ACME HTTP-01 放行**：`/.well-known/acme-challenge/*` 始终放行，保证证书签发和续期不受干扰。
 3. **本地自定义规则**：先全局规则，再站点规则，自上而下按首条命中生效。
 4. **远程规则（`remote_rules`）**：从 HTTP/HTTPS URL 拉取并校验过的规则按顺序执行。
 5. **内置基线规则**：敏感路径、CMS 探测、扫描器、SQLi/XSS 查询以及自动化客户端 PoW 规则（除非设置 `default_rules off`）。
-6. **按站点按 IP 限流器**：`rate_limit` 与 `rate_window`（默认每 `60s` `240` 次）。
-7. **IP 威胁情报**：`ip_security_action verify`（默认）或 `block`。
+6. **按站点按 IP 限流器**：`rate_limit` 与 `rate_window`（默认每 `60s` `240` 次；IPv6 客户端按 `/64` 前缀分桶计数，`trusted_proxies` 会读取全部 `X-Forwarded-For` 请求头，仅接受合法 IP 并匹配 IPv4 映射前缀）。
+7. **IP 威胁情报**：`ip_security_action verify`（默认）或 `block`（`block` 优先级高于已有的通行 Cookie）。
 8. **工作量证明校验**：按配置的 `verify` 级别（`0`–`3`）判定，包含 VPN/代理/Tor 检测（`1` 与 `3`）和 AI 爬虫匹配（`2` 与 `3`）。
 
 由于本地自定义规则排在远程规则、基线规则、限流器和威胁情报之前，把 `allow` 放在站点块顶部就能直接放行办公网 CIDR、健康检查或带预览 Cookie 的请求，不需要额外绕弯。写在 `{ ... }` 里的全局规则同样会在 `ssh` 和 `minecraft` 服务上生效（与 `ssh { ... }`、`minecraft { ... }` 内的单服务规则一起执行）。
@@ -23,7 +23,7 @@
 | :--- | :--- | :--- |
 | `ip` | IPv4、IPv6 或 CIDR 网段 | `allow ip 127.0.0.1 10.0.0.0/8 2001:db8::/32` |
 | `user_agent` | 忽略大小写子串、`*` 通配符或 `~regex` 正则 | `block user_agent BadBot ~^(?i)python-urllib/` |
-| `path` | 精确/前缀、`*` 通配符或 `~regex` 正则 | `verify path /api/export* ~^/v[0-9]+/search` |
+| `path` | 规范化、大小写不敏感精确/前缀、`*` 通配符（可跨换行）或 `~regex` 正则（`(?-i)` 开启大小写敏感） | `verify path /api/export* ~^/v[0-9]+/search` |
 | `query` | 原始/解码后查询串匹配、`*` 通配符或 `~regex` 正则 | `block query "union select" ~(?i)<script` |
 | `method` | HTTP 请求方法（忽略大小写） | `verify method POST DELETE` |
 | `header` | `<Header-Name> [pattern]`（`""` = 缺失/为空，`*` = 存在） | `verify header Accept-Language ""` |

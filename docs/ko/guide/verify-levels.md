@@ -26,6 +26,8 @@ Gymbag은 PoW 챌린지 HTML, SHA-256 브라우저 솔버, 세 가지 마스코�
   </div>
 </div>
 
+세 가지 마스코트 상태(및 기본 이미지)는 전역 또는 사이트별로 `mascot` / `mascot_pensive` / `mascot_happy` / `mascot_reject`, `--mascot*`, `GYMBAG_MASCOT*`, 또는 실시간 Admin API `PATCH`(`mascot` / `clear_mascot`)로 사용자 지정할 수 있습니다.
+
 ## 다중 사이트 및 다중 서비스 예시
 
 ```caddyfile
@@ -118,5 +120,5 @@ curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
 
 - `difficulty` (`1`–`5`, 기본 `4`): SHA-256 다이제스트 앞에 와야 하는 16진수 `0`의 개수 (난이도 `4`는 `0000...`).
 - `challenge_ttl` (기본 `300`s / `5m`): 일회용 챌린지 논스 만료 시간.
-- `clearance_ttl` / `verify_timeout` (기본 `86400`s / `24h`): 클리어런스 쿠키 또는 TCP IP 인증 유지 시간.
-- `rate_limit` / `rate_window`: IP별 고정 윈도우 요청 제한. 사이트는 `60`초당 `240`회, `ssh`와 `minecraft` 블록은 `60`초당 `60`회가 기본값입니다.
+- `clearance_ttl` / `verify_timeout` (기본 `86400`s / `24h`): 클리어런스 쿠키 또는 TCP IP 인증 유지 시간 (참고: 활성 상태의 `ip_security_action block`은 기존 클리어런스 쿠키보다 우선합니다).
+- `rate_limit` / `rate_window`: IP별 고정 윈도우 요청 제한 (IPv6 클라이언트는 `/64` 접두사 단위로 버킷 집계). 사이트는 `60`초당 `240`회, `ssh`와 `minecraft` 블록은 `60`초당 `60`회가 기본값입니다.

@@ -184,7 +184,7 @@ minecraft {
 | `server_args <args...>` | 傳遞在 JAR 路徑之後的額外參數（僅限 `minecraft` 區塊） | — |
 | `work_dir <dir>` | 託管 Minecraft 行程的工作目錄（僅限 `minecraft` 區塊） | JAR 所在目錄 |
 | `auto_restart <on\|off>` | Minecraft 伺服器非預期結束時自動重啟（僅限 `minecraft` 區塊） | `on` |
-| `console <on\|off>` | 將託管的 Minecraft 伺服器主控台整合至 Gymbag 前景、`gymbag console` 與 `/api/v1/minecraft/console`（別名 `mc_console`；僅限 `minecraft` 區塊） | `off` |
+| `console <on\|off>` | 將託管的 Minecraft 伺服器主控台整合至 Gymbag 前景、`gymbag console` 與 `/api/v1/minecraft/console`（別名 `mc_console`；僅限 `minecraft` 區塊） | 在非 TTY／背景服務執行時為 `off`；設定 `server_jar` 且於互動式前景 TTY 執行時自動啟用（除非明確設為 `off`） |
 | `verify [0\|1\|2\|3\|off]` | 驗證等級（單獨寫 `verify` 會設為 `3`） | `3` |
 | `protect <on\|off>` | 切換此服務的 PoW 驗證開關 | `on` |
 | `difficulty <1-5>` | 前導十六進位零的 PoW 難度 | `4` |

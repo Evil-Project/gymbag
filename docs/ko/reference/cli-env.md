@@ -19,8 +19,11 @@ gymbag
 # 명시적 설정 파일로 시작 및 편집 시 핫 리로드 (2s 주기 폴링)
 gymbag run --config Gymbagfile --watch
 
-# OS 서비스 관리 (systemd, launchd, openrc, supervisor)
+# OS 서비스 관리 (systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc, quadlet)
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
+
+# 관리형 Minecraft 서버 콘솔에 대화형 연결 또는 명령 전송
+gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--cmd "..."] [--tail 200] [--no-stream]
 
 # 사이트, 라우트, 전역 설정 관리 및 설정 파일 변환
 gymbag config <list|show|add|update|remove|site|route|set|unset|convert> [flags]
@@ -63,6 +66,7 @@ gymbag version
 | `--admin <addr>` | 로컬 REST Admin API 활성화 (`127.0.0.1:2019` 또는 `off`) |
 | `--http-port <port>` | HTTP 리다이렉트 & ACME HTTP-01 포트 (기본 `80`) |
 | `--https-port <port>` | HTTPS 게이트웨이 포트 (기본 `443`) |
+| `--mc-console` | 관리형 Minecraft 서버 콘솔을 Gymbag 포그라운드 및 Admin API로 통합 (별칭 `--minecraft-console`) |
 | `--watch` | 설정 파일 감시 및 변경 시 핫 리로드 (`run` / 기본 실행 전용) |
 
 ## 설정 관리 (`gymbag config`)
@@ -151,7 +155,9 @@ gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bo
 | `GYMBAG_MC_ENABLED` / `GYMBAG_MC_PORT` / `GYMBAG_MC_UPSTREAM` | Minecraft 보호 활성화 (기본 `25565`) 및 백엔드 대상 설정 (`GYMBAG_MINECRAFT_*` 별칭 지원) |
 | `GYMBAG_MC_SERVER_JAR` / `GYMBAG_MC_JAVA` | Minecraft `server.jar` 경로 (자동 선택된 Java로 서버 자동 시작; 별칭 `GYMBAG_MC_JAR`) 및 Java 바이너리 재정의 (별칭 `GYMBAG_MC_JAVA_PATH`) |
 | `GYMBAG_MC_JVM_ARGS` / `GYMBAG_MC_WORK_DIR` / `GYMBAG_MC_AUTO_RESTART` | 공백으로 구분된 JVM 플래그, Minecraft 작업 디렉터리, 비정상 종료 시 자동 재시작 토글 (`true`/`false`, 기본 `true`) |
+| `GYMBAG_MC_CONSOLE` | 관리형 Minecraft 서버 콘솔을 Gymbag 포그라운드 및 Admin API로 통합 (`on`/`off`, 별칭 `GYMBAG_MINECRAFT_CONSOLE`) |
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft 검증 레벨 (`0`–`3` 또는 `off`) 및 보호 토글 (`on`/`off`) |
+| `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | 전역 Authelia 포워드 인증 URL 및 로그인 포털 리다이렉트 URL (`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`) |
 | `GYMBAG_REDIS_URL` | Redis URL (`redis://` 또는 `rediss://`) |
 | `GYMBAG_MASCOT` | 전역 마스코트 이미지 경로, 디렉터리 또는 `http(s)://` URL (상태별 재정의는 `GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT`) |
 | `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC 클리어런스 시크릿 및 Admin REST API 수신 주소 (`127.0.0.1:2019` 또는 `off`) |

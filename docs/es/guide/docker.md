@@ -1,12 +1,12 @@
-# Docker y Docker Compose
+# Docker, Podman, Daemonless y Apple `container`
 
-Las versiones etiquetadas y los envíos a `main` publican imágenes Alpine multiarquitectura (`linux/amd64`, `linux/arm64`) en GitHub Container Registry (`GHCR`):
+Las versiones etiquetadas y los envíos de flujo de trabajo publican imágenes OCI estrictas (`oci-mediatypes=true`, sin archivos de atestación extra) en GitHub Container Registry (`GHCR`), además de archivos OCI `.tar` descargables en [GitHub Releases](https://github.com/Evil-Project/gymbag/releases):
 
-- **Imagen**: `ghcr.io/evil-project/gymbag`
-- **Etiquetas**: `latest`, `<semver>` (p. ej. `0.1.0`), `<major>.<minor>`, `<major>`, `main` y SHAs de commit
-- **Usuario de ejecución**: usuario sin privilegios `gymbag` (UID `10001`) con `cap_net_bind_service=+ep`
-- **Puertos**: `80` (redirección HTTP + ACME HTTP-01) y `443` (pasarela HTTPS) expuestos por defecto
-- **Healthcheck**: comprobación TCP en `127.0.0.1:80` cada 30s
+- **Linux multiarquitectura (`linux/amd64`, `linux/arm64`)**: `ghcr.io/evil-project/gymbag:latest` (Alpine `3.21`, usuario sin privilegios UID/GID `10001`, `cap_net_bind_service=+ep`)
+- **FreeBSD nativo Daemonless (`freebsd/amd64`, `freebsd/arm64`)**: `ghcr.io/evil-project/gymbag:latest-freebsd` (basada en `ghcr.io/daemonless/base-exec:15` para Podman en FreeBSD / `ocijail`)
+- **Etiquetas**: `latest`, `<semver>` (p. ej. `0.2.0`), `<major>.<minor>`, `<major>` y SHAs de commit (más etiquetas con sufijo `-freebsd` para FreeBSD)
+- **Puertos**: `80` (redirección HTTP + ACME HTTP-01), `443` (pasarela HTTPS) y `8443` (portal de verificación SSH/Minecraft) expuestos por defecto
+- **Healthcheck (`Dockerfile`)**: comprobación TCP en `127.0.0.1:${GYMBAG_HTTP_PORT:-80}` cada 30s (`Containerfile` omite `HEALTHCHECK` para constructores OCI puros)
 
 ## Inicio rápido con `docker run`
 
@@ -217,10 +217,86 @@ environment:
 
 ## Compilar la imagen localmente
 
+Usa el `Containerfile` en la raíz (OCI puro, sin advertencias de `HEALTHCHECK` exclusivas de Docker), `Dockerfile` o `packaging/daemonless/Containerfile` (nativo de FreeBSD), o ejecuta `packaging/container/build-images.sh`, que detecta automáticamente `container`, `podman` o `docker`:
+
 ```bash
-docker build \
-  --build-arg VERSION=0.1.0 \
-  -t gymbag:local .
+# Compilar imagen OCI de Linux detectando el runtime automáticamente (container / podman / docker)
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# Compilar con Apple container en macOS (o exportar un tarball OCI)
+./packaging/container/build-images.sh --runtime container --tag gymbag:local --oci-out dist/gymbag-oci.tar
+
+# Compilar con Podman en formato OCI
+./packaging/container/build-images.sh --runtime podman --tag gymbag:local
+
+# Compilar de forma cruzada el archivo OCI Daemonless de FreeBSD desde Linux/macOS
+./packaging/container/build-images.sh --runtime docker --target daemonless --platform freebsd/amd64 --tag gymbag:freebsd --oci-out dist/gymbag-freebsd-amd64.tar
 ```
 
-El `Dockerfile` compila un binario estático `CGO_ENABLED=0` sobre `golang:1.27-alpine` y lo copia a `alpine:3.21` con `ca-certificates` y `libcap`.
+También puedes compilar una imagen OCI reproducible directamente con Nix (`nix build .#ociImage` -> tarball `./result`, cargable con `docker load < result`, `podman load -i result` o `container image load -i result`).
+
+## Apple `container` (`github.com/apple/container`)
+
+En Macs con Apple Silicon que ejecuten [`apple/container`](https://github.com/apple/container), inicia el servicio de contenedores y ejecuta la imagen multiarquitectura de GHCR (que selecciona automáticamente `linux/arm64`) o carga un tarball OCI de la release:
+
+```bash
+container system start
+
+# Descargar y ejecutar desde GHCR
+container run -d \
+  --name gymbag \
+  -p 80:80 -p 443:443 \
+  --cap-add NET_BIND_SERVICE \
+  -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
+  -v gymbag-certs:/app/certs \
+  ghcr.io/evil-project/gymbag:latest
+
+# O cargar un archivo OCI de release y compilar localmente desde Containerfile
+container image load -i gymbag_0.2.0_oci_linux_arm64.tar
+container build --file Containerfile -t gymbag:local .
+```
+
+::: tip Cómo llegar a servicios del host macOS desde `apple/container`
+Cada VM de `apple/container` se sitúa en el puente del host (`192.168.64.1` por defecto). Cuando hagas proxy a una app que corre directamente en tu Mac host, apunta `reverse_proxy` a `http://192.168.64.1:3000` (o a la puerta de enlace del puente que muestra `container network inspect default`) si `host.docker.internal` no está configurado.
+:::
+
+## Linux sin demonio (Podman y Quadlet)
+
+Ejecuta sin root o a nivel de sistema con **Podman** usando la misma imagen OCI (fíjate en las etiquetas de volumen SELinux `:ro,Z` / `:Z` cuando SELinux esté activo):
+
+```bash
+# Podman sin root en puertos sin privilegios del host (8080/8443 -> 80/443 del contenedor)
+podman run -d \
+  --name gymbag \
+  -p 8080:80 -p 8443:443 \
+  -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro,Z" \
+  -v gymbag-certs:/app/certs:Z \
+  ghcr.io/evil-project/gymbag:latest
+```
+
+Para gestionar el contenedor de forma nativa con systemd mediante **Podman Quadlet**, genera o instala una unidad `.container` con `gymbag service`:
+
+```bash
+# Quadlet a nivel de usuario (sin root) -> ~/.config/containers/systemd/gymbag.container
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
+
+# O previsualiza y personaliza la plantilla independiente en packaging/quadlet/gymbag.container
+./gymbag service render --type quadlet --system --config /etc/gymbag/Gymbagfile
+```
+
+## Daemonless.io (Contenedores OCI nativos en FreeBSD)
+
+En FreeBSD con Podman + `ocijail`, `ghcr.io/evil-project/gymbag:latest-freebsd` se ejecuta de forma nativa como una jail de FreeBSD sin VM de Linux (`packaging/daemonless/Containerfile`, basada en `ghcr.io/daemonless/base-exec:15` con `/daemonless/init.d/20-gymbag-init`):
+
+```bash
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+```
+
+- `/config/Gymbagfile` se inicializa automáticamente en el primer arranque si falta, y los certificados y cachés persisten bajo `/config/certs`.
+- Para enlazar puertos `< 1024` (`80`, `443`, `22`) dentro del contenedor FreeBSD, habilita `sysctl net.inet.ip.portrange.reservedhigh=0` en el host, redirige puertos con `pf`/`ipfw` o pasa `-e DAEMONLESS_USER=root`.
+- Consulta `packaging/daemonless/compose.yaml` para ver una definición Compose lista para usar.

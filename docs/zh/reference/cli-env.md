@@ -19,8 +19,11 @@ gymbag
 # 指定配置文件启动并监听改动热重载（每 2s 轮询一次）
 gymbag run --config Gymbagfile --watch
 
-# 管理系统服务（systemd、launchd、openrc、supervisor）
+# 管理系统服务（systemd、launchd、openrc、supervisor、freebsd-rc、openbsd-rc、netbsd-rc、quadlet）
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
+
+# 交互式接入或向托管的 Minecraft 服务端控制台发送指令
+gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--cmd "..."] [--tail 200] [--no-stream]
 
 # 管理站点、路由、全局设置及配置格式转换
 gymbag config <list|show|add|update|remove|site|route|set|unset|convert> [flags]
@@ -63,6 +66,7 @@ gymbag version
 | `--admin <addr>` | 启用本地 REST Admin API（`127.0.0.1:2019` 或 `off`） |
 | `--http-port <port>` | HTTP 重定向与 ACME HTTP-01 端口（默认 `80`） |
 | `--https-port <port>` | HTTPS 网关端口（默认 `443`） |
+| `--mc-console` | 将托管的 Minecraft 服务端控制台接入 Gymbag 前台与 Admin API（别名 `--minecraft-console`） |
 | `--watch` | 监听配置文件修改并热重载（仅限 `run` / 默认命令） |
 
 ## 配置管理（`gymbag config`）
@@ -84,11 +88,11 @@ gymbag config convert -c /etc/nginx/nginx.conf -o gymbag.json --format json
 | 子命令 | 说明 |
 | :--- | :--- |
 | `list` / `show` | 列出站点与 TCP 服务 / 打印格式化后的配置（`--format json\|gymbagfile`） |
-| `add` | 新增站点：`-d`、`-u`、`-l`、`--difficulty`、`--verify-timeout`、`--no-protect`、`--no-default-rules`、`--cert`、`--key`、`--root`、`--browse`、`--fallback`、`--respond`、`--status`、`--redir`、`--code`、`--header Name=Value\|-Name`、`-f` |
-| `update` | 更新站点：`-d`、`-u`、`-l`、`--difficulty`、`--verify-timeout`、`--protect on\|off`、`--default-rules on\|off`、`--cert`、`--key`、`--clear-tls`、`--header`、`--remove-header` |
+| `add` | 新增站点：`-d`、`-u`、`-l`、`--difficulty`、`--verify-timeout`、`--authelia`、`--authelia-uri`、`--authelia-portal`、`--no-protect`、`--no-default-rules`、`--cert`、`--key`、`--root`、`--browse`、`--fallback`、`--respond`、`--status`、`--redir`、`--code`、`--header Name=Value\|-Name`、`-f` |
+| `update` | 更新站点：`-d`、`-u`、`-l`、`--difficulty`、`--verify-timeout`、`--authelia`、`--authelia-uri`、`--authelia-portal`、`--clear-authelia`、`--protect on\|off`、`--default-rules on\|off`、`--cert`、`--key`、`--clear-tls`、`--header`、`--remove-header` |
 | `remove` | 移除站点（`-d`） |
 | `route list\|add\|update\|remove` | 管理路径路由：`-d`、`--path`、`--strip-prefix`、`-u`、`--root`、`--browse`、`--fallback`、`--respond`、`--status`、`--redir`、`--code`、`--header`、`--index` |
-| `set <key> <value>` / `unset <key>` | 设置或重置全局键（`email`、`ssl_provider`、`http_port`、`https_port`、`bind`、`admin`、`cert_dir`、`redis`、`ip_security`、`ip_security_action`、`ip_reputation`、`ai_ip_list`、`intel_refresh`、`remote_rules_refresh`、`rules_watch_interval`、`verify_timeout`、`auto_hosts`、`hsts`、`eab_kid`、`eab_hmac_key`） |
+| `set <key> <value>` / `unset <key>` | 设置或重置全局键（`email`、`ssl_provider`、`http_port`、`https_port`、`bind`、`admin`、`cert_dir`、`redis`、`ip_security`、`ip_security_action`、`ip_reputation`、`ai_ip_list`、`intel_refresh`、`remote_rules_refresh`、`rules_watch_interval`、`verify_timeout`、`auto_hosts`、`hsts`、`eab_kid`、`eab_hmac_key`、`authelia`、`authelia_uri`、`authelia_portal`、`mc_console`） |
 | `convert` | 转换 nginx、Apache、Caddyfile、Gymbagfile 或 JSON：`-c <in>`、`-o <out>`、`--format json\|gymbagfile`、`-f` |
 
 ## 规则集管理（`gymbag ruleset`）
@@ -151,7 +155,9 @@ gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bo
 | `GYMBAG_MC_ENABLED` / `GYMBAG_MC_PORT` / `GYMBAG_MC_UPSTREAM` | 启用 Minecraft 防护（默认 `25565`）及后端目标（支持 `GYMBAG_MINECRAFT_*` 别名） |
 | `GYMBAG_MC_SERVER_JAR` / `GYMBAG_MC_JAVA` | Minecraft `server.jar` 路径（自动选择 Java 并拉起服务端；别名 `GYMBAG_MC_JAR`）以及 Java 可执行文件覆盖路径（别名 `GYMBAG_MC_JAVA_PATH`） |
 | `GYMBAG_MC_JVM_ARGS` / `GYMBAG_MC_WORK_DIR` / `GYMBAG_MC_AUTO_RESTART` | 空格分隔的 JVM 参数、Minecraft 工作目录以及崩溃自动重启开关（`true`/`false`，默认 `true`） |
+| `GYMBAG_MC_CONSOLE` | 将托管的 Minecraft 服务端控制台接入 Gymbag 前台与 Admin API（`on`/`off`，别名 `GYMBAG_MINECRAFT_CONSOLE`） |
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft 验证级别（`0`–`3` 或 `off`）与防护开关（`on`/`off`） |
+| `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | 全局 Authelia 前向认证 URL 与登录门户重定向 URL（支持 `GYMBAG_AUTHELIA_URI`、`GYMBAG_AUTHELIA_COPY_HEADERS`、`GYMBAG_AUTHELIA_TIMEOUT`、`GYMBAG_AUTHELIA_INSECURE_TLS`、`GYMBAG_AUTHELIA_DOMAINS`、`GYMBAG_FORWARD_AUTH_URL`） |
 | `GYMBAG_REDIS_URL` | Redis 连接地址（`redis://` 或 `rediss://`） |
 | `GYMBAG_MASCOT` | 全局吉祥物图片路径、目录或 `http(s)://` URL（支持 `GYMBAG_MASCOT_PENSIVE`、`GYMBAG_MASCOT_HAPPY`、`GYMBAG_MASCOT_REJECT` 按状态分别覆盖） |
 | `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC 通行签名密钥与 Admin REST API 监听地址（`127.0.0.1:2019` 或 `off`） |

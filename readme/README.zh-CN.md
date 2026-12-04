@@ -58,8 +58,9 @@ cd packaging/arch && makepkg -si
 ```bash
 nix run github:Evil-Project/gymbag -- --help
 nix profile install github:Evil-Project/gymbag
+nix build github:Evil-Project/gymbag#ociImage
 ```
-静态编译的 Linux 发行二进制无需 `patchelf` 或 `nix-ld` 即可在 NixOS 上直接运行，同时 `nixosModules.default` 提供了声明式的 `services.gymbag` 模块。
+静态编译的 Linux 发行二进制无需 `patchelf` 或 `nix-ld` 即可在 NixOS 上直接运行，`nixosModules.default`（以及独立模块 `nix/module.nix`）提供了带有 `settings`/`configText`/`configFile`、防火墙端口与 systemd 加固的声明式 `services.gymbag` 模块，`default.nix` 也支持非 flake 的 `nix-build`。
 
 只需两条命令即可开始：先生成配置（默认写入 `gymbag.json`，传入 `--format gymbagfile` 则生成 `Gymbagfile`），再启动服务：
 
@@ -85,7 +86,7 @@ sudo ./gymbag init -t http,ssh,minecraft -d app.example.com -u :3000 --server-ja
 sudo ./gymbag
 ```
 
-也可以让 Gymbag 直接读取现有的 **nginx**（`nginx.conf`）、**Apache**（`httpd.conf` / `apache2.conf`）或 **Caddyfile v2** 配置，或者将其注册为系统服务（`systemd`、`launchd`、`openrc` 或 `supervisor`）：
+也可以让 Gymbag 直接读取现有的 **nginx**（`nginx.conf`，含 `auth_request`）、**Apache**（`httpd.conf` / `apache2.conf`）或 **Caddyfile v2**（`forward_auth` / `authelia`）配置，或者将其注册为系统服务（`systemd`、`launchd`、`openrc`、`supervisor`、`freebsd-rc`、`openbsd-rc` 或 `netbsd-rc`）：
 
 ```bash
 ./gymbag init -d app.example.com -u :3000 --service auto
@@ -119,10 +120,10 @@ sudo ./gymbag
 
 ## SSH 与 Minecraft 防护
 
-当未验证的 SSH 或 Minecraft 连接命中 Gymbag 并触发配置的验证级别时，Gymbag 不会将连接转给后端守护进程或游戏服务端，而是下发一次性 HTTPS 验证链接（`/v/<token>`）——SSH 会将其打印在断开提示中，Minecraft 1.20.5+ 则将玩家送入纯内存空世界并在聊天栏发送可点击链接，验证通过后通过 `Transfer` 自动重定向回真实服务器：
+当未验证的 SSH 或 Minecraft 连接命中 Gymbag 并触发配置的验证级别时，Gymbag 不会将连接转给后端守护进程或游戏服务端，而是下发一次性 HTTPS 验证链接（`/v/<token>`）——SSH 会将其打印在断开提示中，Minecraft `1.13`–`26.3` 则将玩家送入纯内存空世界并在聊天栏发送可点击链接（`1.20.5+` 验证通过后通过 `Transfer` 自动重定向回真实服务器）：
 
-- **SSH（默认 `port` `22`）**：`sudo ./gymbag init -t ssh` 会挑选 `20000–59999` 范围内的空闲本地端口，将 `/etc/ssh/sshd_config` 备份到 `/etc/ssh/sshd_config.gymbag.bak`，把新 `Port` 写入所有 `Match` 块之前，执行 `sshd -t` 校验（失败会自动回滚），重载 `sshd`，并更新当前生效的 Linux 防火墙（`ufw`、`firewalld`、`nftables` 或 `iptables`+`ip6tables`），让后端端口仅允许回环访问，同时保持 `22` 和 `8443` 对外放行。（修改 `sshd_config` 时请保持另一个 SSH 终端不断开；如需手动接管，可传入 `--ssh-upstream 127.0.0.1:2222`、`--no-auto-setup` 或 `--no-firewall`。）IP 在浏览器通过质询后，后续连接直接走原始 TCP 透传，不干扰 SSH 握手。在级别 `1` 和 `3` 下，畸形 banner 或脚本化 SSH 客户端（`libssh`、`paramiko`、`zgrab`、`masscan`、`nmap`、`asyncssh`、`ssh2go`、`jsch`、`hydra`、`medusa`、`patator`、`python`、`curl`、`ssh-2.0-go`）会触发验证，终端内会直接打印带验证 URL 的 RFC 4253 `SSH_MSG_DISCONNECT` 消息。
-- **Minecraft Java（默认 `port` `25565`）**：`./gymbag init -t minecraft --server-properties ./server.properties` 会将 `server.properties` 备份为 `server.properties.gymbag.bak`，把 `server-port` 改为 `20000–59999` 间的空闲随机端口，并将空的或通配的 `server-ip` 设为 `127.0.0.1`。服务器列表 Ping（`nextState == 1` 与旧版 `0xFE`）默认直接放行（除非被规则拦截），MOTD 和在线人数正常显示。遇到 Login 或 Transfer 且需要验证时，受支持的客户端（`1.20.5`–`26.1`）会进入一个纯内存的微型空世界（不在磁盘保存任何世界文件），在聊天栏收到可点击的验证链接，并在通过后通过 `Transfer` 自动重定向到真实服务器（旧版客户端回退到 **“连接已丢失（Connection Lost）”** 弹窗）。
+- **SSH（默认 `port` `22`）**：`sudo ./gymbag init -t ssh` 会挑选 `20000–59999` 范围内的空闲本地端口，将 `/etc/ssh/sshd_config` 备份到 `/etc/ssh/sshd_config.gymbag.bak`，把新 `Port` 写入所有 `Match` 块之前，执行 `sshd -t` 校验（失败会自动回滚），重载 `sshd`（通过 `systemctl`/`service`/`rc-service`/`rcctl`），并更新当前生效的 Linux 或 BSD 防火墙（`ufw`、`firewalld`、`nftables`、`iptables`+`ip6tables`、`pf`、`ipfw` 或 `npf`），让后端端口仅允许回环访问，同时保持 `22` 和 `8443` 对外放行。（修改 `sshd_config` 时请保持另一个 SSH 终端不断开；如需手动接管，可传入 `--ssh-upstream 127.0.0.1:2222`、`--no-auto-setup` 或 `--no-firewall`。）IP 在浏览器通过质询后，后续连接直接走原始 TCP 透传，不干扰 SSH 握手。在级别 `1` 和 `3` 下，畸形 banner 或脚本化 SSH 客户端（`libssh`、`paramiko`、`zgrab`、`masscan`、`nmap`、`asyncssh`、`ssh2go`、`jsch`、`hydra`、`medusa`、`patator`、`python`、`curl`、`ssh-2.0-go`）会触发验证，终端内会直接打印带验证 URL 的 RFC 4253 `SSH_MSG_DISCONNECT` 消息。
+- **Minecraft Java（默认 `port` `25565`）**：`./gymbag init -t minecraft --server-properties ./server.properties` 会将 `server.properties` 备份为 `server.properties.gymbag.bak`，把 `server-port` 改为 `20000–59999` 间的空闲随机端口，并将空的或通配的 `server-ip` 设为 `127.0.0.1`。传入 `--server-jar /srv/mc/paper.jar` 后，Gymbag 还会使用自动选定的 Java 在独立会话中启动 JAR（默认禁用 JLine 参数，确保管道指令稳定可用）；交互式 TTY 会自动启用实时控制台，除非显式设置了 `console off` / `GYMBAG_MC_CONSOLE=off`，而 `--mc-console`（`console on` / `"console": true`）还会开放 `gymbag console` 与 `/api/v1/minecraft/console`（启用交互式控制台时 `gymbag init` 会默认开启本地 Admin API）。即使设置了 `protect off`，托管启动流程同样会运行。服务器列表 Ping（`nextState == 1` 与旧版 `0xFE`）默认直接放行（除非被规则拦截），MOTD 和在线人数正常显示。遇到 Login 或 Transfer 且需要验证时，受支持的客户端（`1.13`–`26.3`）会进入一个纯内存的微型空世界（不在磁盘保存任何世界文件）并在聊天栏收到可点击的验证链接：`1.20.5`–`26.3` 客户端验证通过后通过 `Transfer` 自动重定向到真实服务器，`1.13`–`1.20.4` 客户端会在聊天栏收到确认提示并重新连接，低于 `1.13` 的旧版客户端回退到 **“连接已丢失（Connection Lost）”** 弹窗。
 - **共享 HTTPS 验证门户（默认 `:8443`）**：SSH 和 Minecraft 共用 `verify_port`（可用 `--verify-url https://verify.example.com:8443` 指定域名，留空则使用检测到的服务器 IP）。使用服务器 IP 走 ACME 时，Gymbag 会申请 **RFC 8738** IP 证书（如果 CA 支持则启用 `shortlived` profile）；若 HTTP-01 不可达，则回退到本地 CA 或自签名 IP 证书。当 `verify_port` 与 `https_port` 一致且配置了 HTTP 站点时，门户会直接复用 `443` 端口。
 
 ```caddyfile
@@ -422,21 +423,22 @@ app.example.com {
 # 运行、监听热重载、校验、格式化及系统服务管理
 ./gymbag
 ./gymbag run --config gymbag.json --watch
+./gymbag console --config gymbag.json
 ./gymbag service install --config gymbag.json
 ./gymbag service start
-./gymbag service render --type systemd
+./gymbag service render --type freebsd-rc
 ./gymbag reverse-proxy --from app.internal --to http://localhost:5173 --verify 3
 ./gymbag validate --config gymbag.json
 ./gymbag fmt --overwrite Gymbagfile
 ./gymbag version
 ```
 
-### Docker 与 Docker Compose
+### 容器部署（Docker、Podman / Quadlet、Daemonless FreeBSD、Apple `container`）
 
-多架构 Alpine 镜像（`linux/amd64`、`linux/arm64`）发布在 `ghcr.io/evil-project/gymbag`，容器内以 UID `10001` 运行并附带 `cap_net_bind_service=+ep`。
+符合 OCI 规范的多架构镜像发布在 `ghcr.io/evil-project/gymbag`（`:latest` 包含 `linux/amd64` 与 `linux/arm64`，`:latest-freebsd` 为原生 FreeBSD `freebsd/amd64` 与 `freebsd/arm64` Daemonless 镜像），每个 GitHub Release 也附带可下载的 `.tar` OCI 归档包：
 
 ```bash
-# 挂载 Gymbagfile 快速运行
+# Docker / Podman / Apple `container`（Linux OCI）
 docker run -d \
   --name gymbag \
   --restart unless-stopped \
@@ -446,9 +448,23 @@ docker run -d \
   -v "$(pwd)/Gymbagfile:/app/Gymbagfile:ro" \
   -v gymbag-certs:/app/certs \
   ghcr.io/evil-project/gymbag:latest
+
+# Daemonless.io 原生 FreeBSD OCI（Podman + ocijail）
+podman run -d \
+  --name gymbag \
+  -e PUID=1000 -e PGID=1000 \
+  -p 8080:80 -p 8443:443 \
+  -v /data/gymbag:/config \
+  ghcr.io/evil-project/gymbag:latest-freebsd
+
+# 为 Apple container、Podman 或 Docker 本地构建镜像
+./packaging/container/build-images.sh --target linux --tag gymbag:local
+
+# 注册无 root 的 Podman Quadlet systemd 服务
+./gymbag service install --type quadlet --user --config ./Gymbagfile --start
 ```
 
-`compose.yaml` 将 Gymbag 与 `redis:8-alpine` 组合在一起，通过内置的纯 Go RESP2 Redis 客户端在重启或多副本之间共享 PoW nonce、固定窗口限流计数以及 SSH/Minecraft 验证凭证和 IP 放行记录（`docker compose up -d --build`）。在 Docker 中防护 SSH 或 Minecraft 时，需同时映射 `-p 22:22` / `-p 25565:25565` 和 `-p 8443:8443`。宿主机挂载权限（`chown 10001:10001`）、`--watch` 以及纯环境变量启动方式详见 [Docker 与 Docker Compose 指南](../docs/zh/guide/docker.md)。
+`compose.yaml` 将 Gymbag 与 `redis:8-alpine` 组合在一起，通过内置的纯 Go RESP2 Redis 客户端在重启或多副本之间共享 PoW nonce、固定窗口限流计数以及 SSH/Minecraft 验证凭证和 IP 放行记录（`docker compose up -d --build`）。在容器中防护 SSH 或 Minecraft 时，需同时映射 `-p 22:22` / `-p 25565:25565` 和 `-p 8443:8443`。关于 Apple `container`、无 root Podman/Quadlet、Daemonless FreeBSD、宿主机挂载权限与 `--watch` 的详细说明请参阅 [容器部署指南](../docs/zh/guide/docker.md)。
 
 ### 环境变量（`GYMBAG_*`）
 
@@ -491,7 +507,9 @@ docker run -d \
 | `GYMBAG_MC_ENABLED` / `GYMBAG_MC_PORT` / `GYMBAG_MC_UPSTREAM` | 启用 Minecraft 防护（默认端口 `25565`）及后端目标（支持 `GYMBAG_MINECRAFT_*` 别名） |
 | `GYMBAG_MC_SERVER_JAR` / `GYMBAG_MC_JAVA` | Minecraft `server.jar` 路径（自动选择 Java 并拉起服务端）以及可选的 Java 可执行文件覆盖路径 |
 | `GYMBAG_MC_JVM_ARGS` / `GYMBAG_MC_WORK_DIR` / `GYMBAG_MC_AUTO_RESTART` | 空格分隔的 JVM 参数、Minecraft 工作目录以及崩溃自动重启开关（`true`/`false`，默认 `true`） |
+| `GYMBAG_MC_CONSOLE` | 将托管的 Minecraft 服务端控制台接入 Gymbag 前台与 Admin API（`on`/`off`，别名 `GYMBAG_MINECRAFT_CONSOLE`） |
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft 验证级别（`0`–`3` 或 `off`）与防护开关（`on`/`off`） |
+| `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | 启用全局 Authelia 前向认证（`http://127.0.0.1:9091`）及可选浏览器登录跳转 URL（支持 `GYMBAG_AUTHELIA_URI`、`GYMBAG_AUTHELIA_COPY_HEADERS`、`GYMBAG_AUTHELIA_TIMEOUT`、`GYMBAG_AUTHELIA_INSECURE_TLS`、`GYMBAG_AUTHELIA_DOMAINS`、`GYMBAG_FORWARD_AUTH_URL`） |
 | `GYMBAG_MASCOT` | 自定义吉祥物文件、目录或 `http(s)://` URL（按状态覆盖：`GYMBAG_MASCOT_PENSIVE`、`GYMBAG_MASCOT_HAPPY`、`GYMBAG_MASCOT_REJECT`） |
 | `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Redis URL（`redis://` 或 `rediss://`）、HMAC 密钥与 Admin API 监听地址（如 `127.0.0.1:2019` 或 `off`） |
 
@@ -511,7 +529,7 @@ docker run -d \
 
 **本地管理 API（`admin 127.0.0.1:2019` 或 `--admin`）：**
 
-请务必将 Admin API 绑定在回环地址（`127.0.0.1:2019`）或私有管理网卡上——该接口无需鉴权令牌，且会直接修改运行中的路由和防火墙状态。
+请务必将 Admin API 绑定在回环地址（`127.0.0.1:2019`）或私有管理网卡上——该接口无需鉴权令牌，且会直接修改运行中的路由和防火墙状态。携带外部 `Host` 或 `Origin` 请求头的访问会被拒绝（`403 Forbidden`），以防 DNS 重绑定与浏览器 CSRF 攻击。
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
@@ -521,8 +539,9 @@ docker run -d \
 | `GET` / `POST` | `/api/v1/rules/remote` / `/api/v1/rules/remote/refresh` | 远程规则条数与拉取错误；立即刷新并重载 WAF |
 | `GET` / `PUT` | `/api/v1/config` | 导出脱敏后的配置；校验并替换运行中配置 |
 | `GET` / `POST` | `/api/v1/sites` | 列出站点或运行时新增站点 |
-| `GET` / `PUT` / `PATCH` / `DELETE` | `/api/v1/sites/{domain}` | 查看、替换、局部热更新（`verify_level`、`protect`、`difficulty`、`clearance_ttl`、`upstreams`、`routes`、`headers`、`mascot`、`clear_mascot`、`rules`、`remote_rules`、`rule_sources`）或删除站点 |
+| `GET` / `PUT` / `PATCH` / `DELETE` | `/api/v1/sites/{domain}` | 查看、替换、局部热更新（`verify_level`、`protect`、`difficulty`、`clearance_ttl`、`upstreams`、`routes`、`headers`、`auth`、`clear_auth`、`mascot`、`clear_mascot`、`rules`、`remote_rules`、`rule_sources`）或删除站点 |
 | `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/sites/{domain}/rules` 与 `.../{index_or_name}` | 列出、追加、替换或删除站点自定义规则 |
+| `GET` / `POST` | `/api/v1/minecraft/console` | 当启用 `minecraft.console` 时，获取快照（`lines`）或订阅控制台实时输出流（`?stream=1` SSE）并发送指令（`{"command":"..."}`） |
 
 ## 与 Caddy、Nginx 的性能基准对比
 
@@ -554,16 +573,18 @@ C 语言编写的 Nginx 在极限吞吐上仍占优势，但 Gymbag 在在线运
 │   ├── localpki/        # 双层本地 CA（"Neuro-sama Headquarters Root CA"）与 /etc/hosts 管理器
 │   ├── proxy/           # 无锁多站点与路径路由器、连接池化 HTTP 与 RFC 6455 WebSocket 代理
 │   ├── server/          # 融合 HTTPS 网关、HTTP->HTTPS/ACME 重定向器、Admin REST API
-│   ├── service/         # 系统服务渲染与管理器（systemd, launchd, openrc, supervisor）
+│   ├── service/         # 系统服务渲染与管理器（systemd, launchd, openrc, supervisor, BSD rc.d, quadlet）
 │   ├── setup/           # 自动配置 sshd_config/防火墙与 Minecraft server.properties 端口随机化
 │   ├── store/           # 64 分片内存存储、纯 Go RESP2 Redis 客户端（质询、限流、门户凭证/放行记录）
 │   ├── tcpguard/        # SSH 与 Minecraft Java TCP 防护代理、策略引擎、共享 HTTPS 验证门户
 │   ├── tlsmanager/      # 多 CA ACME v2（RFC 8738 IP 证书、EAB 与 ZeroSSL 自动 EAB）、本地 PKI、原子 SNI 证书管理
 │   └── waf/             # PoW 校验器、分片 HMAC 放行缓存、Aho-Corasick DFA、远程/本地规则、内嵌 UI
-├── nix/                 # NixOS 模块（services.gymbag）
-├── packaging/           # Arch Linux PKGBUILD 与 Debian/Ubuntu .deb 打包脚本/unit
+├── nix/                 # Nix 包构建定义（package.nix）与 NixOS 模块（module.nix）
+├── packaging/           # Arch PKGBUILD、Debian .deb、BSD rc.d、Daemonless FreeBSD、Quadlet 与 OCI 构建辅助脚本
+├── Containerfile
 ├── Dockerfile
 ├── compose.yaml
+├── default.nix
 ├── flake.nix
 ├── Gymbagfile
 └── go.mod

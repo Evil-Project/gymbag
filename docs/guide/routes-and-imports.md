@@ -39,7 +39,7 @@ Each route uses one handler:
 - **Reverse Proxy (`upstreams`)**: Forwards matched HTTP requests and WebSocket upgrades to route-specific upstreams, optionally stripping a prefix (`handle_path` / `strip_prefix`).
 - **Static File Server (`root` / `file_server`)**: Serves files from `root` with `index` files (default `["index.html"]`), directory listings (`browse`), and SPA `fallback` (`try_files {path} /index.html`).
 - **Static Response (`respond`)**: Writes an immediate status code and body without dialing an upstream.
-- **Redirect (`redir`)**: Sends a 3xx redirect (`301`, `302`, `307`, `308`) expanding `{scheme}`, `{host}`, `{uri}`, `{path}`, and `{query}`.
+- **Redirect (`redir`)**: Sends a 3xx redirect (`301`, `302`, `307`, `308`) expanding `{scheme}`, `{host}`, `{uri}`, `{path}`, and `{query}` with normalized target paths.
 - **Response Headers (`headers` / `header`)**: Sets headers (`Header-Name value`) or removes them with a `-` prefix (`-Server`).
 
 ### Path Matchers
@@ -103,7 +103,7 @@ app.example.com {
 
 - **Execution order**: `/.well-known/acme-challenge/*` and `/.waf/*` are handled first, then WAF rules / PoW challenges run, and only allowed requests (both HTTP and WebSocket upgrades) invoke forward authentication before reaching upstreams.
 - **Anti-spoofing**: All configured `copy_headers` targets (including `Src>Dst` remappings) are stripped from incoming client requests before sending the auth subrequest and before injecting verified headers returned by Authelia.
-- **Redirects & fail-closed behavior**: If Authelia returns `401` without a `Location` header and `portal_url` is set, HTML browser `GET`/`HEAD` requests receive a `302 Found` redirect to `<portal_url>?rd=<original_url>`, while API/JSON and WebSocket clients receive the `401` status directly. Unreachable auth servers fail closed with `502 Bad Gateway`.
+- **Redirects & fail-closed behavior**: If Authelia returns `401` without a `Location` header and `portal_url` is set, HTML browser `GET`/`HEAD` requests receive a `302 Found` redirect to `<portal_url>?rd=<original_url>`, while API/JSON and WebSocket clients receive the `401` status directly. Unreachable auth servers fail closed with `502 Bad Gateway`, and enabling `insecure_skip_tls` / `tls_insecure_skip_verify` logs a startup security warning.
 
 ## Importing nginx, Apache & Caddyfile v2
 

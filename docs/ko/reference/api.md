@@ -28,12 +28,12 @@
 `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019`, 또는 `GYMBAG_ADMIN=127.0.0.1:2019`로 활성화합니다.
 
 ::: warning 반드시 루프백 또는 사설 인터페이스에만 바인딩하세요
-Admin API는 인증 토큰이 없으며 Gymbag 재시작 없이 실시간 라우팅과 방화벽 상태를 변경합니다. 항상 `127.0.0.1:2019`나 사설 관리 인터페이스에 바인딩하세요.
+Admin API는 인증 토큰이 없으며 Gymbag 재시작 없이 실시간 라우팅과 방화벽 상태를 변경합니다. 항상 `127.0.0.1:2019`나 사설 관리 인터페이스에 바인딩하세요. DNS 리바인딩 및 브라우저 CSRF 공격을 방지하기 위해 외부 `Host` 및 `Origin` 헤더는 `403 Forbidden`으로 거부됩니다.
 :::
 
 | 메서드 | 경로 | 설명 |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/health` | 상태, `sites_count`, `ssh_enabled`, `minecraft_enabled`, `tls_source`, `threat_entries`, `ai_entries`, `vpn_entries`, `remote_rules` 수, 그리고 `server_jar` 설정 시 `minecraft_server` 상태 (`running`, `pid`, `java_major`, `required_java`, `mc_version`, `restarts`, `eula_blocked`, `last_error`) |
+| `GET` | `/api/v1/health` | 상태, `sites_count`, `ssh_enabled`, `minecraft_enabled`, `tls_source`, `threat_entries`, `ai_entries`, `vpn_entries`, `remote_rules` 수, 그리고 `server_jar` 설정 시 `minecraft_server` 상태 (`running`, `pid`, `console_enabled`, `java_major`, `required_java`, `mc_version`, `restarts`, `eula_blocked`, `last_error`) |
 | `GET` | `/api/v1/tls` | 활성 TLS 소스, 인증서 경로, SSL 공급자, HSTS 상태, 지원 CA 카탈로그 |
 | `POST` | `/api/v1/tls/renew` | 즉시 인증서 갱신 및 원자적 리로드 강제 실행 |
 | `GET` | `/api/v1/intel` | 위협·AI 크롤러·VPN/Tor 피드 수 (`vpn_detection_enabled`, `vpn_entries`, `vpn_cache_size`, `reputation_cache_size`), 갱신 타임스탬프, 피드별 상태 (`threat`, `ai`, `vpn`) |
@@ -46,12 +46,14 @@ Admin API는 인증 토큰이 없으며 Gymbag 재시작 없이 실시간 라우
 | `POST` | `/api/v1/sites` | 런타임에 웹사이트 추가 (`201 Created`) |
 | `GET` | `/api/v1/sites/{domain}` | 단일 웹사이트 설정 조회 |
 | `PUT` | `/api/v1/sites/{domain}` | 웹사이트 설정 교체 |
-| `PATCH` | `/api/v1/sites/{domain}` | `verify_level`, `protect`, `difficulty`, `clearance_ttl`, `upstreams`, `rate_limit`, `rules`, `remote_rules`, `routes`, `headers`, `mascot`, `clear_mascot`, `rule_sources` 실시간 패치 |
+| `PATCH` | `/api/v1/sites/{domain}` | `verify_level`, `protect`, `difficulty`, `clearance_ttl`, `upstreams`, `rate_limit`, `rules`, `remote_rules`, `routes`, `headers`, `auth`, `clear_auth`, `mascot`, `clear_mascot`, `rule_sources` 실시간 패치 |
 | `DELETE` | `/api/v1/sites/{domain}` | 웹사이트 삭제 (`204 No Content`; SSH와 Minecraft가 모두 꺼진 상태에서 마지막 남은 사이트를 삭제하려 하면 `409 Conflict` 반환) |
 | `GET` | `/api/v1/sites/{domain}/rules` | 웹사이트의 로컬 사용자 지정 규칙 나열 |
 | `POST` | `/api/v1/sites/{domain}/rules` | 사용자 지정 규칙 추가 (`201 Created`) |
 | `PUT` | `/api/v1/sites/{domain}/rules` | 웹사이트의 모든 사용자 지정 규칙 교체 |
 | `DELETE` | `/api/v1/sites/{domain}/rules/{index_or_name}` | 숫자 인덱스 또는 `name`으로 사용자 지정 규칙 삭제 (`204 No Content`) |
+| `GET` | `/api/v1/minecraft/console` | JSON 콘솔 스냅샷(`running`, `pid`, `console_enabled`, `lines`) 또는 실시간 SSE 스트림(`?stream=1` / `Accept: text/event-stream`) 반환, `?since=<seq>` (`Last-Event-ID`) 및 `?limit=<n>` 지원; 비활성 시 `403 console_disabled` 반환 |
+| `POST` | `/api/v1/minecraft/console` | 관리형 Minecraft 서버 콘솔에서 `{"command":"..."}` 실행 (수동 `stop` 후 일시 중지된 경우 `"start"` 지원); 비활성 시 `403 console_disabled`, 중지 상태면 `409 not_running` 반환 |
 
 ### 실시간 완화 예시
 
@@ -84,4 +86,4 @@ Gymbag은 `redis://` 및 `rediss://` URL을 지원하는 순수 Go RESP2 Redis �
 - 고정 윈도우 IP별 속도 제한 (`gymbag:rate:<key>`)
 - SSH 및 Minecraft 브라우저 인증 티켓 (`gymbag:ticket:<token>`)과 IP 인증 기록 (`gymbag:clearance:<service>:<ip>`)
 
-시작 시 Redis에 연결할 수 없으면 경고를 로그에 남기고 64-샤드 인메모리 스토어로 폴백합니다. 바로 띄울 수 있는 Compose 스택은 [Docker & Docker Compose 가이드](/ko/guide/docker)를 참고하세요.
+시작 시 Redis에 연결할 수 없으면 경고를 로그에 남기고 제한된 크기의 64-샤드 인메모리 스토어(만료된 항목과 가장 오래된 챌린지/게이트 티켓 항목을 자동 축출)로 폴백합니다. 바로 띄울 수 있는 Compose 스택은 [Docker, Podman, Daemonless & Apple container 가이드](/ko/guide/docker)를 참고하세요.

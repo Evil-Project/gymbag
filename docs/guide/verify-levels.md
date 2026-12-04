@@ -26,6 +26,8 @@ Gymbag embeds the PoW challenge HTML, SHA-256 browser solver, and three mascot i
   </div>
 </div>
 
+All three mascot states (plus a default image) can be customized globally or per site via `mascot` / `mascot_pensive` / `mascot_happy` / `mascot_reject`, `--mascot*`, `GYMBAG_MASCOT*`, or live Admin API `PATCH` (`mascot` / `clear_mascot`).
+
 ## Multi-Site & Multi-Service Example
 
 ```caddyfile
@@ -118,5 +120,5 @@ curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
 
 - `difficulty` (`1`–`5`, default `4`): Number of leading hex zeros required in the SHA-256 digest (`0000...` at difficulty `4`).
 - `challenge_ttl` (default `300`s / `5m`): Expiry for single-use challenge nonces.
-- `clearance_ttl` / `verify_timeout` (default `86400`s / `24h`): Lifetime of the clearance cookie or TCP IP clearance.
-- `rate_limit` / `rate_window`: Fixed-window per-IP request limiter. Sites default to `240` requests per `60`s; `ssh` and `minecraft` blocks default to `60` attempts per `60`s.
+- `clearance_ttl` / `verify_timeout` (default `86400`s / `24h`): Lifetime of the clearance cookie or TCP IP clearance (Note: `ip_security_action block` outranks an existing clearance cookie while active).
+- `rate_limit` / `rate_window`: Fixed-window per-IP request limiter (IPv6 clients are bucketed per `/64` prefix). Sites default to `240` requests per `60`s; `ssh` and `minecraft` blocks default to `60` attempts per `60`s.

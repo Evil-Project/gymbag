@@ -26,6 +26,8 @@ Gymbag は PoW チャレンジ用 HTML、ブラウザ側 SHA-256 ソルバー、
   </div>
 </div>
 
+3 種類のマスコット状態（およびデフォルト画像）はすべて、`mascot` / `mascot_pensive` / `mascot_happy` / `mascot_reject`、`--mascot*`、`GYMBAG_MASCOT*`、またはライブ Admin API の `PATCH`（`mascot` / `clear_mascot`）によってグローバルまたはサイト単位でカスタマイズできます。
+
 ## マルチサイト・マルチサービス構成例
 
 ```caddyfile
@@ -118,5 +120,5 @@ curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
 
 - `difficulty`（`1`–`5`、デフォルト `4`）: SHA-256 ダイジェスト先頭に要求する 16 進ゼロの桁数（難易度 `4` なら `0000...`）。
 - `challenge_ttl`（デフォルト `300`s / `5m`）: 使い捨てチャレンジナンスの有効期限。
-- `clearance_ttl` / `verify_timeout`（デフォルト `86400`s / `24h`）: クリアランス Cookie または TCP IP クリアランスの有効期間。
-- `rate_limit` / `rate_window`: IP ごとの固定ウィンドウ型レート制限。Web サイトのデフォルトは `60`s あたり `240` リクエスト、`ssh` と `minecraft` ブロックのデフォルトは `60`s あたり `60` 接続です。
+- `clearance_ttl` / `verify_timeout`（デフォルト `86400`s / `24h`）: クリアランス Cookie または TCP IP クリアランスの有効期間（注: 有効な間は `ip_security_action block` が既存のクリアランス Cookie より優先されます）。
+- `rate_limit` / `rate_window`: IP ごとの固定ウィンドウ型レート制限（IPv6 クライアントは `/64` プレフィックス単位で集計されます）。Web サイトのデフォルトは `60`s あたり `240` リクエスト、`ssh` と `minecraft` ブロックのデフォルトは `60`s あたり `60` 接続です。

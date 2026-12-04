@@ -1,6 +1,6 @@
 # Configuración de Servicio del Sistema
 
-`gymbag service` genera, instala, inicia, detiene, reinicia, consulta el estado y elimina servicios en segundo plano del sistema operativo en cuatro sistemas init:
+`gymbag service` genera, instala, inicia, detiene, reinicia, consulta el estado y elimina servicios en segundo plano del sistema operativo en ocho sistemas init y gestores (Linux, macOS y BSD):
 
 | Gestor | SO / Init de destino | Ruta predeterminada de la unidad |
 | :--- | :--- | :--- |
@@ -8,6 +8,10 @@
 | `launchd` | macOS (LaunchDaemons / LaunchAgents) | `/Library/LaunchDaemons/io.gymbag.<name>.plist` (o `~/Library/LaunchAgents/io.gymbag.<name>.plist` con `--user`) |
 | `openrc` | Linux (Alpine, Gentoo, Artix) | `/etc/init.d/<name>` |
 | `supervisor` | Unix / Contenedores (`supervisord`) | `/etc/supervisor/conf.d/<name>.conf` (o `~/.config/supervisor/conf.d/<name>.conf` con `--user`) |
+| `freebsd-rc` | FreeBSD / DragonFly BSD (`rc.d` + `sysrc`) | `/usr/local/etc/rc.d/<name>` |
+| `openbsd-rc` | OpenBSD (`rc.d` + `rcctl`) | `/etc/rc.d/<name>` |
+| `netbsd-rc` | NetBSD (`rc.d` + `/etc/rc.conf`) | `/etc/rc.d/<name>` |
+| `quadlet` | Linux (Podman Quadlet + `systemd`) | `/etc/containers/systemd/<name>.container` (o `~/.config/containers/systemd/<name>.container` con `--user`) |
 
 ## Flujo de servicio en dos comandos
 
@@ -71,7 +75,7 @@ sudo systemctl enable --now gymbag
 
 ## Módulo de NixOS (`services.gymbag`)
 
-En NixOS, importa `nixosModules.default` desde el flake:
+En NixOS, puedes importar `nixosModules.default` desde el flake (o importar `nix/module.nix` directamente sin flakes) y opcionalmente aplicar `overlays.default`:
 
 ```nix
 {
@@ -86,12 +90,26 @@ En NixOS, importa `nixosModules.default` desde el flake:
           services.gymbag = {
             enable = true;
             openFirewall = true;
+            sshPort = 22;
+            minecraftPort = 25565;
+            verifyPort = 8443;
+            checkConfig = true;
+            # Elige UNA opción entre configText, settings (JSON) o configFile:
             configText = ''
               app.example.com {
                   reverse_proxy http://127.0.0.1:3000
                   verify 3
               }
             '';
+            # O ajustes declarativos Nix JSON:
+            # settings = {
+            #   sites = [
+            #     { domain = "app.example.com"; upstreams = [ "http://127.0.0.1:3000" ]; waf.verify_level = 3; }
+            #   ];
+            # };
+            environment = {
+              GYMBAG_VPN_DETECTION = "on";
+            };
           };
         }
       ];
@@ -100,7 +118,9 @@ En NixOS, importa `nixosModules.default` desde el flake:
 }
 ```
 
-El módulo ejecuta Gymbag con `DynamicUser = true`, `StateDirectory = "gymbag"` y `CAP_NET_BIND_SERVICE` para que los puertos `80` y `443` funcionen sin root.
+- Se ejecuta por defecto con `DynamicUser = true` y sandboxing endurecido de systemd (`dataDir = "/var/lib/gymbag"`, `GYMBAG_CERT_DIR = "/var/lib/gymbag/certs"`, `CAP_NET_BIND_SERVICE`), o define `services.gymbag.user = "gymbag"` para usar una cuenta de sistema persistente.
+- Compila sin flakes mediante `nix-build` (`default.nix`) o importa `./nix/module.nix` directamente en `configuration.nix`.
+- Genera un archivo tarball de imagen OCI reproducible en Linux con `nix build .#ociImage` (`dockerTools.buildLayeredImage`).
 
 ## Renderizar archivos de unidad entre plataformas (`render`)
 
@@ -115,7 +135,7 @@ El módulo ejecuta Gymbag con `DynamicUser = true`, `StateDirectory = "gymbag"` 
 
 | Flag | Descripción |
 | :--- | :--- |
-| `-t`, `--type <mgr>` | `auto` (por defecto), `systemd`, `launchd`, `openrc` o `supervisor` |
+| `-t`, `--type <mgr>` | `auto` (por defecto), `systemd`, `launchd`, `openrc`, `supervisor`, `freebsd-rc`, `openbsd-rc`, `netbsd-rc` o `quadlet` |
 | `-n`, `--name <name>` | Nombre del servicio (por defecto `gymbag`) |
 | `--label <id>` | Etiqueta de `launchd` (por defecto `io.gymbag.<name>`) |
 | `-c`, `--config <path>` | Ruta a `gymbag.json`, `Gymbagfile` o `Caddyfile` |
@@ -126,6 +146,7 @@ El módulo ejecuta Gymbag con `DynamicUser = true`, `StateDirectory = "gymbag"` 
 | `-o`, `--output <path>` | Sobrescribir la ruta destino de unidad/plist/script |
 | `--service-user <user>` | Usuario del SO para servicio de sistema |
 | `--service-group <grp>` | Grupo del SO para servicio de sistema |
+| `--image <ref>` | Imagen de contenedor para servicios `quadlet` (por defecto `ghcr.io/evil-project/gymbag:latest`) |
 | `--user` / `--system` | Forzar ámbito de usuario o de sistema |
 | `--watch` | Pasar `--watch` a `gymbag run` (por defecto `true`) |
 | `--enable` | Activar el servicio en el arranque durante `install` (por defecto `true`) |

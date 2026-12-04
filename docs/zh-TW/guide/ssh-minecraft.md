@@ -2,7 +2,7 @@
 
 除了 HTTP/HTTPS 之外，Gymbag 也能為 OpenSSH 與 Minecraft Java 版加上同一套 SHA-256 工作量證明挑戰、速率限制器、IP 威脅情資、VPN/代理/Tor 偵測與自訂規則保護。
 
-Gymbag 不會要求用戶端在 SSH 或 Minecraft 封包內直接計算工作量證明，而是發放一個簡短、方便手動輸入的一次性 HTTPS 連結（`/v/<token>`，由 8 個不易混淆的小寫字元組成，比對時不分大小寫）：SSH 會在斷線畫面印出該連結；Minecraft 1.20.5+ 則會把未驗證玩家放進一個純記憶體的微型空世界（不會在磁碟寫入任何世界檔案），於遊戲內聊天室傳送可點擊的連結，並在驗證完成後透過 `Transfer` 封包自動將玩家導回真正的伺服器（舊版用戶端則改以斷線畫面顯示）。使用者只要在瀏覽器開啟連結並完成解題，Gymbag 就會在 `clearance_ttl`（預設 `24h`）期間放行該 IP，後續連線皆會透過原始 TCP 轉發直通後端。
+Gymbag 不會要求用戶端在 SSH 或 Minecraft 封包內直接計算工作量證明，而是發放一個簡短、方便手動輸入的一次性 HTTPS 連結（`/v/<token>`，由 8 個不易混淆的小寫字元組成，比對時不分大小寫）：SSH 會在斷線畫面印出該連結；Minecraft `1.13`–`26.3` 則會把未驗證玩家放進一個純記憶體的微型空世界（不會在磁碟寫入任何世界檔案），並於遊戲內聊天室傳送可點擊的連結（`1.20.5+` 在驗證完成後會透過 `Transfer` 封包自動將玩家導回真正的伺服器；`1.13`–`1.20.4` 會提示玩家重新連線；`1.13` 之前的舊版用戶端則改以斷線畫面顯示）。使用者只要在瀏覽器開啟連結並完成解題，Gymbag 就會在 `clearance_ttl`（預設 `24h`）期間放行該 IP，後續連線皆會透過原始 TCP 轉發直通後端。
 
 ## SSH 防護
 
@@ -53,10 +53,10 @@ sudo ./gymbag init -t ssh --ssh-upstream 127.0.0.1:2222
 
 ### 在 Gymbag 中整合 Minecraft 伺服器主控台（`minecraft.console`）
 
-透過 `server_jar` 啟動伺服器時，只要設定 `console on`（Gymbagfile）、`"console": true`（JSON）、`--mc-console` 或 `GYMBAG_MC_CONSOLE=on`，就能直接在 Gymbag 中操作 Minecraft 主控台：
+透過 `server_jar` 啟動伺服器時，只要在互動式終端機（TTY）中執行 Gymbag，前景主控台輸入便會自動啟用，除非您明確關閉它（`console off`、`"console": false` 或 `GYMBAG_MC_CONSOLE=off`）。若設定 `console on`（Gymbagfile）、`"console": true`（JSON）、`--mc-console` 或 `GYMBAG_MC_CONSOLE=on`，還會同時啟用 `gymbag console` 與 `/api/v1/minecraft/console` 的遠端主控台端點：
 
 ```bash
-# 在 init 時啟用互動式主控台（設定 server_jar 時互動式精靈也會詢問）
+# 在 init 時啟用互動式主控台（啟用主控台時預設會同時開啟本機 Admin API）
 ./gymbag init -t minecraft --server-jar /srv/mc/paper.jar --mc-console --admin 127.0.0.1:2019
 
 # 在前景執行 Gymbag，直接查看 Minecraft stdout/stderr 並由 stdin 輸入指令
@@ -68,8 +68,10 @@ sudo ./gymbag init -t ssh --ssh-upstream 127.0.0.1:2222
 ./gymbag console --no-stream --tail 100
 ```
 
+- Gymbag 會在獨立的工作階段（Unix 上使用 `Setsid`）中隔離 Java 子處理程序，並於前方加上 `-Dterminal.jline=false -Djline.terminal=jline.UnsupportedTerminal`（除非 `jvm_args` 中另有覆寫），使 JLine 不會搶佔 `/dev/tty`，並確保管線化主控台指令能在 Paper、Purpur、Spigot 與 Vanilla 上穩定運作。
+- 即使設定為 `protect off`（未開啟驗證入口），託管的 `server_jar` 啟動與主控台轉發依然會正常運作。
 - 在主控台內輸入 `stop`（或 `/stop`）會乾淨地停止 Minecraft 子處理程序，不會觸發 `auto_restart` 重啟迴圈；輸入 `start`（或對 `/api/v1/minecraft/console` 發送 POST `{"command":"start"}`）即可在不重啟 Gymbag 的情況下重新啟動伺服器。
-- 當 `console` 為 `false`（預設值）時，`/api/v1/minecraft/console` 會回傳 `403 console_disabled`。
+- 當 `console` 為 `false`（在非 TTY／背景服務執行時為預設值）時，`/api/v1/minecraft/console` 會回傳 `403 console_disabled`。
 
 若你已經透過其他方式（systemd、tmux、screen、Pterodactyl）執行 Minecraft 伺服器，只需將 `init` 指向其 `server.properties` 即可：
 
@@ -90,9 +92,9 @@ sudo ./gymbag init -t ssh --ssh-upstream 127.0.0.1:2222
 ### Minecraft 流量處理方式
 
 - **Server List Ping 透傳**：無論是現代狀態交握（`nextState == 1`）還是舊版 1.6 Ping（`0xFE`），除非被規則或 `ip_security_action block` 硬性封鎖，否則都會直接轉發給上游伺服器。伺服器的 MOTD、圖示與線上人數顯示皆可正常運作。
-- **登入與 Transfer 閘門（`nextState == 2` / `3`）**：Gymbag 會檢查交握與 Login Start 的玩家名稱。無效的協定版本（`<= 0`）、格式異常的登入封包、無效的玩家名稱（空白、超過 32 字元或包含控制字元）、威脅情資 IP 與 VPN/代理/Tor IP 在等級 `1` 與 `3` 皆會被視為可疑連線。
-- **純記憶體空世界驗證與自動傳送（1.20.5+）**：對於支援的現代 Java 版用戶端（`1.20.5`–`26.1`），Gymbag 會先將未驗證的玩家傳送至一個極小的純記憶體空世界（磁碟上不會建立任何世界檔案），站在一個小型石頭出生平台上，並直接在遊戲內聊天室發送可點擊的驗證連結。玩家在瀏覽器完成驗證後，Gymbag 會發送 Minecraft `Transfer` 封包自動將玩家導向真正的伺服器（並透明地將 `nextState=3` 改寫為 `2`，確保即使上游設定 `accepts-transfers=false` 也能正常接受連線）。
-- **斷線提示備援（舊版或自訂用戶端）**：低於 `1.20.5` 的用戶端、未知的未來協定版本，或拒絕內建 known packs 的用戶端，會在 **「Connection Lost」** 對話框中收到 Minecraft Login/Configuration Disconnect 封包，顯示可點擊複製至剪貼簿的驗證網址（1.21.5+ 使用 `click_event`/`hover_event`，1.21.4 及更舊版本使用 `clickEvent`/`hoverEvent`）。
+- **登入與 Transfer 閘門（`nextState == 2` / `3`）**：Gymbag 會檢查交握與 Login Start 的玩家名稱，並在發放任何驗證連結前，先依據速率限制、自訂規則與威脅情資評估格式異常的交握封包。無效的協定版本（`<= 0`）、格式異常的登入封包、無效的玩家名稱（空白、超過 32 字元或包含控制字元）、威脅情資 IP 與 VPN/代理/Tor IP 在等級 `1` 與 `3` 皆會被視為可疑連線。
+- **純記憶體空世界驗證與自動傳送（`1.13`–`26.3`）**：對於 `1.13` 至 `26.3` 的 Minecraft Java 版用戶端，Gymbag 會先將未驗證的玩家傳送至一個極小的純記憶體空世界（磁碟上不會建立任何世界檔案），站在一個小型石頭出生平台上，並直接在遊戲內聊天室發送可點擊的驗證連結。玩家在瀏覽器完成驗證後，`1.20.5`–`26.3` 用戶端會收到 Minecraft `Transfer` 封包並自動導向真正的伺服器（並透明地將 `nextState=3` 改寫為 `2`，確保即使上游設定 `accepts-transfers=false` 也能正常接受連線）；而 `1.13`–`1.20.4` 用戶端則會在聊天室收到確認通知，提示玩家重新連線。
+- **斷線提示備援（`1.13` 以前或自訂用戶端）**：低於 `1.13` 的用戶端、未知的未來協定版本，或拒絕內建 known packs 的用戶端，會在 **「Connection Lost」** 對話框中收到 Minecraft Login/Configuration Disconnect 封包，顯示可點擊複製至剪貼簿的驗證網址（1.21.5+ 使用 `click_event`/`hover_event`，1.21.4 及更舊版本使用 `clickEvent`/`hoverEvent`）。
 
 ## 同時執行 HTTP、SSH 與 Minecraft
 

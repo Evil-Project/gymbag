@@ -19,8 +19,11 @@ gymbag
 # 明示的に設定を指定し、編集時にホットリロードして起動（2秒間隔でポーリング）
 gymbag run --config Gymbagfile --watch
 
-# OS サービスを管理 (systemd, launchd, openrc, supervisor)
+# OS サービスを管理 (systemd, launchd, openrc, supervisor, freebsd-rc, openbsd-rc, netbsd-rc, quadlet)
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
+
+# 管理対象 Minecraft サーバーコンソールに対話接続またはコマンドを送信
+gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--cmd "..."] [--tail 200] [--no-stream]
 
 # サイト、ルート、グローバル設定、設定変換を管理
 gymbag config <list|show|add|update|remove|site|route|set|unset|convert> [flags]
@@ -63,6 +66,7 @@ gymbag version
 | `--admin <addr>` | ローカル REST Admin API を有効化（`127.0.0.1:2019` または `off`） |
 | `--http-port <port>` | HTTP リダイレクト＆ACME HTTP-01 ポート（デフォルト `80`） |
 | `--https-port <port>` | HTTPS ゲートウェイポート（デフォルト `443`） |
+| `--mc-console` | 管理対象 Minecraft サーバーのコンソールを Gymbag フォアグラウンドと Admin API に統合（別名 `--minecraft-console`） |
 | `--watch` | 設定ファイルの変更を監視してホットリロード（`run` / デフォルトのみ） |
 
 ## 設定管理（`gymbag config`）
@@ -84,11 +88,11 @@ gymbag config convert -c /etc/nginx/nginx.conf -o gymbag.json --format json
 | サブコマンド | 説明 |
 | :--- | :--- |
 | `list` / `show` | サイト＆TCP サービス一覧を表示 / 整形済み設定を出力（`--format json\|gymbagfile`） |
-| `add` | サイトを追加: `-d`, `-u`, `-l`, `--difficulty`, `--verify-timeout`, `--no-protect`, `--no-default-rules`, `--cert`, `--key`, `--root`, `--browse`, `--fallback`, `--respond`, `--status`, `--redir`, `--code`, `--header Name=Value\|-Name`, `-f` |
-| `update` | サイトを更新: `-d`, `-u`, `-l`, `--difficulty`, `--verify-timeout`, `--protect on\|off`, `--default-rules on\|off`, `--cert`, `--key`, `--clear-tls`, `--header`, `--remove-header` |
+| `add` | サイトを追加: `-d`, `-u`, `-l`, `--difficulty`, `--verify-timeout`, `--authelia`, `--authelia-uri`, `--authelia-portal`, `--no-protect`, `--no-default-rules`, `--cert`, `--key`, `--root`, `--browse`, `--fallback`, `--respond`, `--status`, `--redir`, `--code`, `--header Name=Value\|-Name`, `-f` |
+| `update` | サイトを更新: `-d`, `-u`, `-l`, `--difficulty`, `--verify-timeout`, `--authelia`, `--authelia-uri`, `--authelia-portal`, `--clear-authelia`, `--protect on\|off`, `--default-rules on\|off`, `--cert`, `--key`, `--clear-tls`, `--header`, `--remove-header` |
 | `remove` | サイトを削除（`-d`） |
 | `route list\|add\|update\|remove` | パスルートを管理: `-d`, `--path`, `--strip-prefix`, `-u`, `--root`, `--browse`, `--fallback`, `--respond`, `--status`, `--redir`, `--code`, `--header`, `--index` |
-| `set <key> <value>` / `unset <key>` | グローバルキーを設定またはリセット（`email`, `ssl_provider`, `http_port`, `https_port`, `bind`, `admin`, `cert_dir`, `redis`, `ip_security`, `ip_security_action`, `ip_reputation`, `ai_ip_list`, `intel_refresh`, `remote_rules_refresh`, `rules_watch_interval`, `verify_timeout`, `auto_hosts`, `hsts`, `eab_kid`, `eab_hmac_key`） |
+| `set <key> <value>` / `unset <key>` | グローバルキーを設定またはリセット（`email`, `ssl_provider`, `http_port`, `https_port`, `bind`, `admin`, `cert_dir`, `redis`, `ip_security`, `ip_security_action`, `ip_reputation`, `ai_ip_list`, `intel_refresh`, `remote_rules_refresh`, `rules_watch_interval`, `verify_timeout`, `auto_hosts`, `hsts`, `eab_kid`, `eab_hmac_key`, `authelia`, `authelia_uri`, `authelia_portal`, `mc_console`） |
 | `convert` | nginx、Apache、Caddyfile、Gymbagfile、または JSON を変換: `-c <in>`, `-o <out>`, `--format json\|gymbagfile`, `-f` |
 
 ## ルールセット管理（`gymbag ruleset`）
@@ -151,7 +155,9 @@ gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bo
 | `GYMBAG_MC_ENABLED` / `GYMBAG_MC_PORT` / `GYMBAG_MC_UPSTREAM` | Minecraft 保護を有効化（デフォルト `25565`）してバックエンド宛先を設定（`GYMBAG_MINECRAFT_*` 別名も可） |
 | `GYMBAG_MC_SERVER_JAR` / `GYMBAG_MC_JAVA` | Minecraft `server.jar` のパス（自動選択した Java でサーバーを自動起動；別名 `GYMBAG_MC_JAR`）と Java バイナリ上書き（別名 `GYMBAG_MC_JAVA_PATH`） |
 | `GYMBAG_MC_JVM_ARGS` / `GYMBAG_MC_WORK_DIR` / `GYMBAG_MC_AUTO_RESTART` | スペース区切りの JVM フラグ、Minecraft 作業ディレクトリ、クラッシュ時自動再起動の切替（`true`/`false`、デフォルト `true`） |
+| `GYMBAG_MC_CONSOLE` | 管理対象 Minecraft サーバーのコンソールを Gymbag フォアグラウンドと Admin API に統合（`on`/`off`、別名 `GYMBAG_MINECRAFT_CONSOLE`） |
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft 検証レベル（`0`–`3` または `off`）と保護の切替（`on`/`off`） |
+| `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | グローバル Authelia フォワード認証 URL とログインポータルリダイレクト URL（`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`） |
 | `GYMBAG_REDIS_URL` | Redis URL（`redis://` または `rediss://`） |
 | `GYMBAG_MASCOT` | グローバルマスコット画像のパス、ディレクトリ、または `http(s)://` URL（状態別の上書きには `GYMBAG_MASCOT_PENSIVE`、`GYMBAG_MASCOT_HAPPY`、`GYMBAG_MASCOT_REJECT`） |
 | `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC クリアランスシークレットと Admin REST API 待受アドレス（`127.0.0.1:2019` または `off`） |
