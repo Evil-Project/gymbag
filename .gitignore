@@ -16,3 +16,14 @@ key.pem
 
 # Snyk Code local scan cache
 .dccache
+
+# Local AI-agent tooling config (machine-specific paths, not project source)
+.mcp.json
+apm.yml
+gaal.yaml
+.claude/
+.codex/
+.cursor/
+.gemini/
+.opencode/
+.agents/
