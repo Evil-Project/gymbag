@@ -1586,7 +1586,7 @@ func TestRuntimeAllInOneHTTPSSHAndMinecraft(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial MC proxy: %v", err)
 	}
-	_, _ = mcConn.Write(makeMCHandshake(765, "mc.example.com", uint16(mcPort), 2))
+	_, _ = mcConn.Write(makeMCHandshake(340, "mc.example.com", uint16(mcPort), 2))
 	_, _ = mcConn.Write(makeMCLoginStart("Steve"))
 	pid, payload, _, err := tcpguard.ReadMCPacket(mcConn, 8192)
 	_ = mcConn.Close()
@@ -1608,7 +1608,7 @@ func TestRuntimeAllInOneHTTPSSHAndMinecraft(t *testing.T) {
 		t.Fatalf("redial MC proxy: %v", err)
 	}
 	defer mcConn2.Close()
-	_, _ = mcConn2.Write(makeMCHandshake(765, "mc.example.com", uint16(mcPort), 2))
+	_, _ = mcConn2.Write(makeMCHandshake(340, "mc.example.com", uint16(mcPort), 2))
 	_, _ = mcConn2.Write(makeMCLoginStart("Steve"))
 	mcOut := make([]byte, 32)
 	mn, err := mcConn2.Read(mcOut)

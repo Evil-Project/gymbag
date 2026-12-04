@@ -368,60 +368,64 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 		mcProxy             *tcpguard.MinecraftProxy
 		mcServer            *mcserver.Manager
 	)
-	if cfg.NeedsVerifyServer() {
+	if cfg.NeedsVerifyServer() || cfg.SSHEnabled() || cfg.MinecraftEnabled() {
 		gateStore, ok := st.(store.GateStore)
 		if !ok {
 			memFallback := store.NewMemoryStore()
 			gateStore = memFallback
 			fallbackGateStore = memFallback
 		}
-		if len(opts.ServerIPs) > 0 {
-			for _, candidate := range opts.ServerIPs {
-				trimmed := strings.TrimSpace(candidate)
-				if trimmed == "" {
-					continue
-				}
-				localIPs = append(localIPs, trimmed)
-				if detectedPublicIP == "" {
-					if addr, pErr := netip.ParseAddr(trimmed); pErr == nil {
-						addr = addr.Unmap()
-						if !addr.IsLoopback() && !addr.IsPrivate() && !addr.IsLinkLocalUnicast() && !addr.IsUnspecified() {
-							detectedPublicIP = addr.String()
+		if cfg.NeedsVerifyServer() {
+			if len(opts.ServerIPs) > 0 {
+				for _, candidate := range opts.ServerIPs {
+					trimmed := strings.TrimSpace(candidate)
+					if trimmed == "" {
+						continue
+					}
+					localIPs = append(localIPs, trimmed)
+					if detectedPublicIP == "" {
+						if addr, pErr := netip.ParseAddr(trimmed); pErr == nil {
+							addr = addr.Unmap()
+							if !addr.IsLoopback() && !addr.IsPrivate() && !addr.IsLinkLocalUnicast() && !addr.IsUnspecified() {
+								detectedPublicIP = addr.String()
+							}
 						}
 					}
 				}
-			}
-			if detectedPublicIP == "" && len(localIPs) > 0 {
-				detectedPublicIP = localIPs[0]
-			}
-		} else {
-			var probeClient *http.Client
-			if !opts.DisablePublicIPProbe {
-				if opts.ACMEHTTP != nil {
-					probeClient = opts.ACMEHTTP
-				} else {
-					probeClient = &http.Client{Timeout: 2 * time.Second}
+				if detectedPublicIP == "" && len(localIPs) > 0 {
+					detectedPublicIP = localIPs[0]
 				}
+			} else {
+				var probeClient *http.Client
+				if !opts.DisablePublicIPProbe {
+					if opts.ACMEHTTP != nil {
+						probeClient = opts.ACMEHTTP
+					} else {
+						probeClient = &http.Client{Timeout: 2 * time.Second}
+					}
+				}
+				detectedPublicIP, localIPs = tcpguard.DetectServerIPs(ctx, probeClient)
 			}
-			detectedPublicIP, localIPs = tcpguard.DetectServerIPs(ctx, probeClient)
-		}
 
-		verifyTargets := tcpguard.VerifyCertTargets(cfg.Verify, detectedPublicIP, localIPs)
-		verifyProviderChain = newDynamicProviderChain(tlsmanager.BuildVerifyProviders(cfg, verifyTargets, board, acmeClient))
-		verifyCertMgr = tlsmanager.NewManager([]tlsmanager.Provider{verifyProviderChain})
-		verifyPortal = tcpguard.NewVerifyPortal(gateStore, challenges, board, trustedNets)
-		verifyPortal.SetMascot(globalMascot, assetStore)
+			verifyTargets := tcpguard.VerifyCertTargets(cfg.Verify, detectedPublicIP, localIPs)
+			verifyProviderChain = newDynamicProviderChain(tlsmanager.BuildVerifyProviders(cfg, verifyTargets, board, acmeClient))
+			verifyCertMgr = tlsmanager.NewManager([]tlsmanager.Provider{verifyProviderChain})
+			verifyPortal = tcpguard.NewVerifyPortal(gateStore, challenges, board, trustedNets)
+			verifyPortal.SetMascot(globalMascot, assetStore)
+		}
 
 		if cfg.SSHEnabled() {
 			sshProxy = tcpguard.NewSSHProxy(*cfg.SSH, cfg.Verify, cfg.Defaults.Rules, cfg.Intel.IPSecurityAction, st, gateStore, intelMgr, detectedPublicIP, logger)
 		}
 		if cfg.MinecraftEnabled() {
 			mcProxy = tcpguard.NewMinecraftProxy(*cfg.Minecraft, cfg.Verify, cfg.Defaults.Rules, cfg.Intel.IPSecurityAction, st, gateStore, intelMgr, detectedPublicIP, logger)
-			verifyPortal.SetOnCleared(func(service, clientIP string) {
-				if service == "minecraft" && mcProxy != nil {
-					mcProxy.NotifyCleared(clientIP)
-				}
-			})
+			if verifyPortal != nil {
+				verifyPortal.SetOnCleared(func(service, clientIP string) {
+					if service == "minecraft" && mcProxy != nil {
+						mcProxy.NotifyCleared(clientIP)
+					}
+				})
+			}
 			if cfg.Minecraft.ServerJar != "" {
 				mcOpts := mcserver.Options{
 					BaseDir:    cfg.BaseDir,
