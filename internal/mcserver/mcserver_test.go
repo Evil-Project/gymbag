@@ -566,3 +566,19 @@ func TestManagerInteractiveConsoleBufferStreamAndManualStop(t *testing.T) {
 		t.Fatalf("expected 'start' via console stdin to relaunch Minecraft server, status=%+v", mgr.Status())
 	}
 }
+
+func TestBuildArgsDisablesJLineUnlessOverridden(t *testing.T) {
+	m := &Manager{cfg: config.MinecraftConfig{JVMArgs: []string{"-Xmx2G"}}}
+	got := m.buildArgs("/srv/paper.jar")
+	want := []string{"-Dterminal.jline=false", "-Djline.terminal=jline.UnsupportedTerminal", "-Xmx2G", "-jar", "/srv/paper.jar", "nogui"}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("buildArgs() = %v, want %v", got, want)
+	}
+
+	mOverride := &Manager{cfg: config.MinecraftConfig{JVMArgs: []string{"-Dterminal.jline=true", "-Djline.terminal=auto"}}}
+	gotOverride := mOverride.buildArgs("/srv/paper.jar")
+	wantOverride := []string{"-Dterminal.jline=true", "-Djline.terminal=auto", "-jar", "/srv/paper.jar", "nogui"}
+	if strings.Join(gotOverride, "\x00") != strings.Join(wantOverride, "\x00") {
+		t.Fatalf("buildArgs(override) = %v, want %v", gotOverride, wantOverride)
+	}
+}

@@ -248,6 +248,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.mu.Unlock()
 
 	if startConsoleInput {
+		m.recordConsoleLine("system", "[gymbag] Interactive Minecraft console active. Type server commands directly (or 'stop' / 'start').")
 		go m.readConsoleInput(runCtx, m.opts.ConsoleIn)
 	}
 	go m.supervise(runCtx, sel.Java.Path, absJar, done)
@@ -374,8 +375,25 @@ func (m *Manager) supervise(ctx context.Context, javaPath, absJar string, done c
 	}
 }
 
+func hasJVMFlagPrefix(jvmArgs []string, prefix string) bool {
+	for _, arg := range jvmArgs {
+		if strings.HasPrefix(arg, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) buildArgs(absJar string) []string {
-	args := make([]string, 0, len(m.cfg.JVMArgs)+2+max(1, len(m.cfg.ServerArgs)))
+	extraFlags := make([]string, 0, 2)
+	if !hasJVMFlagPrefix(m.cfg.JVMArgs, "-Dterminal.jline=") {
+		extraFlags = append(extraFlags, "-Dterminal.jline=false")
+	}
+	if !hasJVMFlagPrefix(m.cfg.JVMArgs, "-Djline.terminal=") {
+		extraFlags = append(extraFlags, "-Djline.terminal=jline.UnsupportedTerminal")
+	}
+	args := make([]string, 0, len(extraFlags)+len(m.cfg.JVMArgs)+2+max(1, len(m.cfg.ServerArgs)))
+	args = append(args, extraFlags...)
 	args = append(args, m.cfg.JVMArgs...)
 	args = append(args, "-jar", absJar)
 	if len(m.cfg.ServerArgs) > 0 {
@@ -393,6 +411,7 @@ func (m *Manager) runOnce(ctx context.Context, javaPath string, args []string) (
 	} else {
 		cmd = exec.Command(javaPath, args...)
 	}
+	configureChildProcess(cmd)
 	if cmd.Dir == "" && m.workDir != "" {
 		cmd.Dir = m.workDir
 	}

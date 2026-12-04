@@ -306,6 +306,7 @@ func LoadWithEnv(opts LoadOptions, getenv func(string) string) (Config, error) {
 	applyMascotOverrides(&cfg.Mascot, opts.Mascot, opts.MascotPensive, opts.MascotHappy, opts.MascotReject)
 	if opts.MCConsole != nil && cfg.Minecraft != nil {
 		cfg.Minecraft.Console = *opts.MCConsole
+		cfg.Minecraft.ConsoleExplicit = true
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -961,6 +962,7 @@ func applyMinecraftEnv(cfg *Config, getenv func(string) string) (bool, error) {
 			return false, err
 		}
 		cfg.Minecraft.Console = b
+		cfg.Minecraft.ConsoleExplicit = true
 	}
 	if rawVerify != "" {
 		lvl, prot, err := ParseVerifyLevel(rawVerify)

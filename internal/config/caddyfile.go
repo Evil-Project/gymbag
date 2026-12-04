@@ -2279,6 +2279,7 @@ type tcpBlockFields struct {
 	workDir          string
 	autoRestart      *bool
 	console          bool
+	consoleExplicit  bool
 	protect          bool
 	waf              SiteWAFConfig
 	verifyURL        string
@@ -2424,6 +2425,7 @@ func parseTCPServiceBlock(block *parsedBlock, service string, defaultPort int, s
 			if service != "minecraft" {
 				return out, fmt.Errorf("%s is only valid inside minecraft block", dname)
 			}
+			out.consoleExplicit = true
 			if len(args) == 0 {
 				out.console = true
 			} else if len(args) == 1 {
@@ -2510,6 +2512,7 @@ func parseMinecraftBlock(block *parsedBlock, st *parseState) (MinecraftConfig, e
 		WorkDir:          f.workDir,
 		AutoRestart:      f.autoRestart,
 		Console:          f.console,
+		ConsoleExplicit:  f.consoleExplicit,
 		Protect:          f.protect,
 		VerifyLevel:      f.waf.VerifyLevel,
 		Difficulty:       f.waf.Difficulty,

@@ -909,7 +909,12 @@ func runInitWizard(
 	}
 
 	if opts.AdminAddr == "" {
-		enableAdmin, err := promptYesNo(r, out, "Enable local Admin API on 127.0.0.1:2019?", false)
+		defaultAdmin := opts.Minecraft != nil && opts.Minecraft.Console
+		prompt := "Enable local Admin API on 127.0.0.1:2019?"
+		if defaultAdmin {
+			prompt = "Enable local Admin API on 127.0.0.1:2019 (recommended for gymbag console)?"
+		}
+		enableAdmin, err := promptYesNo(r, out, prompt, defaultAdmin)
 		if err != nil {
 			return "", err
 		}

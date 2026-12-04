@@ -312,3 +312,43 @@ minecraft {
 		t.Fatalf("expected GenerateConfig to copy Console=true, got %+v", genCfg.Minecraft)
 	}
 }
+
+func TestMinecraftConsoleExplicitTracking(t *testing.T) {
+	omittedCfg, err := ParseCaddyfile("minecraft {\n\tupstream 127.0.0.1:25566\n\tserver_jar paper.jar\n}\n")
+	if err != nil {
+		t.Fatalf("ParseCaddyfile(omitted) failed: %v", err)
+	}
+	if omittedCfg.Minecraft.Console || omittedCfg.Minecraft.ConsoleExplicit {
+		t.Fatalf("expected Console=false and ConsoleExplicit=false when omitted, got %+v", omittedCfg.Minecraft)
+	}
+
+	offCfg, err := ParseCaddyfile("minecraft {\n\tupstream 127.0.0.1:25566\n\tconsole off\n}\n")
+	if err != nil {
+		t.Fatalf("ParseCaddyfile(console off) failed: %v", err)
+	}
+	if offCfg.Minecraft.Console || !offCfg.Minecraft.ConsoleExplicit {
+		t.Fatalf("expected Console=false and ConsoleExplicit=true for console off, got %+v", offCfg.Minecraft)
+	}
+
+	var jsonMC MinecraftConfig
+	if err := json.Unmarshal([]byte(`{"upstream":"127.0.0.1:25566","console":false}`), &jsonMC); err != nil {
+		t.Fatalf("Unmarshal(console:false) failed: %v", err)
+	}
+	if jsonMC.Console || !jsonMC.ConsoleExplicit {
+		t.Fatalf("expected Console=false and ConsoleExplicit=true for JSON console:false, got %+v", jsonMC)
+	}
+
+	envCfg := Config{Minecraft: &MinecraftConfig{Enabled: true, Upstream: "127.0.0.1:25566"}}
+	changed, err := applyMinecraftEnv(&envCfg, func(k string) string {
+		if k == "GYMBAG_MC_CONSOLE" {
+			return "false"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("applyMinecraftEnv failed: %v", err)
+	}
+	if !changed || envCfg.Minecraft.Console || !envCfg.Minecraft.ConsoleExplicit {
+		t.Fatalf("expected changed=true, Console=false, ConsoleExplicit=true, got changed=%v cfg=%+v", changed, envCfg.Minecraft)
+	}
+}

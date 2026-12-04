@@ -525,7 +525,22 @@ func runFmt(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+func isTerminalReader(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	if !ok || f == nil {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
+}
+
 func serveWithSignals(cfg config.Config, watchPath string, watch bool, opts config.LoadOptions, sslProvider string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if cfg.Minecraft != nil && cfg.Minecraft.Enabled && cfg.Minecraft.ServerJar != "" && !cfg.Minecraft.Console && !cfg.Minecraft.ConsoleExplicit && isTerminalReader(stdin) {
+		cfg.Minecraft.Console = true
+	}
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

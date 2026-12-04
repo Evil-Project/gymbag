@@ -244,6 +244,7 @@ type MinecraftConfig struct {
 	WorkDir          string       `json:"work_dir,omitempty"`
 	AutoRestart      *bool        `json:"auto_restart,omitempty"`
 	Console          bool         `json:"console,omitempty"`
+	ConsoleExplicit  bool         `json:"-"`
 	Protect          bool         `json:"protect"`
 	VerifyLevel      VerifyLevel  `json:"verify_level"`
 	Difficulty       int          `json:"difficulty,omitempty"`
@@ -315,7 +316,16 @@ func (m *MinecraftConfig) UnmarshalJSON(data []byte) error {
 	type mcAlias MinecraftConfig
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	return dec.Decode((*mcAlias)(m))
+	if err := dec.Decode((*mcAlias)(m)); err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err == nil {
+		if _, ok := raw["console"]; ok {
+			m.ConsoleExplicit = true
+		}
+	}
+	return nil
 }
 
 // Validate normalizes and validates MinecraftConfig.
