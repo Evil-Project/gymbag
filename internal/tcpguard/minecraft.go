@@ -143,6 +143,24 @@ func BuildVerifyDisconnectJSONForProtocol(verifyURL, username string, protoVer i
 			"action": "show_text",
 			"value":  map[string]any{"text": "Click to copy verification link"},
 		}
+	} else if protoVer > 0 && protoVer <= 498 {
+		linkComp["clickEvent"] = map[string]any{
+			"action": "open_url",
+			"value":  verifyURL,
+		}
+		linkComp["hoverEvent"] = map[string]any{
+			"action": "show_text",
+			"value":  map[string]any{"text": "Click to open verification page"},
+		}
+	} else if protoVer > 0 && protoVer <= 578 {
+		linkComp["clickEvent"] = map[string]any{
+			"action": "copy_to_clipboard",
+			"value":  verifyURL,
+		}
+		linkComp["hoverEvent"] = map[string]any{
+			"action": "show_text",
+			"value":  map[string]any{"text": "Click to copy verification link"},
+		}
 	} else {
 		linkComp["clickEvent"] = map[string]any{
 			"action": "copy_to_clipboard",
@@ -202,8 +220,9 @@ const (
 )
 
 // MinecraftProxy protects a Minecraft Java Edition server by transparently forwarding Server List Pings
-// and gating unverified logins behind an in-memory empty-world verification limbo (1.20.5+ with automatic
-// Transfer redirect) or a disconnect verification prompt for older clients.
+// and gating unverified logins behind an in-memory verification limbo for 1.13–26.3 clients (with
+// automatic Transfer redirect on 1.20.5+ and a reconnect prompt on 1.13–1.20.4), or a Login Disconnect
+// verification prompt for older/unsupported clients.
 type MinecraftProxy struct {
 	mu               sync.RWMutex
 	cfg              config.MinecraftConfig
@@ -513,11 +532,7 @@ func (p *MinecraftProxy) HandleConn(ctx context.Context, conn net.Conn) {
 				protoSuspicious = true
 			} else {
 				username = u
-				if len(restAfterUser) >= 16 {
-					copy(playerUUID[:], restAfterUser[:16])
-				} else {
-					playerUUID = offlineUUID(username)
-				}
+				playerUUID = parseMCLoginStartUUID(protoVer, username, restAfterUser)
 			}
 		}
 	} else {
@@ -558,6 +573,13 @@ func (p *MinecraftProxy) HandleConn(ctx context.Context, conn net.Conn) {
 			}
 			p.activeLimbo.Add(-1)
 		}
+		p.logger.Debug("falling back to disconnect verification prompt",
+			"client_ip", clientIP,
+			"username", username,
+			"proto_ver", protoVer,
+			"proto_suspicious", protoSuspicious,
+			"supports_limbo", supportsLimbo(protoVer),
+		)
 		p.sendDisconnect(conn, BuildVerifyDisconnectJSONForProtocol(verifyURL, username, protoVer))
 	}
 }
@@ -602,15 +624,25 @@ func (p *MinecraftProxy) issueVerifyURL(
 	return strings.TrimRight(base, "/") + "/v/" + token, nil
 }
 
-func (p *MinecraftProxy) sendDisconnect(conn net.Conn, chatJSON string) {
-	_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
-	_, _ = conn.Write(BuildMCLoginDisconnectPacket(chatJSON))
+func closeConnGracefully(conn net.Conn) {
 	if cw, ok := conn.(interface{ CloseWrite() error }); ok {
 		_ = cw.CloseWrite()
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
-	var drain [256]byte
-	_, _ = conn.Read(drain[:])
+	_ = conn.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
+	var drain [512]byte
+	for total := 0; total < 16384; {
+		n, err := conn.Read(drain[:])
+		total += n
+		if err != nil {
+			break
+		}
+	}
+}
+
+func (p *MinecraftProxy) sendDisconnect(conn net.Conn, chatJSON string) {
+	_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
+	_, _ = conn.Write(BuildMCLoginDisconnectPacket(chatJSON))
+	closeConnGracefully(conn)
 }
 
 func (p *MinecraftProxy) relayUpstream(ctx context.Context, client net.Conn, upstream string, preRead []byte) {
@@ -631,6 +663,48 @@ func (p *MinecraftProxy) relayUpstream(ctx context.Context, client net.Conn, ups
 		_ = up.SetWriteDeadline(time.Time{})
 	}
 	relayTCP(ctx, client, up)
+}
+
+func parseMCLoginStartUUID(protoVer int32, username string, rest []byte) [16]byte {
+	var out [16]byte
+	switch {
+	case protoVer >= 764:
+		if len(rest) >= 16 {
+			copy(out[:], rest[:16])
+			return out
+		}
+	case protoVer >= 761 && protoVer <= 763:
+		if len(rest) >= 17 && rest[0] != 0 {
+			copy(out[:], rest[1:17])
+			return out
+		}
+	case protoVer == 760:
+		if len(rest) >= 1 {
+			hasSig := rest[0] != 0
+			cur := rest[1:]
+			if hasSig {
+				if len(cur) < 8 {
+					return offlineUUID(username)
+				}
+				cur = cur[8:] // timestamp
+				pubLen, afterPub, err := readVarIntBytes(cur)
+				if err != nil || pubLen < 0 || int(pubLen) > len(afterPub) {
+					return offlineUUID(username)
+				}
+				cur = afterPub[pubLen:]
+				sigLen, afterSig, err := readVarIntBytes(cur)
+				if err != nil || sigLen < 0 || int(sigLen) > len(afterSig) {
+					return offlineUUID(username)
+				}
+				cur = afterSig[sigLen:]
+			}
+			if len(cur) >= 17 && cur[0] != 0 {
+				copy(out[:], cur[1:17])
+				return out
+			}
+		}
+	}
+	return offlineUUID(username)
 }
 
 func (p *MinecraftProxy) relayBuffered(ctx context.Context, client net.Conn, br *bufio.Reader, upstream string, preRead []byte) {

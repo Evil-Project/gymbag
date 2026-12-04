@@ -114,6 +114,17 @@ func solvePortalVerifyLink(t *testing.T, portal *VerifyPortal, verifyURL string,
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("GET %s status = %d, body = %s", path, getRec.Code, getRec.Body.String())
 	}
+	const wantFooterLink = `<a href="https://github.com/Evil-Project/gymbag" target="_blank" rel="noopener noreferrer">Protected by <strong>Gymbag</strong></a>`
+	if !strings.Contains(getRec.Body.String(), wantFooterLink) {
+		t.Fatalf("verify portal HTML missing footer repo link:\n%s", getRec.Body.String())
+	}
+	statusReq := httptest.NewRequest(http.MethodGet, "https://verify.test/", nil)
+	statusReq.RemoteAddr = browserIP + ":44444"
+	statusRec := httptest.NewRecorder()
+	portal.ServeHTTP(statusRec, statusReq)
+	if statusRec.Code != http.StatusOK || !strings.Contains(statusRec.Body.String(), wantFooterLink) {
+		t.Fatalf("verify portal status HTML missing footer repo link (code=%d)", statusRec.Code)
+	}
 
 	m := regexp.MustCompile(`<script type="application/json" id="gymbag-gate-challenge">(.*?)</script>`).FindStringSubmatch(getRec.Body.String())
 	if len(m) != 2 {
@@ -323,7 +334,7 @@ func TestMinecraftProtectionFlowPingLoginAndVerifyLevels(t *testing.T) {
 			proxy.HandleConn(ctx, wrapped)
 		}()
 
-		_, _ = cClient.Write(buildMCHandshakePacket(765, "mc.example.com", 25565, nextState))
+		_, _ = cClient.Write(buildMCHandshakePacket(340, "mc.example.com", 25565, nextState))
 		if nextState == 2 {
 			_, _ = cClient.Write(buildMCLoginStartPacket(username))
 		}
