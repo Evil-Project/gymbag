@@ -36,6 +36,16 @@ Gymbag 是一款以純 Go 編寫的單一執行檔 HTTPS 反向代理與工作�
 
 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) 上提供預先編譯的靜態執行檔（`CGO_ENABLED=0`，涵蓋 Linux、macOS、Windows、FreeBSD、OpenBSD 與 NetBSD 的 `amd64`/`arm64`）、Debian/Ubuntu `.deb` 套件、Arch `.pkg.tar.zst` 套件以及 NixOS tarball/NAR。您也可以直接執行 GHCR 容器映像、使用 Nix flake 或從原始碼建置：
 
+**安裝腳本（Linux、macOS、BSD）：**
+```bash
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh
+# 或直接從 GitHub 取得：
+curl -fsSL https://raw.githubusercontent.com/Evil-Project/gymbag/main/install.sh | sh
+# 系統層級安裝（安裝至 /usr/local/bin，並在 Linux 上自動設定 cap_net_bind_service）：
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
+```
+
+**從原始碼編譯（Go）：**
 ```bash
 go build -o gymbag ./cmd/gymbag
 ```

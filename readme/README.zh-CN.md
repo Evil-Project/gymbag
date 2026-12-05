@@ -36,6 +36,16 @@ Gymbag 是一个单二进制 HTTPS 反向代理与工作量证明（PoW）WAF（
 
 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) 上提供预编译静态二进制文件（`CGO_ENABLED=0`，覆盖 Linux、macOS 和 Windows 的 `amd64`/`arm64`）、Debian/Ubuntu `.deb` 包、Arch `.pkg.tar.zst` 包以及 NixOS tarball/NAR。也可以使用 GHCR 容器镜像、Nix flake，或直接从源码编译：
 
+**安装脚本（Linux、macOS、BSD）：**
+```bash
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh
+# 或直接从 GitHub 获取：
+curl -fsSL https://raw.githubusercontent.com/Evil-Project/gymbag/main/install.sh | sh
+# 系统级安装（安装到 /usr/local/bin，并在 Linux 上自动设置 cap_net_bind_service）：
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
+```
+
+**源码编译（Go）：**
 ```bash
 go build -o gymbag ./cmd/gymbag
 ```

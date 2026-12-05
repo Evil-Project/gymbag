@@ -7,6 +7,22 @@ Gymbag は Go 標準ライブラリのみを使って単一バイナリとして
 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) のタグ付きリリースごとに、`CGO_ENABLED=0` の静的バイナリ（`linux`、`darwin`、`windows` の `amd64`/`arm64`）、Debian/Ubuntu 用 `.deb` パッケージ、Arch Linux 用 `.pkg.tar.zst` パッケージ、NixOS バンドル、マルチアーキテクチャ GHCR コンテナイメージ（`ghcr.io/evil-project/gymbag`）を公開しています。
 
 ::: code-group
+```bash [インストールスクリプト (curl)]
+# 最新リリースをインストール（書き込み可能なら /usr/local/bin、そうでなければ ~/.local/bin）
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh
+
+# または GitHub から直接実行：
+curl -fsSL https://raw.githubusercontent.com/Evil-Project/gymbag/main/install.sh | sh
+
+# システム全体へインストール（/usr/local/bin に配置し Linux では cap_net_bind_service を付与）：
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
+# または --system を指定：
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --system
+
+# バージョンを固定してインストール：
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --version 0.2.0
+```
+
 ```bash [Debian / Ubuntu (.deb)]
 # リリース版 .deb をインストール（cap_net_bind_service と systemd ユニットも設定）
 sudo apt install ./gymbag_<version>_linux_amd64.deb

@@ -36,6 +36,16 @@ Self-hosted apps, Git forges, SSH ports, and Minecraft servers all get hammered 
 
 Prebuilt static binaries (`CGO_ENABLED=0` for Linux, macOS, Windows, FreeBSD, OpenBSD, and NetBSD on `amd64`/`arm64`), Debian/Ubuntu `.deb` packages, Arch `.pkg.tar.zst` packages, and NixOS tarballs/NARs are published on [GitHub Releases](https://github.com/Evil-Project/gymbag/releases). You can also run the GHCR container image, use the Nix flake, or build from source:
 
+**Install script (Linux, macOS, BSD):**
+```bash
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh
+# Or directly from GitHub:
+curl -fsSL https://raw.githubusercontent.com/Evil-Project/gymbag/main/install.sh | sh
+# System-wide (/usr/local/bin + cap_net_bind_service on Linux):
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
+```
+
+**Build from source (Go):**
 ```bash
 go build -o gymbag ./cmd/gymbag
 ```

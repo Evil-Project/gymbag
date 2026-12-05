@@ -7,6 +7,22 @@ Gymbag은 외부 의존성 없이 Go 표준 라이브러리만으로 단일 바�
 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases)의 각 릴리스 태그마다 정적 `CGO_ENABLED=0` 바이너리(`linux`, `darwin`, `windows`용 `amd64`/`arm64`), Debian/Ubuntu `.deb` 패키지, Arch Linux `.pkg.tar.zst` 패키지, NixOS 번들, 멀티 아키텍처 GHCR 컨테이너 이미지(`ghcr.io/evil-project/gymbag`)가 올라옵니다.
 
 ::: code-group
+```bash [설치 스크립트 (curl)]
+# 최신 릴리스 설치 (/usr/local/bin 쓰기 가능 시 해당 경로, 아니면 ~/.local/bin)
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh
+
+# 또는 GitHub에서 직접 실행:
+curl -fsSL https://raw.githubusercontent.com/Evil-Project/gymbag/main/install.sh | sh
+
+# 시스템 전역 설치 (/usr/local/bin 설치 및 Linux에서 cap_net_bind_service 설정):
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
+# 또는 --system 옵션 전달:
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --system
+
+# 특정 버전 고정 설치:
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --version 0.2.0
+```
+
 ```bash [Debian / Ubuntu (.deb)]
 # 릴리스 .deb 패키지 설치 (cap_net_bind_service 및 systemd 유닛 자동 설정)
 sudo apt install ./gymbag_<version>_linux_amd64.deb

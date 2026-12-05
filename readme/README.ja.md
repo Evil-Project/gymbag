@@ -36,6 +36,16 @@ Gymbag は、Anubis の発想を取り入れた Proof-of-Work (PoW) WAF を備�
 
 ビルド済みの静的バイナリ（Linux・macOS・Windows の `amd64`/`arm64` 向け `CGO_ENABLED=0`）、Debian/Ubuntu 用 `.deb` パッケージ、Arch Linux 用 `.pkg.tar.zst` パッケージ、NixOS 用 tarball/NAR を [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) で公開しています。GHCR のコンテナイメージや Nix flake を使うか、ソースから直接ビルドすることもできます。
 
+**インストールスクリプト（Linux・macOS・BSD）：**
+```bash
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh
+# または GitHub から直接実行：
+curl -fsSL https://raw.githubusercontent.com/Evil-Project/gymbag/main/install.sh | sh
+# システム全体へインストール（/usr/local/bin に配置し Linux では cap_net_bind_service を付与）：
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
+```
+
+**ソースからビルド（Go）：**
 ```bash
 go build -o gymbag ./cmd/gymbag
 ```

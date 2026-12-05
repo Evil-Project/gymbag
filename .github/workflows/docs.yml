@@ -5,10 +5,12 @@ on:
     branches: [main, master]
     paths:
       - "docs/**"
+      - "install.sh"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "docs/**"
+      - "install.sh"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -55,6 +57,11 @@ jobs:
       - name: Install docs dependencies
         working-directory: docs
         run: npm ci
+
+      - name: Verify install script syntax and static copy sync
+        run: |
+          sh -n install.sh
+          cmp -s install.sh docs/public/install.sh
 
       - name: Build VitePress site
         working-directory: docs

@@ -7,6 +7,22 @@ Gymbag se compila en un único binario usando solo la biblioteca estándar de Go
 Cada versión etiquetada en [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) publica binarios estáticos `CGO_ENABLED=0` (`linux`, `darwin`, `windows` para `amd64`/`arm64`), paquetes `.deb` para Debian/Ubuntu, paquetes `.pkg.tar.zst` para Arch Linux, bundles de NixOS e imágenes multiarquitectura en GHCR (`ghcr.io/evil-project/gymbag`):
 
 ::: code-group
+```bash [Script de instalación (curl)]
+# Instalar la última versión (usa /usr/local/bin si tiene permisos, o ~/.local/bin)
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh
+
+# O directamente desde GitHub:
+curl -fsSL https://raw.githubusercontent.com/Evil-Project/gymbag/main/install.sh | sh
+
+# Instalación global (/usr/local/bin + cap_net_bind_service en Linux):
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
+# O pasar --system:
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --system
+
+# Fijar una versión específica:
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --version 0.2.0
+```
+
 ```bash [Debian / Ubuntu (.deb)]
 # Instalar un paquete .deb de release (configura cap_net_bind_service y la unidad systemd)
 sudo apt install ./gymbag_<version>_linux_amd64.deb

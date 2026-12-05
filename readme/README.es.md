@@ -36,6 +36,16 @@ Las aplicaciones autoalojadas, forjas Git, puertos SSH y servidores de Minecraft
 
 En [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) se publican binarios estáticos precompilados (`CGO_ENABLED=0` para Linux, macOS y Windows en `amd64`/`arm64`), paquetes `.deb` para Debian/Ubuntu, `.pkg.tar.zst` para Arch y archivos/NAR para NixOS. También puedes usar la imagen en GHCR, el flake de Nix o compilar desde las fuentes:
 
+**Script de instalación (Linux, macOS, BSD):**
+```bash
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh
+# O directamente desde GitHub:
+curl -fsSL https://raw.githubusercontent.com/Evil-Project/gymbag/main/install.sh | sh
+# Instalación global (/usr/local/bin + cap_net_bind_service en Linux):
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
+```
+
+**Compilar desde fuentes (Go):**
 ```bash
 go build -o gymbag ./cmd/gymbag
 ```

@@ -7,6 +7,22 @@ Gymbag 僅使用 Go 標準函式庫即可編譯成單一執行檔。HTML 範本�
 每次在 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) 發布版本標籤，皆會提供 `CGO_ENABLED=0` 靜態執行檔（`linux`、`darwin`、`windows` 的 `amd64`/`arm64`）、Debian/Ubuntu `.deb` 套件、Arch Linux `.pkg.tar.zst` 套件、NixOS bundle 以及多架構 GHCR 容器映像檔（`ghcr.io/evil-project/gymbag`）：
 
 ::: code-group
+```bash [一鍵安裝腳本 (curl)]
+# 安裝最新版本（若 /usr/local/bin 可寫入則安裝至該目錄，否則安裝至 ~/.local/bin）
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh
+
+# 或直接從 GitHub 取得：
+curl -fsSL https://raw.githubusercontent.com/Evil-Project/gymbag/main/install.sh | sh
+
+# 系統層級安裝（安裝至 /usr/local/bin，並在 Linux 上設定 cap_net_bind_service）：
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
+# 或傳入 --system：
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --system
+
+# 指定安裝版本：
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --version 0.2.0
+```
+
 ```bash [Debian / Ubuntu (.deb)]
 # 安裝釋出的 .deb 套件（會自動設定 cap_net_bind_service 與 systemd 服務檔）
 sudo apt install ./gymbag_<version>_linux_amd64.deb
