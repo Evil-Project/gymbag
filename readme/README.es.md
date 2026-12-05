@@ -596,6 +596,18 @@ La metodología, los microbenchmarks `go test -bench` y las configuraciones exac
 └── go.mod
 ```
 
+## D-Metrics (Distancia a la secuencia principal)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/public/d-metrics-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../docs/public/d-metrics.svg" />
+    <img alt="Gymbag D-Metrics (Distance from the Main Sequence)" src="../docs/public/d-metrics.svg" />
+  </picture>
+</p>
+
+<sub>Generado desde el grafo de dependencias Go AST intramódulo con <code>go run scripts/gen_dmetrics.go</code> (<code>I = Ce / (Ca + Ce)</code>, <code>A = Na / Nc</code>, <code>D = |A + I - 1|</code>).</sub>
+
 ## Historial de estrellas
 
 <a href="https://www.star-history.com/#Evil-Project/gymbag&Date">

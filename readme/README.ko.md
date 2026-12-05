@@ -596,6 +596,18 @@ Apple M4(10코어, macOS 26.6.1, Go `1.27.0`)에서 동일한 ECDSA P-256 인증
 └── go.mod
 ```
 
+## D-Metrics (주계열로부터의 거리)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/public/d-metrics-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../docs/public/d-metrics.svg" />
+    <img alt="Gymbag D-Metrics (Distance from the Main Sequence)" src="../docs/public/d-metrics.svg" />
+  </picture>
+</p>
+
+<sub><code>go run scripts/gen_dmetrics.go</code>로 모듈 내부 Go AST 의존성 그래프에서 생성 (<code>I = Ce / (Ca + Ce)</code>, <code>A = Na / Nc</code>, <code>D = |A + I - 1|</code>).</sub>
+
 ## Star 히스토리
 
 <a href="https://www.star-history.com/#Evil-Project/gymbag&Date">

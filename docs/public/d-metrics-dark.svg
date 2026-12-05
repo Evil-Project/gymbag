@@ -1,0 +1,264 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="100%" role="img" aria-label="Gymbag D-Metrics (Distance from the Main Sequence)">
+<defs>
+  <style>
+    .title { font: 700 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e6edf3; }
+    .subtitle { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #8b949e; }
+    .panel-title { font: 600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e6edf3; }
+    .tick { font: 400 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #8b949e; }
+    .axis-label { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e6edf3; }
+    .zone-pain { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #f85149; opacity: 0.85; }
+    .zone-useless { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #d29922; opacity: 0.85; }
+    .mainseq-label { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #58a6ff; }
+    .pt-label { font: 500 10.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #e6edf3; }
+    .cluster-num { font: 700 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #ffffff; }
+    .kpi-label { font: 500 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #8b949e; }
+    .kpi-val { font: 700 16px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #e6edf3; }
+    .th { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #8b949e; }
+    .td { font: 400 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #e6edf3; }
+    .legend { font: 400 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #8b949e; }
+  </style>
+</defs>
+
+<rect x="0.5" y="0.5" width="959" height="539" rx="12" fill="#0d1117" stroke="#30363d"/>
+<path d="M12.5,0.5 H947.5 A12,12 0 0 1 959.5,12.5 V64 H0.5 V12.5 A12,12 0 0 1 12.5,0.5 Z" fill="#161b22"/>
+<line x1="1" y1="64" x2="959" y2="64" stroke="#30363d"/>
+<text x="24" y="29" class="title">Gymbag &#8212; D-Metrics (Distance from the Main Sequence)</text>
+<text x="24" y="49" class="subtitle">Robert C. Martin package coupling &amp; abstractness across 16 intra-module Go packages</text>
+<rect x="812" y="19" width="124" height="26" rx="13" fill="#0d1117" stroke="#30363d"/>
+<text x="874" y="36" text-anchor="middle" class="tick">Pure Go stdlib</text>
+
+<rect x="16" y="76" width="472" height="448" rx="8" fill="#161b22" stroke="#30363d"/>
+<rect x="72" y="100" width="360" height="360" fill="#0d1117"/>
+<polygon points="72.0,100.0 180.0,100.0 432.0,352.0 432.0,460.0 324.0,460.0 72.0,208.0" fill="#58a6ff" fill-opacity="0.08"/>
+<polygon points="72.0,460.0 216.0,460.0 72.0,316.0" fill="#f85149" fill-opacity="0.08"/>
+<polygon points="432.0,100.0 288.0,100.0 432.0,244.0" fill="#d29922" fill-opacity="0.08"/>
+<line x1="72.0" y1="100.0" x2="72.0" y2="460.0" stroke="#21262d" stroke-width="1"/>
+<line x1="72.0" y1="460.0" x2="432.0" y2="460.0" stroke="#21262d" stroke-width="1"/>
+<text x="72.0" y="475.0" text-anchor="middle" class="tick">0.0</text>
+<text x="64.0" y="463.5" text-anchor="end" class="tick">0.0</text>
+<line x1="144.0" y1="100.0" x2="144.0" y2="460.0" stroke="#21262d" stroke-width="1"/>
+<line x1="72.0" y1="388.0" x2="432.0" y2="388.0" stroke="#21262d" stroke-width="1"/>
+<text x="144.0" y="475.0" text-anchor="middle" class="tick">0.2</text>
+<text x="64.0" y="391.5" text-anchor="end" class="tick">0.2</text>
+<line x1="216.0" y1="100.0" x2="216.0" y2="460.0" stroke="#21262d" stroke-width="1"/>
+<line x1="72.0" y1="316.0" x2="432.0" y2="316.0" stroke="#21262d" stroke-width="1"/>
+<text x="216.0" y="475.0" text-anchor="middle" class="tick">0.4</text>
+<text x="64.0" y="319.5" text-anchor="end" class="tick">0.4</text>
+<line x1="288.0" y1="100.0" x2="288.0" y2="460.0" stroke="#21262d" stroke-width="1"/>
+<line x1="72.0" y1="244.0" x2="432.0" y2="244.0" stroke="#21262d" stroke-width="1"/>
+<text x="288.0" y="475.0" text-anchor="middle" class="tick">0.6</text>
+<text x="64.0" y="247.5" text-anchor="end" class="tick">0.6</text>
+<line x1="360.0" y1="100.0" x2="360.0" y2="460.0" stroke="#21262d" stroke-width="1"/>
+<line x1="72.0" y1="172.0" x2="432.0" y2="172.0" stroke="#21262d" stroke-width="1"/>
+<text x="360.0" y="475.0" text-anchor="middle" class="tick">0.8</text>
+<text x="64.0" y="175.5" text-anchor="end" class="tick">0.8</text>
+<line x1="432.0" y1="100.0" x2="432.0" y2="460.0" stroke="#21262d" stroke-width="1"/>
+<line x1="72.0" y1="100.0" x2="432.0" y2="100.0" stroke="#21262d" stroke-width="1"/>
+<text x="432.0" y="475.0" text-anchor="middle" class="tick">1.0</text>
+<text x="64.0" y="103.5" text-anchor="end" class="tick">1.0</text>
+<rect x="72" y="100" width="360" height="360" fill="none" stroke="#484f58" stroke-width="1.2"/>
+<text x="252.0" y="495.0" text-anchor="middle" class="axis-label">Instability (I = Ce / (Ca + Ce))</text>
+<text x="34" y="280.0" text-anchor="middle" transform="rotate(-90 34 280.0)" class="axis-label">Abstractness (A = Na / Nc)</text>
+<line x1="72.0" y1="100.0" x2="432.0" y2="460.0" stroke="#58a6ff" stroke-width="1.8" stroke-dasharray="6,4"/>
+<text x="246.0" y="250.0" text-anchor="middle" transform="rotate(45 246.0 250.0)" class="mainseq-label">Main Sequence (A + I = 1)</text>
+<text x="82.8" y="373.6" class="zone-pain">Zone of Pain</text>
+<text x="421.2" y="128.8" text-anchor="end" class="zone-useless">Zone of Uselessness</text>
+<line x1="402.0" y1="305.7" x2="390.0" y2="305.7" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="72.0" y1="349.2" x2="84.0" y2="349.2" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="272.0" y1="364.9" x2="284.0" y2="364.9" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="288.0" y1="425.7" x2="283.0" y2="399.2" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="432.0" y1="460.0" x2="432.0" y2="449.5" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="392.0" y1="460.0" x2="392.0" y2="391.5" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="380.6" y1="460.0" x2="371.6" y2="420.5" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="360.0" y1="460.0" x2="348.0" y2="449.5" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="192.0" y1="460.0" x2="204.0" y2="449.5" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="180.0" y1="460.0" x2="189.0" y2="424.5" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="144.0" y1="460.0" x2="144.0" y2="449.5" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<line x1="72.0" y1="460.0" x2="76.0" y2="425.5" stroke="#6e7681" stroke-width="1" stroke-opacity="0.85"/>
+<circle cx="72.0" cy="460.0" r="10.5" fill="#f85149" fill-opacity="0.22" stroke="#f85149" stroke-width="1.5"/>
+<circle cx="72.0" cy="460.0" r="7.5" fill="#f85149"/>
+<text x="72.0" y="463.5" text-anchor="middle" class="cluster-num">5</text>
+<circle cx="72.0" cy="349.2" r="5" fill="#f85149" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="144.0" cy="460.0" r="5" fill="#f85149" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="180.0" cy="460.0" r="5" fill="#f85149" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="192.0" cy="460.0" r="5" fill="#f85149" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="272.0" cy="364.9" r="5" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="288.0" cy="425.7" r="5" fill="#d29922" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="360.0" cy="460.0" r="5" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="380.6" cy="460.0" r="5" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="392.0" cy="460.0" r="5" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="402.0" cy="305.7" r="5" fill="#d29922" stroke="#0d1117" stroke-width="1.5"/>
+<circle cx="432.0" cy="460.0" r="5" fill="#3fb950" stroke="#0d1117" stroke-width="1.5"/>
+<rect x="343.0" y="297.2" width="47.0" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="386.0" y="309.2" text-anchor="end" class="pt-label">server</text>
+<rect x="84.0" y="333.7" width="40.5" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="88.0" y="345.7" text-anchor="start" class="pt-label">store</text>
+<rect x="284.0" y="350.4" width="27.5" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="288.0" y="362.4" text-anchor="start" class="pt-label">waf</text>
+<rect x="210.0" y="382.2" width="73.0" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="279.0" y="394.2" text-anchor="end" class="pt-label">tlsmanager</text>
+<rect x="401.5" y="432.5" width="73.0" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="438.0" y="444.5" text-anchor="middle" class="pt-label">cmd/gymbag</text>
+<rect x="378.2" y="374.5" width="27.5" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="392.0" y="386.5" text-anchor="middle" class="pt-label">cli</text>
+<rect x="311.6" y="403.5" width="60.0" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="367.6" y="415.5" text-anchor="end" class="pt-label">tcpguard</text>
+<rect x="307.5" y="432.5" width="40.5" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="344.0" y="444.5" text-anchor="end" class="pt-label">proxy</text>
+<rect x="204.0" y="432.5" width="60.0" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="208.0" y="444.5" text-anchor="start" class="pt-label">mcserver</text>
+<rect x="189.0" y="407.5" width="47.0" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="193.0" y="419.5" text-anchor="start" class="pt-label">config</text>
+<rect x="114.0" y="432.5" width="60.0" height="17.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="144.0" y="444.5" text-anchor="middle" class="pt-label">localpki</text>
+<rect x="76.0" y="382.5" width="105.5" height="43.0" rx="3" fill="#161b22" fill-opacity="0.9"/>
+<text x="80.0" y="394.5" text-anchor="start" class="pt-label">clientip, host,</text>
+<text x="80.0" y="407.5" text-anchor="start" class="pt-label">intel, service,</text>
+<text x="80.0" y="420.5" text-anchor="start" class="pt-label">setup</text>
+<circle cx="42" cy="507.5" r="4" fill="#3fb950"/><text x="50" y="511.0" class="legend">D &#8804; 0.30 (Ideal)</text>
+<circle cx="164" cy="507.5" r="4" fill="#d29922"/><text x="172" y="511.0" class="legend">0.30 &lt; D &#8804; 0.65</text>
+<circle cx="294" cy="507.5" r="4" fill="#f85149"/><text x="302" y="511.0" class="legend">D &gt; 0.65 (Concrete/Pain)</text>
+
+<rect x="500" y="76" width="444" height="448" rx="8" fill="#161b22" stroke="#30363d"/>
+<rect x="512.0" y="88.0" width="99.0" height="46" rx="6" fill="#0d1117" stroke="#30363d"/>
+<text x="522.0" y="104.0" class="kpi-label">Packages</text>
+<text x="522.0" y="124.0" class="kpi-val" style="fill: #e6edf3;">16</text>
+<rect x="619.0" y="88.0" width="99.0" height="46" rx="6" fill="#0d1117" stroke="#30363d"/>
+<text x="629.0" y="104.0" class="kpi-label">Avg D</text>
+<text x="629.0" y="124.0" class="kpi-val" style="fill: #d29922;">0.57</text>
+<rect x="726.0" y="88.0" width="99.0" height="46" rx="6" fill="#0d1117" stroke="#30363d"/>
+<text x="736.0" y="104.0" class="kpi-label">Max Ce</text>
+<text x="736.0" y="124.0" class="kpi-val" style="fill: #e6edf3;">11</text>
+<rect x="833.0" y="88.0" width="99.0" height="46" rx="6" fill="#0d1117" stroke="#30363d"/>
+<text x="843.0" y="104.0" class="kpi-label">Cycles</text>
+<text x="843.0" y="124.0" class="kpi-val" style="fill: #3fb950;">0</text>
+<rect x="512.0" y="144.0" width="420.0" height="338.0" rx="6" fill="#0d1117" stroke="#30363d"/>
+<text x="522.0" y="161.0" class="th">Package</text>
+<text x="732.0" y="161.0" text-anchor="end" class="th">Ca</text>
+<text x="768.0" y="161.0" text-anchor="end" class="th">Ce</text>
+<text x="818.0" y="161.0" text-anchor="end" class="th">I</text>
+<text x="868.0" y="161.0" text-anchor="end" class="th">A</text>
+<text x="914.0" y="161.0" text-anchor="end" class="th">D</text>
+<line x1="512.0" y1="168.0" x2="932.0" y2="168.0" stroke="#30363d"/>
+<text x="522.0" y="183.2" class="td">cmd/gymbag</text>
+<text x="732.0" y="183.2" text-anchor="end" class="td">0</text>
+<text x="768.0" y="183.2" text-anchor="end" class="td">1</text>
+<text x="818.0" y="183.2" text-anchor="end" class="td">1.00</text>
+<text x="868.0" y="183.2" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="183.2" text-anchor="end" class="td" style="font-weight: 700; fill: #3fb950;">0.00</text>
+<circle cx="922.0" cy="179.7" r="3.2" fill="#3fb950"/>
+<rect x="513.0" y="189.2" width="418.0" height="19.2" fill="#161b22" fill-opacity="0.55"/>
+<text x="522.0" y="202.4" class="td">internal/cli</text>
+<text x="732.0" y="202.4" text-anchor="end" class="td">1</text>
+<text x="768.0" y="202.4" text-anchor="end" class="td">8</text>
+<text x="818.0" y="202.4" text-anchor="end" class="td">0.89</text>
+<text x="868.0" y="202.4" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="202.4" text-anchor="end" class="td" style="font-weight: 700; fill: #3fb950;">0.11</text>
+<circle cx="922.0" cy="198.9" r="3.2" fill="#3fb950"/>
+<text x="522.0" y="221.6" class="td">internal/tcpguard</text>
+<text x="732.0" y="221.6" text-anchor="end" class="td">1</text>
+<text x="768.0" y="221.6" text-anchor="end" class="td">6</text>
+<text x="818.0" y="221.6" text-anchor="end" class="td">0.86</text>
+<text x="868.0" y="221.6" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="221.6" text-anchor="end" class="td" style="font-weight: 700; fill: #3fb950;">0.14</text>
+<circle cx="922.0" cy="218.1" r="3.2" fill="#3fb950"/>
+<rect x="513.0" y="227.6" width="418.0" height="19.2" fill="#161b22" fill-opacity="0.55"/>
+<text x="522.0" y="240.8" class="td">internal/waf</text>
+<text x="732.0" y="240.8" text-anchor="end" class="td">4</text>
+<text x="768.0" y="240.8" text-anchor="end" class="td">5</text>
+<text x="818.0" y="240.8" text-anchor="end" class="td">0.56</text>
+<text x="868.0" y="240.8" text-anchor="end" class="td">0.26</text>
+<text x="914.0" y="240.8" text-anchor="end" class="td" style="font-weight: 700; fill: #3fb950;">0.18</text>
+<circle cx="922.0" cy="237.3" r="3.2" fill="#3fb950"/>
+<text x="522.0" y="260.0" class="td">internal/proxy</text>
+<text x="732.0" y="260.0" text-anchor="end" class="td">1</text>
+<text x="768.0" y="260.0" text-anchor="end" class="td">4</text>
+<text x="818.0" y="260.0" text-anchor="end" class="td">0.80</text>
+<text x="868.0" y="260.0" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="260.0" text-anchor="end" class="td" style="font-weight: 700; fill: #3fb950;">0.20</text>
+<circle cx="922.0" cy="256.5" r="3.2" fill="#3fb950"/>
+<rect x="513.0" y="266.0" width="418.0" height="19.2" fill="#161b22" fill-opacity="0.55"/>
+<text x="522.0" y="279.2" class="td">internal/tlsmanager</text>
+<text x="732.0" y="279.2" text-anchor="end" class="td">2</text>
+<text x="768.0" y="279.2" text-anchor="end" class="td">3</text>
+<text x="818.0" y="279.2" text-anchor="end" class="td">0.60</text>
+<text x="868.0" y="279.2" text-anchor="end" class="td">0.10</text>
+<text x="914.0" y="279.2" text-anchor="end" class="td" style="font-weight: 700; fill: #d29922;">0.30</text>
+<circle cx="922.0" cy="275.7" r="3.2" fill="#d29922"/>
+<text x="522.0" y="298.4" class="td">internal/server</text>
+<text x="732.0" y="298.4" text-anchor="end" class="td">1</text>
+<text x="768.0" y="298.4" text-anchor="end" class="td">11</text>
+<text x="818.0" y="298.4" text-anchor="end" class="td">0.92</text>
+<text x="868.0" y="298.4" text-anchor="end" class="td">0.43</text>
+<text x="914.0" y="298.4" text-anchor="end" class="td" style="font-weight: 700; fill: #d29922;">0.35</text>
+<circle cx="922.0" cy="294.9" r="3.2" fill="#d29922"/>
+<rect x="513.0" y="304.4" width="418.0" height="19.2" fill="#161b22" fill-opacity="0.55"/>
+<text x="522.0" y="317.6" class="td">internal/mcserver</text>
+<text x="732.0" y="317.6" text-anchor="end" class="td">2</text>
+<text x="768.0" y="317.6" text-anchor="end" class="td">1</text>
+<text x="818.0" y="317.6" text-anchor="end" class="td">0.33</text>
+<text x="868.0" y="317.6" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="317.6" text-anchor="end" class="td" style="font-weight: 700; fill: #f85149;">0.67</text>
+<circle cx="922.0" cy="314.1" r="3.2" fill="#f85149"/>
+<text x="522.0" y="336.8" class="td">internal/store</text>
+<text x="732.0" y="336.8" text-anchor="end" class="td">4</text>
+<text x="768.0" y="336.8" text-anchor="end" class="td">0</text>
+<text x="818.0" y="336.8" text-anchor="end" class="td">0.00</text>
+<text x="868.0" y="336.8" text-anchor="end" class="td">0.31</text>
+<text x="914.0" y="336.8" text-anchor="end" class="td" style="font-weight: 700; fill: #f85149;">0.69</text>
+<circle cx="922.0" cy="333.3" r="3.2" fill="#f85149"/>
+<rect x="513.0" y="342.8" width="418.0" height="19.2" fill="#161b22" fill-opacity="0.55"/>
+<text x="522.0" y="356.0" class="td">internal/config</text>
+<text x="732.0" y="356.0" text-anchor="end" class="td">7</text>
+<text x="768.0" y="356.0" text-anchor="end" class="td">3</text>
+<text x="818.0" y="356.0" text-anchor="end" class="td">0.30</text>
+<text x="868.0" y="356.0" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="356.0" text-anchor="end" class="td" style="font-weight: 700; fill: #f85149;">0.70</text>
+<circle cx="922.0" cy="352.5" r="3.2" fill="#f85149"/>
+<text x="522.0" y="375.2" class="td">internal/localpki</text>
+<text x="732.0" y="375.2" text-anchor="end" class="td">4</text>
+<text x="768.0" y="375.2" text-anchor="end" class="td">1</text>
+<text x="818.0" y="375.2" text-anchor="end" class="td">0.20</text>
+<text x="868.0" y="375.2" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="375.2" text-anchor="end" class="td" style="font-weight: 700; fill: #f85149;">0.80</text>
+<circle cx="922.0" cy="371.7" r="3.2" fill="#f85149"/>
+<rect x="513.0" y="381.2" width="418.0" height="19.2" fill="#161b22" fill-opacity="0.55"/>
+<text x="522.0" y="394.4" class="td">internal/clientip</text>
+<text x="732.0" y="394.4" text-anchor="end" class="td">3</text>
+<text x="768.0" y="394.4" text-anchor="end" class="td">0</text>
+<text x="818.0" y="394.4" text-anchor="end" class="td">0.00</text>
+<text x="868.0" y="394.4" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="394.4" text-anchor="end" class="td" style="font-weight: 700; fill: #f85149;">1.00</text>
+<circle cx="922.0" cy="390.9" r="3.2" fill="#f85149"/>
+<text x="522.0" y="413.6" class="td">internal/host</text>
+<text x="732.0" y="413.6" text-anchor="end" class="td">8</text>
+<text x="768.0" y="413.6" text-anchor="end" class="td">0</text>
+<text x="818.0" y="413.6" text-anchor="end" class="td">0.00</text>
+<text x="868.0" y="413.6" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="413.6" text-anchor="end" class="td" style="font-weight: 700; fill: #f85149;">1.00</text>
+<circle cx="922.0" cy="410.1" r="3.2" fill="#f85149"/>
+<rect x="513.0" y="419.6" width="418.0" height="19.2" fill="#161b22" fill-opacity="0.55"/>
+<text x="522.0" y="432.8" class="td">internal/intel</text>
+<text x="732.0" y="432.8" text-anchor="end" class="td">3</text>
+<text x="768.0" y="432.8" text-anchor="end" class="td">0</text>
+<text x="818.0" y="432.8" text-anchor="end" class="td">0.00</text>
+<text x="868.0" y="432.8" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="432.8" text-anchor="end" class="td" style="font-weight: 700; fill: #f85149;">1.00</text>
+<circle cx="922.0" cy="429.3" r="3.2" fill="#f85149"/>
+<text x="522.0" y="452.0" class="td">internal/service</text>
+<text x="732.0" y="452.0" text-anchor="end" class="td">1</text>
+<text x="768.0" y="452.0" text-anchor="end" class="td">0</text>
+<text x="818.0" y="452.0" text-anchor="end" class="td">0.00</text>
+<text x="868.0" y="452.0" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="452.0" text-anchor="end" class="td" style="font-weight: 700; fill: #f85149;">1.00</text>
+<circle cx="922.0" cy="448.5" r="3.2" fill="#f85149"/>
+<rect x="513.0" y="458.0" width="418.0" height="19.2" fill="#161b22" fill-opacity="0.55"/>
+<text x="522.0" y="471.2" class="td">internal/setup</text>
+<text x="732.0" y="471.2" text-anchor="end" class="td">1</text>
+<text x="768.0" y="471.2" text-anchor="end" class="td">0</text>
+<text x="818.0" y="471.2" text-anchor="end" class="td">0.00</text>
+<text x="868.0" y="471.2" text-anchor="end" class="td">0.00</text>
+<text x="914.0" y="471.2" text-anchor="end" class="td" style="font-weight: 700; fill: #f85149;">1.00</text>
+<circle cx="922.0" cy="467.7" r="3.2" fill="#f85149"/>
+<text x="514.0" y="511.0" class="legend">D = |A + I &#8722; 1|  &#183;  I = Ce / (Ca + Ce)  &#183;  A = Na / Nc  &#183;  Sorted by D ascending</text>
+</svg>

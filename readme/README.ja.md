@@ -600,6 +600,18 @@ Apple M4（10 コア、macOS 26.6.1、Go `1.27.0`）環境、同一 ECDSA P-256 
 └── go.mod
 ```
 
+## D-Metrics（主系列からの距離）
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/public/d-metrics-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../docs/public/d-metrics.svg" />
+    <img alt="Gymbag D-Metrics (Distance from the Main Sequence)" src="../docs/public/d-metrics.svg" />
+  </picture>
+</p>
+
+<sub><code>go run scripts/gen_dmetrics.go</code> によりモジュール内の Go AST 依存グラフから生成（<code>I = Ce / (Ca + Ce)</code>、<code>A = Na / Nc</code>、<code>D = |A + I - 1|</code>）。</sub>
+
 ## Star 履歴
 
 <a href="https://www.star-history.com/#Evil-Project/gymbag&Date">

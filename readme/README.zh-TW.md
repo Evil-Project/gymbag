@@ -600,6 +600,18 @@ podman run -d \
 └── go.mod
 ```
 
+## D-Metrics（主序列距離）
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/public/d-metrics-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../docs/public/d-metrics.svg" />
+    <img alt="Gymbag D-Metrics (Distance from the Main Sequence)" src="../docs/public/d-metrics.svg" />
+  </picture>
+</p>
+
+<sub>透過 <code>go run scripts/gen_dmetrics.go</code> 依模組內 Go AST 相依圖產生（<code>I = Ce / (Ca + Ce)</code>、<code>A = Na / Nc</code>、<code>D = |A + I - 1|</code>）。</sub>
+
 ## Star 成長趨勢
 
 <a href="https://www.star-history.com/#Evil-Project/gymbag&Date">

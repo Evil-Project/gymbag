@@ -600,6 +600,18 @@ C 语言编写的 Nginx 在极限吞吐上仍占优势，但 Gymbag 在在线运
 └── go.mod
 ```
 
+## D-Metrics（主序列距离）
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/public/d-metrics-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../docs/public/d-metrics.svg" />
+    <img alt="Gymbag D-Metrics (Distance from the Main Sequence)" src="../docs/public/d-metrics.svg" />
+  </picture>
+</p>
+
+<sub>通过 <code>go run scripts/gen_dmetrics.go</code> 基于模块内 Go AST 依赖图生成（<code>I = Ce / (Ca + Ce)</code>，<code>A = Na / Nc</code>，<code>D = |A + I - 1|</code>）。</sub>
+
 ## Star 趋势
 
 <a href="https://www.star-history.com/#Evil-Project/gymbag&Date">
