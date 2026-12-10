@@ -105,7 +105,7 @@ GYMBAG_CLEARANCE_TTL=3600 gymbag
 ```
 
 ```bash [Admin API en vivo]
-TOKEN=$(cat ./certs/admin_token)
+TOKEN=$(cat ./certs/admin_token)   # <cert_dir>/admin_token, o tu admin_token (consulta la referencia de la REST API)
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/staging.example.com \
   -H "Content-Type: application/json" \
   -d '{"clearance_ttl": 1800}'

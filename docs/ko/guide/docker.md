@@ -205,7 +205,7 @@ environment:
 
 ## 볼륨, 권한 및 보안 참고사항
 
-- **영구 `/app/certs` 볼륨**: ACME 계정 키, 발급된 인증서, 로컬 CA 파일, HMAC 클리어런스 시크릿(`/app/certs/secret`), 위협/VPN/AI 인텔 캐시(`/app/certs/intel-cache`), 원격 규칙 캐시(`/app/certs/rules-cache`)를 저장합니다. 항상 명명된 볼륨이나 호스트 디렉터리로 유지하세요.
+- **영구 `/app/certs` 볼륨**: ACME 계정 키, 발급된 인증서, 로컬 CA 파일, HMAC 클리어런스 시크릿(`/app/certs/secret`), 자동 생성된 Admin API 토큰(`/app/certs/admin_token`), 위협/VPN/AI 인텔 캐시(`/app/certs/intel-cache`), 원격 규칙 캐시(`/app/certs/rules-cache`)를 저장합니다. 항상 명명된 볼륨이나 호스트 디렉터리로 유지하세요.
 - **호스트 바인드 마운트 권한**: Gymbag은 컨테이너 내부에서 UID/GID `10001`로 실행됩니다. 명명된 볼륨 대신 `./certs:/app/certs`를 바인드 마운트하려면 `10001`이 쓸 수 있도록 권한을 맞춰 주세요.
   ```bash
   mkdir -p ./certs
@@ -213,7 +213,7 @@ environment:
   ```
 - **ACME HTTP-01을 위해 `80` 포트 필요**: 공인 CA는 `80` 포트의 `/.well-known/acme-challenge/*`로 소유권을 검증하므로 `80:80`과 `443:443`을 매핑해야 합니다.
 - **Docker 내부 로컬 `*.internal`**: 컨테이너는 호스트 `/etc/hosts`를 수정할 수 없으므로 `GYMBAG_AUTO_HOSTS=off`를 설정하고, 필요하면 비권한 포트(`-p 8080:80 -p 8443:443`)를 매핑한 뒤 볼륨에서 `/app/certs/ca/neuro-sama-root-ca.pem`을 꺼내 호스트에서 신뢰 등록하세요.
-- **Admin REST API**: 컨테이너에서 `GYMBAG_ADMIN=0.0.0.0:2019`를 연 경우 호스트 포트는 반드시 루프백(`-p 127.0.0.1:2019:2019`)으로 묶어 인증 없는 상태 변경이 인터넷에 노출되지 않도록 하세요.
+- **Admin REST API**: 컨테이너에서 `GYMBAG_ADMIN=0.0.0.0:2019`를 연 경우 호스트의 루프백에만 공개하세요(`-p 127.0.0.1:2019:2019`). API는 암호화되지 않은 HTTP를 사용합니다. 모든 요청에는 `Authorization: Bearer <token>`이 필요합니다. 토큰은 `GYMBAG_ADMIN_TOKEN`으로 설정하거나(`docker run`에서는 `-e`, 저장소의 `compose.yaml`은 `.env`에서 전달), 자동 생성된 토큰을 `docker compose exec gymbag cat /app/certs/admin_token`으로 읽으세요.
 
 ## 로컬에서 이미지 빌드하기
 

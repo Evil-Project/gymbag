@@ -49,6 +49,10 @@ Cada ruta utiliza un manejador:
 - `/api/*`, `*.php`: comodín glob (`*` coincide con cualquier secuencia de caracteres, incluido `/`).
 - `~^/v[0-9]+/`: expresión regular Go RE2 tras `~`.
 
+Los paths de rutas, autenticación y reglas WAF se comparan sin distinguir mayúsculas de minúsculas con el path normalizado de la solicitud: `\` cuenta como `/`, las barras repetidas se fusionan y se resuelven los segmentos `.` y `..`. Muchos backends sirven `/ADMIN/users`, `//admin/users` y `/./admin/users` como `/admin/users`, así que una ruta protegida `/admin/*` los cubre todos. Las solicitudes se reenvían igualmente con su path original. Una expresión regular puede volver a distinguir mayúsculas de minúsculas con `(?-i)`.
+
+Los backends no tratan igual los `;parámetros` de un path (`/cart;jsessionid=...`): Tomcat, Jetty y Spring los descartan, así que para ellos `/admin;x/users` es `/admin/users`, mientras que otros servidores los conservan, así que `/public;x/secret` no está bajo `/public/`. Gymbag comprueba ambas lecturas. Una excepción de autenticación o una regla WAF `allow` solo se aplica si cubre el path de las dos maneras, y una protección se aplica si cubre cualquiera de ellas. Una solicitud cuyas dos lecturas eligen rutas configuradas de forma distinta recibe `400 Bad Request`, y el WAF rechaza los segmentos `..;`, que los contenedores de servlets tratan como `..`.
+
 ### Rutas en `gymbag.json` y CLI
 
 En `gymbag.json`, las rutas van en el array `routes` del sitio:

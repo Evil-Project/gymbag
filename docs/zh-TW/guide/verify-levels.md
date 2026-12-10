@@ -105,7 +105,7 @@ GYMBAG_CLEARANCE_TTL=3600 gymbag
 ```
 
 ```bash [即時 Admin API]
-TOKEN=$(cat ./certs/admin_token)
+TOKEN=$(cat ./certs/admin_token)   # <cert_dir>/admin_token 或您設定的 admin_token（請見 REST API 參考）
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/staging.example.com \
   -H "Content-Type: application/json" \
   -d '{"clearance_ttl": 1800}'

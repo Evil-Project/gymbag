@@ -84,7 +84,7 @@ gymbag
 ```
 
 ```bash [Admin REST API]
-TOKEN=$(cat ./certs/admin_token)
+TOKEN=$(cat ./certs/admin_token)   # <cert_dir>/admin_token 或您設定的 admin_token（請見 REST API 參考）
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
 

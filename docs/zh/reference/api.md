@@ -27,8 +27,15 @@
 
 通过 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019` 或 `GYMBAG_ADMIN=127.0.0.1:2019` 启用。
 
-::: warning 仅绑定回环或私有网卡
-Admin API 不设鉴权令牌，可以直接在不重启进程的情况下修改路由与防火墙状态。务必将其绑定在 `127.0.0.1:2019` 或私有管理网卡上。携带外部 `Host` 或 `Origin` 请求头的访问会被直接拒绝（返回 `403 Forbidden`），以防 DNS 重绑定与浏览器 CSRF 攻击。
+每个请求都必须携带 `Authorization: Bearer <token>` 请求头；缺少该请求头或令牌错误时返回 `401 Unauthorized`。令牌取自 `admin_token`（Gymbagfile/JSON）或 `GYMBAG_ADMIN_TOKEN`（如已设置，至少 16 个字符）；否则使用 Gymbag 首次启动时在 `<cert_dir>/admin_token` 中随机生成的令牌（权限 `0600`；打包安装的服务为 `/var/lib/gymbag/certs/admin_token`）。设置了 `admin_token` 或 `GYMBAG_ADMIN_TOKEN` 时不会写入令牌文件。如果已有的令牌文件可被其他用户读取，而 Gymbag 无法将其权限收紧为 `0600`，Gymbag 会拒绝启动。`gymbag console` 会自动找到令牌；若它以不同的 `cert_dir` 运行，请传入 `--token-file`。
+
+```bash
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 或: cat ./certs/admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
+```
+
+::: warning 将 Admin API 限制在回环地址
+Admin API 可以替换整份配置（包括静态文件根目录、上游与规则），还能操作 Minecraft 控制台。请将其保持在 `127.0.0.1:2019`，并妥善保管令牌文件：API 通过明文 HTTP 提供，因此到非回环 `admin` 地址的网络路径上的任何人都能读到令牌。此外，携带外部 `Host` 或 `Origin` 请求头的请求会以 `403 Forbidden` 拒绝，以防 DNS 重绑定与浏览器 CSRF。
 :::
 
 | 方法 | 路径 | 说明 |
@@ -40,7 +47,7 @@ Admin API 不设鉴权令牌，可以直接在不重启进程的情况下修改�
 | `POST` | `/api/v1/intel/refresh` | 立即刷新全部威胁、VPN 与 AI 列表 |
 | `GET` | `/api/v1/rules/remote` | 远程规则 URL、已加载规则数、缓存状态及最近错误 |
 | `POST` | `/api/v1/rules/remote/refresh` | 拉取远程规则 URL 并原子重载 WAF 引擎 |
-| `GET` | `/api/v1/config` | 导出当前运行中配置（脱敏 `secret`、`key_password` 和 `eab_hmac_key`） |
+| `GET` | `/api/v1/config` | 导出当前运行中配置（脱敏 `secret`、`admin_token`、`key_password`、`eab_hmac_key` 与 Redis 密码；`PUT` 时原样传回脱敏值会保留当前值） |
 | `PUT` | `/api/v1/config` | 校验并整份替换当前运行时配置 |
 | `GET` | `/api/v1/sites` | 列出已配置网站及其 WAF 策略 |
 | `POST` | `/api/v1/sites` | 运行时新增网站（`201 Created`） |
@@ -58,7 +65,8 @@ Admin API 不设鉴权令牌，可以直接在不重启进程的情况下修改�
 ### 线上实时调整示例
 
 ```bash
-TOKEN=$(cat ./certs/admin_token)
+TOKEN=$(cat ./certs/admin_token)   # 或你配置的 admin_token；打包服务的路径见上文
+
 # 将 app.example.com 收紧至 verify level 0，通行窗口设为 30 分钟
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
