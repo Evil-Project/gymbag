@@ -65,7 +65,7 @@ The Admin API can replace the whole configuration, including static file roots, 
 ### Live Mitigation Examples
 
 ```bash
-TOKEN=$(cat ./certs/admin_token)   # Admin API bearer token (see above)
+TOKEN=$(cat ./certs/admin_token)   # or your admin_token; see above for the packaged service
 
 # Tighten app.example.com to verify level 0 with a 30-minute clearance window
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
