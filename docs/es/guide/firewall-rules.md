@@ -94,7 +94,7 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
-Los ejemplos de la Admin API leen el token del servicio empaquetado. En otros casos, usa `<cert_dir>/admin_token`, o el `admin_token` / `GYMBAG_ADMIN_TOKEN` que hayas definido, en cuyo caso Gymbag ignora el archivo de token. Consulta la [referencia de la REST API](/es/reference/api#admin-rest-api-local).
+Los ejemplos de la Admin API leen el token del servicio empaquetado. En otros casos, usa `<cert_dir>/admin_token`, o el `admin_token` / `GYMBAG_ADMIN_TOKEN` que hayas definido. Gymbag ignora entonces el archivo de token, pero un archivo anterior vuelve a ser válido si quitas el ajuste, así que bórralo. Consulta la [referencia de la REST API](/es/reference/api#admin-rest-api-local).
 
 ### Formatos soportados de reglas remotas
 

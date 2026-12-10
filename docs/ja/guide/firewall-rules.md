@@ -94,7 +94,7 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
-Admin API の例はパッケージ版サービスのトークンを読み取ります。それ以外の環境では `<cert_dir>/admin_token`、または設定した `admin_token` / `GYMBAG_ADMIN_TOKEN` を使ってください（後者の場合、Gymbag はトークンファイルを無視します）。詳しくは [REST API リファレンス](/ja/reference/api#ローカル-admin-rest-api) を参照してください。
+Admin API の例はパッケージ版サービスのトークンを読み取ります。それ以外の環境では `<cert_dir>/admin_token`、または設定した `admin_token` / `GYMBAG_ADMIN_TOKEN` を使ってください。後者の場合、Gymbag はトークンファイルを無視しますが、以前のファイルは設定を外すと再び有効になるため削除してください。詳しくは [REST API リファレンス](/ja/reference/api#ローカル-admin-rest-api) を参照してください。
 
 ### サポートされるリモートルール形式
 

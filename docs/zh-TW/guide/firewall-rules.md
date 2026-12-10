@@ -94,7 +94,7 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
-管理 API 範例讀取套件安裝服務的 Token；其他環境請使用 `<cert_dir>/admin_token`，或您設定的 `admin_token` / `GYMBAG_ADMIN_TOKEN`（此時 Gymbag 會忽略 Token 檔案）。詳見 [REST API 參考](/zh-TW/reference/api#本機管理-rest-api)。
+管理 API 範例讀取套件安裝服務的 Token；其他環境請使用 `<cert_dir>/admin_token`，或您設定的 `admin_token` / `GYMBAG_ADMIN_TOKEN`。此時 Gymbag 會忽略 Token 檔案，但先前留下的檔案在移除該設定後會重新生效，請將其刪除。詳見 [REST API 參考](/zh-TW/reference/api#本機管理-rest-api)。
 
 ### 支援的遠端規則格式
 
