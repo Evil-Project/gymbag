@@ -131,6 +131,8 @@ services:
       GYMBAG_CLEARANCE_TTL: ${GYMBAG_CLEARANCE_TTL:-}
       GYMBAG_REMOTE_RULES: ${GYMBAG_REMOTE_RULES:-}
       GYMBAG_REMOTE_RULES_REFRESH: ${GYMBAG_REMOTE_RULES_REFRESH:-}
+      GYMBAG_ADMIN: ${GYMBAG_ADMIN:-}
+      GYMBAG_ADMIN_TOKEN: ${GYMBAG_ADMIN_TOKEN:-}
     volumes:
       - ./Gymbagfile:/app/Gymbagfile:ro
       - gymbag-certs:/app/certs
@@ -213,7 +215,7 @@ environment:
   ```
 - **ACME HTTP-01 需要 `80` 端口**：公网 CA 会通过 `80` 端口请求 `/.well-known/acme-challenge/*` 验证域名归属，因此请映射 `80:80` 和 `443:443`。
 - **容器内使用本地域名 `*.internal`**：设置 `GYMBAG_AUTO_HOSTS=off`（容器内无法修改宿主机 `/etc/hosts`），按需映射非特权端口（`-p 8080:80 -p 8443:443`），并将卷内的 `/app/certs/ca/neuro-sama-root-ca.pem` 拷出到宿主机导入信任。
-- **Admin REST API**：如果在容器内开启 `GYMBAG_ADMIN=0.0.0.0:2019`，宿主机侧只能发布到回环地址（`-p 127.0.0.1:2019:2019`），因为该 API 使用明文 HTTP。每个请求都需要 `Authorization: Bearer <token>`。可以用 `GYMBAG_ADMIN_TOKEN` 设置令牌（`docker run` 使用 `-e`；仓库的 `compose.yaml` 会从 `.env` 传入），或用 `docker compose exec gymbag cat /app/certs/admin_token` 读取自动生成的令牌。
+- **Admin REST API**：如果在容器内开启 `GYMBAG_ADMIN=0.0.0.0:2019`，宿主机侧只能发布到回环地址（`-p 127.0.0.1:2019:2019`），因为该 API 使用明文 HTTP。每个请求都需要 `Authorization: Bearer <token>`。可以用 `GYMBAG_ADMIN_TOKEN` 设置令牌（`docker run` 使用 `-e`；上面的 Compose 示例和仓库的 `compose.yaml` 都会从 `.env` 传入），或用 `docker compose exec gymbag cat /app/certs/admin_token` 读取自动生成的令牌。
 
 ## 本地构建镜像
 

@@ -94,6 +94,8 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
+The Admin API examples need the bearer token from `<cert_dir>/admin_token` (`sudo cat /var/lib/gymbag/certs/admin_token` for the packaged service), or the `admin_token` / `GYMBAG_ADMIN_TOKEN` you set, in which case no token file exists. See the [REST API reference](/reference/api#local-admin-rest-api).
+
 ### Supported Remote Rule Formats
 
 Gymbag accepts both **Gymbagfile rule syntax** and **JSON** (`[ ... ]` or `{"rules": [ ... ]}`):

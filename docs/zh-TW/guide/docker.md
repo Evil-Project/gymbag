@@ -131,6 +131,8 @@ services:
       GYMBAG_CLEARANCE_TTL: ${GYMBAG_CLEARANCE_TTL:-}
       GYMBAG_REMOTE_RULES: ${GYMBAG_REMOTE_RULES:-}
       GYMBAG_REMOTE_RULES_REFRESH: ${GYMBAG_REMOTE_RULES_REFRESH:-}
+      GYMBAG_ADMIN: ${GYMBAG_ADMIN:-}
+      GYMBAG_ADMIN_TOKEN: ${GYMBAG_ADMIN_TOKEN:-}
     volumes:
       - ./Gymbagfile:/app/Gymbagfile:ro
       - gymbag-certs:/app/certs
@@ -213,7 +215,7 @@ environment:
   ```
 - **ACME HTTP-01 需要連接埠 `80`**：公開 CA 會透過連接埠 `80` 的 `/.well-known/acme-challenge/*` 驗證網域所有權，因此請務必映射 `80:80` 與 `443:443`。
 - **在 Docker 內使用本機 `*.internal`**：請設定 `GYMBAG_AUTO_HOSTS=off`（容器無法修改主機的 `/etc/hosts`），視需求映射非特權連接埠（`-p 8080:80 -p 8443:443`），並將 `/app/certs/ca/neuro-sama-root-ca.pem` 複製到主機端加入信任。
-- **Admin REST API**：若在容器內啟用 `GYMBAG_ADMIN=0.0.0.0:2019`，主機端只能發布到本機迴環介面（`-p 127.0.0.1:2019:2019`），因為此 API 使用未加密的 HTTP。每個請求都需要 `Authorization: Bearer <token>`。可透過 `GYMBAG_ADMIN_TOKEN` 設定 Token（`docker run` 使用 `-e`；專案內附的 `compose.yaml` 會從 `.env` 傳入），或以 `docker compose exec gymbag cat /app/certs/admin_token` 讀取自動產生的 Token。
+- **Admin REST API**：若在容器內啟用 `GYMBAG_ADMIN=0.0.0.0:2019`，主機端只能發布到本機迴環介面（`-p 127.0.0.1:2019:2019`），因為此 API 使用未加密的 HTTP。每個請求都需要 `Authorization: Bearer <token>`。可透過 `GYMBAG_ADMIN_TOKEN` 設定 Token（`docker run` 使用 `-e`；上方的 Compose 範例與專案內附的 `compose.yaml` 都會從 `.env` 傳入），或以 `docker compose exec gymbag cat /app/certs/admin_token` 讀取自動產生的 Token。
 
 ## 本地建置映像檔
 

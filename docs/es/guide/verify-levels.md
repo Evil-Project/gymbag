@@ -112,6 +112,8 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
+Los ejemplos de la Admin API necesitan el token bearer de `<cert_dir>/admin_token` (`sudo cat /var/lib/gymbag/certs/admin_token` para el servicio empaquetado), o el `admin_token` / `GYMBAG_ADMIN_TOKEN` que hayas definido, en cuyo caso no existe archivo de token. Consulta la [referencia de la REST API](/es/reference/api#admin-rest-api-local).
+
 - Alias admitidos en `Gymbagfile`: `verify_timeout`, `verified_timeout`, `clearance_timeout`, `clearance_ttl`.
 - Alias admitidos en variables de entorno: `GYMBAG_CLEARANCE_TTL`, `GYMBAG_VERIFY_TIMEOUT`, `GYMBAG_VERIFIED_TIMEOUT`.
 - `POST /.waf/v1/verifications` devuelve `{"ok": true, "expires_in": <seconds>}` y fija `Max-Age` al TTL configurado.

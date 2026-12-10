@@ -94,6 +94,8 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
+Admin API 예시에는 `<cert_dir>/admin_token`의 Bearer 토큰(패키지 서비스는 `sudo cat /var/lib/gymbag/certs/admin_token`) 또는 직접 설정한 `admin_token` / `GYMBAG_ADMIN_TOKEN`이 필요합니다. 후자의 경우 토큰 파일은 만들어지지 않습니다. 자세한 내용은 [REST API 레퍼런스](/ko/reference/api)를 참고하세요.
+
 ### 지원하는 원격 규칙 형식
 
 **Gymbagfile 규칙 문법**과 **JSON**(`[ ... ]` 또는 `{"rules": [ ... ]}`)을 모두 지원합니다.

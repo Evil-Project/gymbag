@@ -94,6 +94,8 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
+Admin API 示例需要 `<cert_dir>/admin_token` 中的 Bearer 令牌（打包安装的服务使用 `sudo cat /var/lib/gymbag/certs/admin_token`），或你设置的 `admin_token` / `GYMBAG_ADMIN_TOKEN`（此时不会生成令牌文件）。详见 [REST API 参考](/zh/reference/api#本地管理-rest-api)。
+
 ### 支持的远程规则格式
 
 同时兼容 **Gymbagfile 规则语法**与 **JSON**（`[ ... ]` 或 `{"rules": [ ... ]}`）：

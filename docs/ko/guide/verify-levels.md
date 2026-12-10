@@ -112,6 +112,8 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
+Admin API 예시에는 `<cert_dir>/admin_token`의 Bearer 토큰(패키지 서비스는 `sudo cat /var/lib/gymbag/certs/admin_token`) 또는 직접 설정한 `admin_token` / `GYMBAG_ADMIN_TOKEN`이 필요합니다. 후자의 경우 토큰 파일은 만들어지지 않습니다. 자세한 내용은 [REST API 레퍼런스](/ko/reference/api)를 참고하세요.
+
 - `Gymbagfile` 지시어 별칭: `verify_timeout`, `verified_timeout`, `clearance_timeout`, `clearance_ttl`.
 - 환경 변수 별칭: `GYMBAG_CLEARANCE_TTL`, `GYMBAG_VERIFY_TIMEOUT`, `GYMBAG_VERIFIED_TIMEOUT`.
 - `POST /.waf/v1/verifications`는 `{"ok": true, "expires_in": <seconds>}`를 반환하고 설정된 TTL로 `Max-Age`를 지정합니다.

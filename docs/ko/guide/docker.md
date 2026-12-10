@@ -131,6 +131,8 @@ services:
       GYMBAG_CLEARANCE_TTL: ${GYMBAG_CLEARANCE_TTL:-}
       GYMBAG_REMOTE_RULES: ${GYMBAG_REMOTE_RULES:-}
       GYMBAG_REMOTE_RULES_REFRESH: ${GYMBAG_REMOTE_RULES_REFRESH:-}
+      GYMBAG_ADMIN: ${GYMBAG_ADMIN:-}
+      GYMBAG_ADMIN_TOKEN: ${GYMBAG_ADMIN_TOKEN:-}
     volumes:
       - ./Gymbagfile:/app/Gymbagfile:ro
       - gymbag-certs:/app/certs
@@ -213,7 +215,7 @@ environment:
   ```
 - **ACME HTTP-01을 위해 `80` 포트 필요**: 공인 CA는 `80` 포트의 `/.well-known/acme-challenge/*`로 소유권을 검증하므로 `80:80`과 `443:443`을 매핑해야 합니다.
 - **Docker 내부 로컬 `*.internal`**: 컨테이너는 호스트 `/etc/hosts`를 수정할 수 없으므로 `GYMBAG_AUTO_HOSTS=off`를 설정하고, 필요하면 비권한 포트(`-p 8080:80 -p 8443:443`)를 매핑한 뒤 볼륨에서 `/app/certs/ca/neuro-sama-root-ca.pem`을 꺼내 호스트에서 신뢰 등록하세요.
-- **Admin REST API**: 컨테이너에서 `GYMBAG_ADMIN=0.0.0.0:2019`를 연 경우 호스트의 루프백에만 공개하세요(`-p 127.0.0.1:2019:2019`). API는 암호화되지 않은 HTTP를 사용합니다. 모든 요청에는 `Authorization: Bearer <token>`이 필요합니다. 토큰은 `GYMBAG_ADMIN_TOKEN`으로 설정하거나(`docker run`에서는 `-e`, 저장소의 `compose.yaml`은 `.env`에서 전달), 자동 생성된 토큰을 `docker compose exec gymbag cat /app/certs/admin_token`으로 읽으세요.
+- **Admin REST API**: 컨테이너에서 `GYMBAG_ADMIN=0.0.0.0:2019`를 연 경우 호스트의 루프백에만 공개하세요(`-p 127.0.0.1:2019:2019`). API는 암호화되지 않은 HTTP를 사용합니다. 모든 요청에는 `Authorization: Bearer <token>`이 필요합니다. 토큰은 `GYMBAG_ADMIN_TOKEN`으로 설정하거나(`docker run`에서는 `-e`, 위의 Compose 예시와 저장소의 `compose.yaml`은 `.env`에서 전달), 자동 생성된 토큰을 `docker compose exec gymbag cat /app/certs/admin_token`으로 읽으세요.
 
 ## 로컬에서 이미지 빌드하기
 
