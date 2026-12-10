@@ -367,8 +367,13 @@ func WebSocketUpstreamURL(upstream, reqPath, rawQuery string) (*url.URL, error) 
 	return u, nil
 }
 
-// IsWebSocketUpgrade reports whether r is an HTTP/1.1 WebSocket upgrade handshake.
+// IsWebSocketUpgrade reports whether r is an HTTP/1.1 WebSocket upgrade handshake. RFC 6455 requires GET; any other
+// method with upgrade headers is an ordinary request (whose Upgrade and Connection headers are dropped as hop-by-hop),
+// so an OPTIONS "preflight" can't open a tunnel, which always sends GET upstream, and read a GET response through it.
 func IsWebSocketUpgrade(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
 	upgrades := r.Header["Upgrade"]
 	if len(upgrades) == 0 {
 		return false
