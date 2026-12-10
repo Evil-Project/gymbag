@@ -10,6 +10,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -158,6 +159,15 @@ func (g *GatewayHandler) ServeRouted(
 	// backend would still resolve them to; the request itself is forwarded unchanged.
 	matchPath := config.CanonicalMatchPath(path)
 	matched := route.MatchRoute(matchPath)
+	// Backends other than servlet containers keep ";parameters", so they resolve the request to its literal path.
+	// If that path selects a differently configured route, Gymbag can't know which route's auth and handler the
+	// backend's view of the request deserves, so it refuses the request instead of guessing.
+	if literal := config.CanonicalPath(path); literal != matchPath {
+		if other := route.MatchRoute(literal); other != matched && !sameRouteHandling(matched, other) {
+			http.Error(w, "ambiguous path parameters", http.StatusBadRequest)
+			return
+		}
+	}
 
 	// 3. Forward authentication (Authelia / forward_auth)
 	effectiveAuth := route.Auth
@@ -193,6 +203,18 @@ func (g *GatewayHandler) ServeRouted(
 
 	// 7. Streaming HTTP reverse proxy
 	g.httpProxy.Forward(w, r, route, clientIP, scheme)
+}
+
+// sameRouteHandling reports whether routes a and b handle a request identically: same handler, auth, headers, and
+// strip_prefix, differing at most in the path they match. A nil route (fall through to the site's upstreams) only
+// matches another nil route.
+func sameRouteHandling(a, b *proxy.CompiledRoute) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	ac, bc := a.Config, b.Config
+	ac.Path, bc.Path = "", ""
+	return reflect.DeepEqual(ac, bc)
 }
 
 func (g *GatewayHandler) serveCompiledRoute(

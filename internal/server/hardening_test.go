@@ -186,21 +186,79 @@ func authSite(domain string) config.SiteConfig {
 }
 
 // Java servlet containers drop ";params" from path segments, so "/admin;x/users" and "/public/..;/admin/users" are
-// "/admin/users" to Tomcat/Jetty/Spring while route and auth matching saw a different path.
+// "/admin/users" to Tomcat/Jetty/Spring while route and auth matching saw a different path. Other backends keep the
+// parameters, so "/public;x/secret" is not under "/public/" for them and must not get the "/public/*" exception.
 func TestPathParametersCannotDodgeRouteAuth(t *testing.T) {
 	h := newHardeningRuntime(t, func(c *config.Config) {
 		c.Sites = []config.SiteConfig{authSite("auth.example.com")}
 	})
-	for _, p := range []string{"/admin;jsessionid=1/users", "/admin;/users", "/public/..;/admin/users", "/public;x/..;/admin/users"} {
-		before, _, beforeAuth := h.snapshot()
+	get := func(p string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "https://auth.example.com/", nil)
 		req.URL.Path = p
 		req.RequestURI = p
 		addBrowserHeaders(req)
-		rec := h.do(req)
+		return h.do(req)
+	}
+	for p, wantStatus := range map[string]int{
+		// The two readings pick different routes ("/admin/*" with its own auth vs. the site upstream): refused.
+		"/admin;jsessionid=1/users": http.StatusBadRequest,
+		"/admin;/users":             http.StatusBadRequest,
+		// "..;" is traversal to a servlet container: the WAF shape rule rejects it.
+		"/public/..;/admin/users":   http.StatusForbidden,
+		"/public;x/..;/admin/users": http.StatusForbidden,
+	} {
+		before, _, _ := h.snapshot()
+		rec := get(p)
+		if after, _, _ := h.snapshot(); after != before || rec.Code != wantStatus {
+			t.Fatalf("%s: status %d (want %d), upstream calls %d->%d", p, rec.Code, wantStatus, before, after)
+		}
+	}
+	// Both readings select the same route, so forward auth decides; an exception only counts if it covers both.
+	for _, p := range []string{"/admin/users;jsessionid=1", "/public;x/secret", "/public;private/secret.txt"} {
+		before, _, beforeAuth := h.snapshot()
+		rec := get(p)
 		after, _, afterAuth := h.snapshot()
 		if after != before || afterAuth == beforeAuth {
 			t.Fatalf("%s skipped forward auth (status %d, upstream calls %d->%d, auth calls %d->%d)", p, rec.Code, before, after, beforeAuth, afterAuth)
+		}
+	}
+	// A parameter that keeps the path inside "/public/" either way still gets the exception.
+	before, _, beforeAuth := h.snapshot()
+	if rec := get("/public/page;jsessionid=1"); rec.Code != http.StatusOK {
+		t.Fatalf("/public/page;jsessionid=1: status %d, want 200", rec.Code)
+	}
+	if after, _, afterAuth := h.snapshot(); after != before+1 || afterAuth != beforeAuth {
+		t.Fatalf("/public/page;jsessionid=1: upstream calls %d->%d, auth calls %d->%d; want it served without auth", before, after, beforeAuth, afterAuth)
+	}
+}
+
+// When ";parameters" change which route a path selects, Gymbag refuses the request unless both routes are configured
+// the same way, since it can't know which one the backend's reading of the path belongs to.
+func TestPathParametersThatChangeTheRouteAreRefused(t *testing.T) {
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		defOff := false
+		c.Sites = []config.SiteConfig{{
+			Domain:  "routes.example.com",
+			Protect: false,
+			WAF:     config.SiteWAFConfig{VerifyLevel: config.VerifyLevelAlways, DefaultRules: &defOff},
+			Routes: []config.RouteConfig{
+				{Path: "/api/*", StripPrefix: "/api", Upstreams: []string{"http://tomcat:8080"}},
+				{Path: "/same/*", Upstreams: []string{"http://shared:8080"}},
+				{Path: "/*", Upstreams: []string{"http://shared:8080"}},
+			},
+		}}
+	})
+	for p, want := range map[string]int{
+		"/api;x/cart":              http.StatusBadRequest, // "/api/*" (strip_prefix) for servlets, "/*" for others
+		"/same;x/page":             http.StatusOK,         // "/same/*" and "/*" proxy the same way
+		"/api/cart;jsessionid=ABC": http.StatusOK,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "https://routes.example.com/", nil)
+		req.URL.Path = p
+		req.RequestURI = p
+		addBrowserHeaders(req)
+		if rec := h.do(req); rec.Code != want {
+			t.Fatalf("%s: status %d, want %d", p, rec.Code, want)
 		}
 	}
 }

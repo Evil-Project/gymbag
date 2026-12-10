@@ -209,13 +209,24 @@ func (d *SuspicionDetector) Match(ctx context.Context, req IncomingRequest) bool
 	return d.matchView(ctx, &v)
 }
 
-func (d *SuspicionDetector) matchView(ctx context.Context, v *reqView) bool {
-	// 1. Exploit / reconnaissance path & query probes always trigger suspicion.
-	lowerPath := v.getLowerPath()
+// matchesProbePath reports whether lowerPath starts with one of the exploit / reconnaissance probe prefixes.
+func (d *SuspicionDetector) matchesProbePath(lowerPath string) bool {
 	for _, prefix := range d.pathPrefixes {
 		if strings.HasPrefix(lowerPath, prefix) {
 			return true
 		}
+	}
+	return false
+}
+
+func (d *SuspicionDetector) matchView(ctx context.Context, v *reqView) bool {
+	// 1. Exploit / reconnaissance path & query probes always trigger suspicion, whether or not the backend drops
+	// ";parameters" from the path.
+	if d.matchesProbePath(v.getLowerPath()) {
+		return true
+	}
+	if lit, ok := v.literalPathView(); ok && d.matchesProbePath(lit.getLowerPath()) {
+		return true
 	}
 	if v.query != "" {
 		if d.queryAC.MatchAny(v.getDecodedQuery()) {

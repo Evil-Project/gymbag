@@ -128,7 +128,7 @@ func (fa *ForwardAuthenticator) Authenticate(
 	auth *proxy.CompiledAuth,
 	hostName, clientIP, scheme string,
 ) (*http.Request, bool) {
-	if fa == nil || auth == nil || !auth.AppliesTo(config.CanonicalMatchPath(r.URL.Path)) {
+	if fa == nil || auth == nil || !auth.AppliesToRequestPath(r.URL.Path) {
 		return r, true
 	}
 

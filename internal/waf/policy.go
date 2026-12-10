@@ -72,14 +72,16 @@ func hasControlByte(s string) bool {
 	return false
 }
 
-// hasTraversalFast checks for ".." path segments, "%2e%2e" (case-insensitive), "..\", and "\.."
+// hasTraversalFast checks for ".." and "..;params" path segments, "%2e%2e" (case-insensitive), "..\", and "\.."
 // without allocating any slices or lowercased copies.
 func hasTraversalFast(pathPart, fullTarget string) bool {
-	// Check "/" delimited segments of pathPart for exact ".."
+	// Check "/" delimited segments of pathPart for "..", and for "..;params", which servlet containers (Tomcat,
+	// Jetty, Spring) resolve as "..": "/.well-known/acme-challenge/..;/..;/admin" would otherwise ride the ACME
+	// allow rule past proof of work to a backend that serves it as "/admin".
 	start := 0
 	for i := 0; i <= len(pathPart); i++ {
 		if i == len(pathPart) || pathPart[i] == '/' {
-			if i-start == 2 && pathPart[start] == '.' && pathPart[start+1] == '.' {
+			if n := i - start; n >= 2 && pathPart[start] == '.' && pathPart[start+1] == '.' && (n == 2 || pathPart[start+2] == ';') {
 				return true
 			}
 			start = i + 1
