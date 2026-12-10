@@ -12,8 +12,9 @@
 No audit can prove a program has no vulnerabilities left, and this report does not claim that. What it does say:
 
 - Every issue found in this review is fixed, or listed under [Design limitations](#design-limitations-and-recommendations) with the reason it can't be fixed in code.
-- Each Go code fix has a regression test that failed before the fix and passes after it. The workflow (GB-11) and installer (GB-24) changes are checked with `actionlint`, `shellcheck`, and the existing install tests.
-- The full suite passes with the race detector, and `govulncheck` reports no known vulnerabilities with Go 1.27.4, which `go.mod` now requires (GB-25). Gymbag has no third-party Go modules.
+- Each Go code fix has a regression test that failed before the fix and passes after it. The workflow (GB-11) and installer (GB-24) changes are checked with `actionlint`, `shellcheck`, and the install tests, including one that runs the installer with GNU Wget against an HTTPS server that redirects to plain HTTP.
+- The full suite passes with the race detector, and `govulncheck` reports no known vulnerabilities with Go 1.27.4 or 1.27.5. `go.mod` requires 1.27.4 and selects the 1.27.5 toolchain, whose security fixes aren't in the vulnerability database yet (GB-25). Gymbag has no third-party Go modules.
+- Automated review of the fix PR (CodeRabbit, Codex) found gaps in seven of the first-round fixes (GB-02, GB-03, GB-06, GB-09, GB-21, GB-24, GB-25), and the follow-up turned up GB-26. Those are closed as well; each section below describes the final fix and lists its tests.
 
 Before a production launch it is still worth adding continuous fuzzing of the Minecraft/SSH/HTTP parsers and an independent penetration test of a staging deployment. Then keep watching Go security releases. The new `CI` workflow runs `govulncheck` on every pull request.
 
@@ -31,7 +32,7 @@ Before a production launch it is still worth adding continuous fuzzing of the Mi
 | [GB-08](#gb-08-client-supplied-forwarding-and-override-headers-reach-backends) | Client-supplied `Forwarded`, `X-Original-URL`, `X-Forwarded-Ssl/Port/Prefix`, and client-IP headers reach backends | Medium | Fixed |
 | [GB-09](#gb-09-static-routes-serve-dotfiles-and-follow-symlinks-out-of-the-root) | Static routes serve dotfiles (`.git`, `.env`) and follow symlinks out of the root | Medium | Fixed |
 | [GB-10](#gb-10-forward-auth-fails-open-on-an-invalid-endpoint) | Forward auth fails open on an invalid endpoint URI | Medium | Fixed |
-| [GB-11](#gb-11-ci-release-pipeline-supply-chain-exposure) | CI/release pipeline: unpinned actions (one on `@main`) with write tokens, tag names interpolated into shell | Medium | Fixed |
+| [GB-11](#gb-11-cirelease-pipeline-supply-chain-exposure) | CI/release pipeline: unpinned actions (one on `@main`) with write tokens, tag names interpolated into shell | Medium | Fixed |
 | [GB-12](#gb-12-admin-config-endpoint-leaks-secrets) | `GET /api/v1/config` leaks the Redis password (and would leak the new admin token) | Low | Fixed |
 | [GB-13](#gb-13-no-minimum-length-for-the-clearance-secret) | No minimum length for the clearance HMAC secret | Low | Fixed |
 | [GB-14](#gb-14-invalid-defaults-silently-replaced) | Invalid global `defaults` silently replaced, dropping block rules (also for SSH/Minecraft) | Low | Fixed |
@@ -44,8 +45,9 @@ Before a production launch it is still worth adding continuous fuzzing of the Mi
 | [GB-21](#gb-21-custom-mascot-assets-served-as-active-documents) | Custom mascot assets (e.g. SVG) served as active documents on every site's origin | Low | Fixed |
 | [GB-22](#gb-22-secrets-in-world-readable-generated-configs) | `gymbag init` writes secrets into a world-readable config without warning | Low | Mitigated (warning) |
 | [GB-23](#gb-23-gymbagfile-formatter-dropped-secret) | Gymbagfile formatter dropped `secret` on rewrite | Low | Fixed |
-| [GB-24](#gb-24-installer-allowed-https-downgrade) | Installer's `curl` allowed redirects to plain HTTP | Low | Fixed |
-| [GB-25](#gb-25-release-binaries-built-with-a-vulnerable-go-toolchain) | Release binaries built with Go 1.27.0, which has 13 known standard-library vulnerabilities (HTTP/1 and HTTP/2 server crashes, HTTP/2 memory exhaustion) | **High** | Fixed (needs a new release) |
+| [GB-24](#gb-24-installer-allowed-https-downgrade) | Installer followed redirects from HTTPS to plain HTTP (`curl`, and the `wget`/`fetch` fallbacks) | Low | Fixed |
+| [GB-25](#gb-25-release-binaries-built-with-a-vulnerable-go-toolchain) | Release binaries built with Go 1.27.0, which has 13 known standard-library vulnerabilities (HTTP/1 and HTTP/2 server crashes, HTTP/2 memory exhaustion); Go 1.27.5 fixes more | **High** | Fixed (needs a new release) |
+| [GB-26](#gb-26-servlet-traversal-segments-ride-the-acme-allow-rule) | `/.well-known/acme-challenge/..;/..;/admin` skips proof of work, rate limiting, and custom rules on servlet backends | Medium (conditional) | Fixed |
 
 ---
 
@@ -60,9 +62,9 @@ When the first byte of a connection was `0xFE` (the legacy pre-1.7 Server List P
 
 **Impact:** A client can send `FE 00` followed by a 126-byte Login handshake and a Login Start packet. Gymbag relays it as a "ping", and the backend accepts it as a normal login. That skips proof of work, the verify level, and the verification limbo entirely, even at `verify 0`.
 
-**Fix:** `readLegacyPing` (`minecraft.go:696`) accepts only the three byte-exact forms real clients send: `FE`, `FE 01`, and `FE 01 FA` + `MC|PingHost`. Each is validated field by field, and data buffered after a 1.6 ping is rejected. `relayLegacyPing` (`minecraft.go:750`) writes exactly the validated ping and relays only the backend's answer back, bounded in size and time. No further client bytes are ever forwarded.
+**Fix:** `readLegacyPing` (`minecraft.go:696`) accepts only the three byte-exact forms real clients send: `FE`, `FE 01`, and `FE 01 FA` + `MC|PingHost`. Each is validated field by field, and data buffered after a 1.6 ping is rejected. `relayLegacyPing` (`minecraft.go:750`) writes exactly the validated ping and relays only the backend's answer back, bounded in size and time, and closes both sockets when Gymbag shuts down. No further client bytes are ever forwarded.
 
-**Tests:** `TestLegacyPingPrefixCannotSmuggleLogin` (reproduced the bypass for both prefixes), `TestGenuineLegacyPingsStillReachBackend`, `TestLegacyPingWithTrailingDataIsNotForwarded`.
+**Tests:** `TestLegacyPingPrefixCannotSmuggleLogin` (reproduced the bypass for both prefixes), `TestGenuineLegacyPingsStillReachBackend`, `TestLegacyPingWithTrailingDataIsNotForwarded`, `TestLegacyPingRelayStopsWhenContextEnds`.
 
 ### GB-02: Unauthenticated Admin API
 
@@ -75,9 +77,15 @@ The Admin API had no authentication. The only protection was a `Host`/`Origin` c
 - repoint upstreams, disable protection, and change rules;
 - run arbitrary Minecraft console commands (`op`, `stop`, ...).
 
-**Fix:** Every Admin API request now needs `Authorization: Bearer <token>`, compared in constant time (`AdminTokenAuth`, `admin.go:182`). The token comes from `admin_token` (Gymbagfile/JSON) or `GYMBAG_ADMIN_TOKEN`, minimum 16 characters. Otherwise a random 256-bit token is generated on first start in `<cert_dir>/admin_token` with mode `0600` (`ResolveAdminToken`, `runtime.go:209`), using the same mechanism as the clearance secret. Existing secret files readable by other users are tightened to `0600`. `gymbag console` reads the token automatically, with `--token-file` available as an override. Gymbag logs a warning when `admin` listens beyond loopback, because the API is plain HTTP. The admin listener also gained an `IdleTimeout`.
+**Fix:** Every Admin API request now needs `Authorization: Bearer <token>`, compared in constant time (`AdminTokenAuth`, `admin.go:182`). The token comes from `admin_token` (Gymbagfile/JSON) or `GYMBAG_ADMIN_TOKEN`, minimum 16 characters. Otherwise a random 256-bit token is generated on first start in `<cert_dir>/admin_token` with mode `0600` (`ResolveAdminToken`, `runtime.go:209`), using the same mechanism as the clearance secret. `gymbag console` reads the token automatically, with `--token-file` available as an override. Gymbag logs a warning when `admin` listens beyond loopback, because the API is plain HTTP. The admin listener also gained an `IdleTimeout`.
 
-**Tests:** `TestAdminTokenAuth`. `TestRuntimeSSHOnlyAndAdminHealth` and `TestRuntimeMinecraftAutoStartWithServerJar` check the live listener: no token, a wrong token, and the `Basic` scheme get 401, the generated file is `0600`, and the right token works. `TestCLIMinecraftConsoleConfigAndCommand` covers the CLI sending the token and showing a hint on 401.
+Review of the first version found three gaps, now closed:
+
+- An existing token or secret file that other users could read was only tightened to `0600` when possible. If that failed (for example a root-owned `0644` file on a mounted volume), Gymbag logged a warning and used the token anyway. It now refuses to start (`restrictSecretFile`). A file that exists but can't be read is reported instead of being replaced.
+- A config reload that removed `admin_token` kept the removed token valid. Reloads now resolve the token again before applying anything, switch to `<cert_dir>/admin_token`, and fail if the token can't be loaded.
+- A configured token with surrounding whitespace could never match, because the `Authorization` header loses it. Validation trims it and rejects control characters.
+
+**Tests:** `TestAdminTokenAuth`, `TestSecretFileOthersCanReadIsRejectedWhenItCannotBeRestricted`, `TestUnreadableTokenFileIsNotReplaced`, `TestReloadWithoutAdminTokenSwitchesToTheTokenFile`, `TestAdminTokenWhitespaceAndControlCharacters`. `TestRuntimeSSHOnlyAndAdminHealth` and `TestRuntimeMinecraftAutoStartWithServerJar` check the live listener: no token, a wrong token, and the `Basic` scheme get 401, the generated file is `0600`, and the right token works. `TestCLIMinecraftConsoleConfigAndCommand` covers the CLI sending the token and showing a hint on 401.
 
 ### GB-03: Path parameters bypass route and forward-auth matching
 
@@ -86,9 +94,17 @@ The Admin API had no authentication. The only protection was a `Host`/`Origin` c
 
 Servlet containers strip `;parameters` from every path segment before routing, so `/admin;x/users` and `/public/..;/admin/users` are `/admin/users` to them. Gymbag's canonicalization did not do this. A request for `/public/..;/admin/users` matched an `except_paths /public/*` auth exception. It was forwarded **without authentication**, and the backend served `/admin/users`. `/admin;x/users` also skipped any route or WAF rule written as `/admin/*`.
 
-**Fix:** `CanonicalMatchPath` (used for route, auth, and WAF rule matching) drops `;parameters` per segment before resolving `.`/`..`. Forwarding still uses the original path. `strip_prefix` uses the new parameter-preserving `CanonicalPath`, so `;jsessionid=` still reaches the backend.
+**Fix:** Matching considers both readings of a path with parameters. `CanonicalMatchPath` drops `;parameters` per segment before resolving `.`/`..` (the servlet reading), and `CanonicalPath` keeps them (every other backend's reading).
 
-**Tests:** `TestPathParametersCannotDodgeRouteAuth` (reproduced the auth bypass), `TestCanonicalMatchPathDropsPathParameters`, `TestStripPrefixKeepsPathParametersForBackend`.
+- An auth exception (`AppliesToRequestPath`) or WAF `allow` rule only applies when it covers both readings. Auth, `block` and `verify` rules, and exploit-probe paths apply when they cover either.
+- A request whose two readings select differently configured routes gets 400, since Gymbag can't know which one the backend acts on.
+- `..;` segments are rejected as traversal (GB-26).
+
+Forwarding still uses the original path, so `;jsessionid=` still reaches the backend.
+
+The first version of this fix used only the servlet reading. Review found that it let `/public;x/secret` use a `/public/*` auth exception, although a backend that keeps parameters serves that path from outside `/public/`. A strip-prefix route could also forward a different path than the one it matched. The dual check closes both.
+
+**Tests:** `TestPathParametersCannotDodgeRouteAuth` (reproduced the auth bypass, and the exception bypass of the first version), `TestPathParametersThatChangeTheRouteAreRefused`, `TestCustomRulesHoldWithAndWithoutPathParameters`, `TestSuspiciousPathsMatchWithAndWithoutPathParameters`, `TestCanonicalMatchPathDropsPathParameters`, `TestStripPrefixKeepsPathParametersForBackend`.
 
 ### GB-04: Underscore header names spoof identity and client IP
 
@@ -110,7 +126,7 @@ CGI, WSGI, Rack, and PHP turn both `Remote-User` and `Remote_User` into `HTTP_RE
 
 **Fix:**
 - The managed sshd block now also sets `ListenAddress 127.0.0.1` (`ssh.go:107`) and comments out other top-level `ListenAddress` lines, so the backend stays unreachable regardless of firewall state. This mirrors what the Minecraft setup already did with `server-ip`.
-- After `sshd -t`, Gymbag runs `sshd -T` and warns if drop-in files still make sshd listen beyond loopback (`nonLoopbackSSHDListeners`).
+- Gymbag doesn't edit files that `sshd_config` includes (such as `/etc/ssh/sshd_config.d/*.conf`), and a `ListenAddress` there still makes sshd listen beyond loopback. After `sshd -t`, Gymbag runs `sshd -T` and warns about such listeners (`nonLoopbackSSHDListeners`). Operators must remove them and check with `sshd -T | grep -i listenaddress`, as the SSH/Minecraft guide now says.
 - firewalld now gets an IPv6 rule as well.
 
 **Tests:** `TestRewriteSSHDConfigBindsBackendToLoopback`, `TestNonLoopbackSSHDListeners`, `TestFirewalldBlocksBackendOverIPv4AndIPv6`.
@@ -124,7 +140,9 @@ The WAF allowed every OPTIONS request without clearance, through `MethodAllowRul
 
 **Fix:** Only genuine CORS preflights (OPTIONS with `Origin` and `Access-Control-Request-Method`) pass without clearance (`CORSPreflightAllowRule`, `policy.go:165`). They are forwarded for their CORS headers, but the response body is discarded (`responseWriterFor`, `middleware.go:192`). Any other OPTIONS request is challenged like a GET.
 
-**Tests:** `TestOptionsRequestsDoNotBypassProofOfWork`, `TestOptionsBypassClosedForVerifyRulesAndThreatIntel`.
+Review found that a preflight that also carried WebSocket upgrade headers still went to the WebSocket tunnel. The tunnel always sends GET upstream and relays a non-101 answer in full, so an uncleared client could read GET content through OPTIONS. `IsWebSocketUpgrade` now requires GET, as RFC 6455 does, so such a request is an ordinary bodyless preflight.
+
+**Tests:** `TestOptionsRequestsDoNotBypassProofOfWork`, `TestOptionsBypassClosedForVerifyRulesAndThreatIntel`, `TestPreflightWithUpgradeHeadersCannotReadGETContent`.
 
 ### GB-07: Connection header strips forward-auth identity headers
 
@@ -164,7 +182,9 @@ Static routes served any file under `root`, including `.git/config`, `.env`, and
 
 **Fix:** Files are opened through `os.Root` (Go 1.24+), so neither `..` nor a symlink can leave the root. Dotfiles and dot-directories return 404 and are hidden from listings (`hiddenFilterFS`). `/.well-known` stays reachable.
 
-**Test:** `TestStaticRouteHidesDotfilesAndStaysInsideRoot` (the existing `TestRuntimeRoutesExecution` still passes).
+Review found that the first version only checked the request URL. The rule now also covers configured `index` and `fallback` files, symlinks inside the root that lead to a dotfile (`config -> .env`, resolved with `Root.Lstat` and `Root.Readlink` in `visibleInRoot`), listing entries for such links, and `\` as a separator (`/assets\.env` on Windows).
+
+**Tests:** `TestStaticRouteHidesDotfilesAndStaysInsideRoot`, `TestStaticRouteDotfileRuleCoversSymlinksIndexAndFallback` (the existing `TestRuntimeRoutesExecution` still passes).
 
 ### GB-10: Forward auth fails open on an invalid endpoint
 
@@ -200,9 +220,9 @@ All workflows pass `actionlint`.
 
 `Config.Redacted()` masked `secret`, `key_password`, and `eab_hmac_key`, but not the password in `redis_url`. It also wouldn't have masked the new `admin_token`.
 
-**Fix:** Both are redacted. Sending a redacted value back in `PUT /api/v1/config` keeps the current value instead of storing the placeholder.
+**Fix:** Both are redacted. Sending a redacted value back in `PUT /api/v1/config` keeps the current value instead of storing the placeholder. The redacted Redis URL is built directly, so a username that happens to match the internal placeholder can't be masked instead of the password.
 
-**Test:** `TestRedactedMasksAdminTokenAndRedisPassword`.
+**Tests:** `TestRedactedMasksAdminTokenAndRedisPassword`, `TestRedactURLPasswordOnlyMasksThePassword`.
 
 ### GB-13: No minimum length for the clearance secret
 
@@ -298,9 +318,9 @@ Custom rules run before the rate limiter. A `verify` rule returned *Allow* for c
 
 Custom mascots may be SVGs, and they are served from every protected site's origin under `/.waf/assets/`. Opened directly, an SVG is a document that can run script in that origin.
 
-**Fix:** Asset responses (gateway and verify portal) carry `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; ... sandbox`. Loading them as `<img>` still works.
+**Fix:** Asset responses (gateway and verify portal) carry `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; ... sandbox`. Loading them as `<img>` still works. Asset URLs now hash a version tag together with the content. A browser may still hold a response cached before this fix (`max-age=86400`, without the CSP), and the new URLs can't match it.
 
-**Tests:** `Test429And403PagesServeMascotAssetSuccessfully` (gateway) and `TestSharedPortVerifyPortalCustomMascotAndAssets` (verify portal) check both headers.
+**Tests:** `Test429And403PagesServeMascotAssetSuccessfully` (gateway) and `TestSharedPortVerifyPortalCustomMascotAndAssets` (verify portal) compare the complete policy, and `TestMascotAssetNamesDifferFromUnsandboxedReleases` checks the new URLs.
 
 ### GB-22: Secrets in world-readable generated configs
 
@@ -319,16 +339,24 @@ Custom mascots may be SVGs, and they are served from every protected site's orig
 
 The Gymbagfile formatter used by `gymbag config set/unset` parsed `secret` but never wrote it back. Editing the config silently fell back to the generated secret, invalidating all clearances.
 
-**Fix:** The formatter writes `secret` and the new `admin_token`.
+**Fix:** The formatter writes `secret` and the new `admin_token`, and quotes values that contain a backslash, which the tokenizer would otherwise read as an escape.
 
-**Test:** `TestAdminTokenFromGymbagfileEnvAndFormat`.
+**Tests:** `TestAdminTokenFromGymbagfileEnvAndFormat`, `TestFormatKeepsBackslashesInCredentials`.
 
 ### GB-24: Installer allowed HTTPS downgrade
 
 **Severity:** Low.
-**Location:** `install.sh` (`curl_get`)
+**Location:** `install.sh` (`curl_get`, `download_file`)
 
-`curl` followed redirects to any protocol. With an HTTPS release URL (the default), downloads now use `--proto '=https' --tlsv1.2`. A non-HTTPS `--base-url` prints a warning. `docs/public/install.sh` is kept identical, which the docs workflow checks.
+`curl` followed redirects to any protocol. So do GNU Wget, BusyBox wget, and FreeBSD `fetch`, which the installer falls back to when curl is missing. An HTTPS release server that redirects to plain HTTP lets a network attacker replace the archive and its checksum. With an HTTPS release URL (the default), the installer handles each tool as follows:
+
+- `curl` runs with `--proto '=https' --tlsv1.2`.
+- Wget2 runs with `--https-only`.
+- GNU and BusyBox wget run with `-S`, and `fetch` with `-v`. Their response logs are checked afterwards (`https_log_ok`). A download that was redirected away from HTTPS, or whose log shows no response, is deleted and the install stops. Nothing is printed or installed before the check.
+
+A non-HTTPS `--base-url` prints a warning. `docs/public/install.sh` is kept identical, which the docs workflow checks. The wget and fetch paths were added after Codex reviewed the first version, which only covered curl.
+
+**Test:** `TestInstallScriptWgetRejectsRedirectsOffHTTPS` (GNU Wget against an HTTPS server that redirects to HTTP).
 
 ### GB-25: Release binaries built with a vulnerable Go toolchain
 
@@ -346,7 +374,30 @@ Container images (`golang:1.27-alpine`) and the Nix package (nixpkgs Go) already
 
 The local scan used the Nix toolchain (Go 1.27.4) and missed this. The new `CI` workflow found it: its `govulncheck` step runs on the toolchain `setup-go` installs from `go.mod`, the same one releases use.
 
-**Fix:** `go.mod` requires `go 1.27.4`, the oldest release without known vulnerabilities reachable from Gymbag, so CI and releases build with it. A builder with an older toolchain gets Go 1.27.4 automatically (`GOTOOLCHAIN=auto`) or a clear error (`GOTOOLCHAIN=local`) instead of a silently vulnerable binary. Binaries released so far are affected, so a new release should follow. When `govulncheck` in CI reports new standard-library fixes, raise the `go` line again.
+**Fix:** `go.mod` requires `go 1.27.4`, the oldest release without vulnerabilities in the Go vulnerability database that are reachable from Gymbag. A builder with an older toolchain gets a newer one automatically (`GOTOOLCHAIN=auto`) or a clear error (`GOTOOLCHAIN=local`) instead of a silently vulnerable binary.
+
+Go 1.27.5, released 2026-12-08 after the first version of this fix, adds security fixes that the vulnerability database doesn't list yet, so `govulncheck` can't flag them:
+
+- `encoding/json`: CVE-2026-97050, where decoding can use CPU and memory out of proportion to the input. Gymbag decodes untrusted JSON in the verify portal and the WAF challenge endpoints.
+- HTTP/2 trailer handling.
+- `mime` and `mime/multipart`.
+
+`go.mod` therefore also selects `toolchain go1.27.5`. setup-go installs the version on the `go` line, and the go command then switches to the `toolchain` release, so CI and release builds use Go 1.27.5. CI prints the version it uses. The Nix package builds with nixpkgs Go, which is still 1.27.4 on nixos-unstable while the 1.27.5 update is in staging. Raise the `go` line to 1.27.5 once nixpkgs has it.
+
+Binaries released so far are affected, so a new release should follow. When `govulncheck` in CI reports new standard-library fixes, raise the `go` and `toolchain` lines again.
+
+### GB-26: Servlet traversal segments ride the ACME allow rule
+
+**Severity:** Medium when the backend is a servlet container (Tomcat, Jetty, Spring, Undertow).
+**Location:** `internal/waf/policy.go` (`hasTraversalFast`, and the `PrefixAllowRule` for `/.well-known/acme-challenge/`)
+
+The WAF lets every path under `/.well-known/acme-challenge/` through before rate limiting, custom rules, and proof of work, so certificate authorities can reach HTTP-01 challenges. Paths that aren't a known challenge token are proxied to the backend. The shape rule's traversal check only rejected segments that are exactly `..`, but servlet containers drop `;parameters` and read `..;` as `..`.
+
+**Impact:** `/.well-known/acme-challenge/..;/..;/admin` passed the WAF untouched and reached a Tomcat, Jetty, or Spring backend as `/admin`. That skipped proof of work, rate limiting, and block rules. Forward auth still applied, because auth matching resolves the path first (GB-03). This was found while following up on the review of GB-03.
+
+**Fix:** The shape rule treats a `..;params` segment like `..` and rejects the request, in both the raw and the decoded path.
+
+**Test:** `TestShapeRuleRejectsServletDotDotSegments`.
 
 ---
 
@@ -368,14 +419,14 @@ These are not code defects that can be patched. They are properties of the desig
 | D-10 | **Global limbo cap** | At most 256 concurrent Minecraft limbo sessions. A flood falls back to the disconnect prompt (degraded experience, not a bypass). |
 | D-11 | **Default rules are root-anchored** | `/.env` and `/.git/*` match only at the site root; `/app/.env` is not covered. Nested matching would block legitimate Git forge URLs (e.g. raw `.env.example` files). Add site-specific rules when apps live in subdirectories. |
 | D-12 | **Auth header values in `GET /api/v1/config`** | Forward-auth `headers` values and credentials embedded in upstream URLs are returned unredacted to authenticated admins, who can change the config anyway. |
-| D-13 | **Translated docs** | The `curl` examples in the zh, zh-TW, ja, ko, and es docs now send the token. The surrounding prose still says the Admin API takes no token and needs updating by translators. |
+| D-13 | **Translated docs** | The es, ja, ko, zh, and zh-TW docs now describe the Admin API token and its sources, `;parameters` matching, and the SSH/Minecraft security notes. No native speaker has reviewed these translations yet. |
 | D-14 | **Go drops `Connection: close, X-...`** | `http.ReadResponse` deletes the whole `Connection` header when it contains `close`, so an upstream response header listed next to `close` is relayed to the client (the same limitation as `httputil.ReverseProxy`). Negligible impact. |
 
 ## Automated scanning
 
 | Tool | Result |
 | :--- | :--- |
-| `govulncheck` v1.10.0 | No known vulnerabilities with Go 1.27.4. With Go 1.27.0, which `go.mod` named and release builds used, it reports 13 reachable standard-library vulnerabilities (GB-25). |
+| `govulncheck` v1.10.0 | No known vulnerabilities with Go 1.27.4 or 1.27.5. With Go 1.27.0, which `go.mod` named and release builds used, it reports 13 reachable standard-library vulnerabilities (GB-25). The database doesn't list the Go 1.27.5 fixes yet. |
 | `go vet` | Clean |
 | `go test -race ./...` | All 15 packages pass, including the formerly flaky `TestHTTPOnlyDisabledAutoSSLRuntime` (8/8 runs) |
 | `gosec` v2.30.0 | 114 findings on the audited revision (115 after the fixes), all triaged; none are vulnerabilities beyond the issues above. Most are operator-supplied paths (G304), documented file modes (G301/G306), `exec.Command` without a shell (G204), MD5/DES/SHA-1 needed for Minecraft offline UUIDs and legacy encrypted PEM keys (G401/G501), the explicit `insecure_skip_tls` opt-in (G402), and bounded integer conversions in packet builders (G115). |
@@ -391,7 +442,10 @@ These fixes change behavior. Release notes should mention them:
 4. **Plain OPTIONS requests are challenged.** Only CORS preflights pass without clearance, and they get headers but no body.
 5. **Static routes no longer serve dotfiles** (except `/.well-known`) or follow symlinks that leave `root`.
 6. **WebSocket clients must send a valid `Sec-WebSocket-Key`.** All RFC 6455 clients already do.
-7. **Path parameters are ignored for matching.** `/admin;x` now matches `/admin` rules.
-8. **`gymbag init -t ssh` binds sshd to `127.0.0.1`.** sshd is then only reachable through Gymbag. Keep a second session open while changing it (as already advised); the original config is backed up as `sshd_config.gymbag.bak`.
+7. **Path parameters count both ways.** `/admin;x/users` now matches `/admin/*` routes and rules, while `/public;x/secret` no longer gets a `/public/*` auth exception. Requests whose two readings select differently configured routes get `400`, and `..;` segments are rejected with `403`.
+8. **`gymbag init -t ssh` binds sshd to `127.0.0.1`.** sshd is then only reachable through Gymbag. Keep a second session open while changing it (as already advised); the original config is backed up as `sshd_config.gymbag.bak`. Remove any `ListenAddress` that an included drop-in adds; `gymbag init` warns about them.
 9. **Client-supplied `Forwarded`, `X-Original-URL`, `X-Forwarded-Ssl/Port/Prefix/...`, and underscore variants of protected headers are dropped.** Client-IP headers such as `CF-Connecting-IP` are kept only from `trusted_proxies`.
-10. **Building from source needs Go 1.27.4 or newer** (GB-25). Release binaries built before this change used Go 1.27.0 and should be replaced by a new release.
+10. **Building from source needs Go 1.27.4 or newer** (GB-25); with the default `GOTOOLCHAIN=auto`, the go command fetches and uses Go 1.27.5. Release binaries built before this change used Go 1.27.0 and should be replaced by a new release.
+11. **Secret and token files must be private.** If other users can access `<cert_dir>/secret` or `<cert_dir>/admin_token` and Gymbag can't restrict the file to `0600` (for example a root-owned `0644` file), Gymbag refuses to start. Make the file owned by the user Gymbag runs as, with mode `0600`.
+12. **WebSocket upgrades must use GET.** Other methods with upgrade headers are handled as ordinary requests.
+13. **Without curl, the installer checks where wget and fetch were redirected.** An HTTPS download that ends up on plain HTTP fails.
