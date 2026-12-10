@@ -435,14 +435,14 @@ func (r *CustomRulesRule) evaluateView(ctx context.Context, v *reqView) *Decisio
 				d := Deny("threat", http.StatusForbidden)
 				return &d
 			}
-			// Allow CORS preflight and WAF challenge-completion endpoints so browser PoW succeeds.
-			if v.method == http.MethodOptions || isInternalWAFPublicPath(v.path) {
-				d := Allow()
-				return &d
+			// CORS preflights, the WAF's own challenge endpoints, and cleared clients pass this rule but continue
+			// down the chain instead of being allowed outright, so rate limiting and threat intel still apply and
+			// the preflight and endpoint allow rules decide how they are served.
+			if v.isCORSPreflight() || isInternalWAFPublicPath(v.path) {
+				return nil
 			}
 			if r.tokens != nil && r.tokens.Valid(v.getCookie(r.cookieName), v.host, v.clientIP) {
-				d := Allow()
-				return &d
+				return nil
 			}
 			d := Challenge()
 			return &d

@@ -179,7 +179,41 @@ func WAFMiddleware(
 			pages.WriteChallenge(w, chalID, diff)
 			return
 		default:
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(responseWriterFor(decision, w), r)
 		}
 	})
 }
+
+// responseWriterFor returns the writer a request allowed by decision is served through: uncleared CORS preflights
+// get their status and headers (the CORS answer) but no body, so OPTIONS cannot be used to fetch content without
+// proof of work from backends that serve pages for any method.
+func responseWriterFor(decision waf.Decision, w http.ResponseWriter) http.ResponseWriter {
+	if decision.Reason == waf.PreflightReason {
+		return &bodylessResponseWriter{ResponseWriter: w}
+	}
+	return w
+}
+
+// bodylessResponseWriter passes the status line and headers through and discards the body.
+type bodylessResponseWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *bodylessResponseWriter) WriteHeader(code int) {
+	if !w.wroteHeader && code >= 200 {
+		w.wroteHeader = true
+		w.ResponseWriter.Header().Del("Content-Length")
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *bodylessResponseWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return len(p), nil
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer (Flush).
+func (w *bodylessResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

@@ -609,7 +609,7 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 			renderer.WriteChallenge(w, chalID, diff)
 			return
 		default:
-			gateway.ServeRouted(w, r, route, hostName, clientIP, false)
+			gateway.ServeRouted(responseWriterFor(decision, w), r, route, hostName, clientIP, false)
 		}
 	})
 

@@ -111,6 +111,55 @@ func protectedSite(domain string) config.SiteConfig {
 	}
 }
 
+// An OPTIONS request used to skip the proof-of-work gate entirely, so a scraper could fetch any page from a backend
+// that serves content regardless of the method (PHP, CGI, many frameworks' catch-all handlers).
+func TestOptionsRequestsDoNotBypassProofOfWork(t *testing.T) {
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		c.Sites = []config.SiteConfig{protectedSite("pow.example.com")}
+	})
+
+	req := httptest.NewRequest(http.MethodOptions, "https://pow.example.com/articles/1", nil)
+	addBrowserHeaders(req)
+	rec := h.do(req)
+	if calls, _, _ := h.snapshot(); calls != 0 || strings.Contains(rec.Body.String(), "SECRET-UPSTREAM-CONTENT") {
+		t.Fatalf("plain OPTIONS reached the upstream without proof of work (status %d, body %q)", rec.Code, rec.Body.String())
+	}
+
+	// A genuine CORS preflight still reaches the upstream for its CORS headers, but no response body leaks.
+	pre := httptest.NewRequest(http.MethodOptions, "https://pow.example.com/api/items", nil)
+	addBrowserHeaders(pre)
+	pre.Header.Set("Origin", "https://app.example.com")
+	pre.Header.Set("Access-Control-Request-Method", "PUT")
+	rec = h.do(pre)
+	calls, _, _ := h.snapshot()
+	if calls != 1 {
+		t.Fatalf("CORS preflight should reach the upstream once, got %d calls (status %d)", calls, rec.Code)
+	}
+	if rec.Header().Get("Access-Control-Allow-Origin") != "https://app.example.com" {
+		t.Fatalf("CORS preflight lost the upstream CORS headers: %+v", rec.Header())
+	}
+	if rec.Body.Len() != 0 {
+		t.Fatalf("uncleared CORS preflight leaked an upstream body: %q", rec.Body.String())
+	}
+}
+
+func TestOptionsBypassClosedForVerifyRulesAndThreatIntel(t *testing.T) {
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		site := protectedSite("rules.example.com")
+		site.WAF.VerifyLevel = config.VerifyLevelOnlyAI
+		site.WAF.Rules = []config.CustomRule{{Name: "verify-everything", Action: "verify", Paths: []string{"/*"}}}
+		c.Sites = []config.SiteConfig{site}
+	})
+	req := httptest.NewRequest(http.MethodOptions, "https://rules.example.com/private", nil)
+	addBrowserHeaders(req)
+	if rec := h.do(req); strings.Contains(rec.Body.String(), "SECRET-UPSTREAM-CONTENT") {
+		t.Fatalf("OPTIONS bypassed a verify rule (status %d)", rec.Code)
+	}
+	if calls, _, _ := h.snapshot(); calls != 0 {
+		t.Fatalf("OPTIONS bypassed a verify rule: %d upstream calls", calls)
+	}
+}
+
 func authSite(domain string) config.SiteConfig {
 	defOff := false
 	return config.SiteConfig{
