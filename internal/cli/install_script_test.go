@@ -273,6 +273,11 @@ func TestInstallScriptWgetRejectsRedirectsOffHTTPS(t *testing.T) {
 	}
 	verifyInstalledBinary(t, filepath.Join(binDir, "gymbag"), "gymbag v9.9.9")
 
+	// A failed download shows the downloader's own error instead of exiting silently.
+	if out, _, err := run(secure.URL + "/missing"); err == nil || !strings.Contains(out, "404") {
+		t.Fatalf("a missing release must fail with wget's 404 error, err=%v:\n%s", err, out)
+	}
+
 	out, binDir, err = run(secure.URL + "/downgrade")
 	if err == nil {
 		t.Fatalf("installer followed a redirect from HTTPS to HTTP:\n%s", out)
