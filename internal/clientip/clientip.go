@@ -48,6 +48,15 @@ func Resolve(peerIP string, xff []string, xRealIP string, trusted []netip.Prefix
 	return peerIP
 }
 
+// IsTrusted reports whether peerIP (the TCP peer of a request) is inside one of the trusted proxy prefixes.
+func IsTrusted(peerIP string, trusted []netip.Prefix) bool {
+	if len(trusted) == 0 {
+		return false
+	}
+	peer, ok := ParseAddr(peerIP)
+	return ok && inPrefixes(peer, trusted)
+}
+
 // ParseAddr parses an IP address as written in forwarding headers ("203.0.113.7", "2001:db8::1",
 // "[2001:db8::1]", or with a port such as "203.0.113.7:4711") into its normalized form: IPv4-mapped IPv6
 // addresses become IPv4 and zones are dropped, so one client cannot appear under several spellings.

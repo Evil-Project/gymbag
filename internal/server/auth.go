@@ -249,6 +249,8 @@ func (fa *ForwardAuthenticator) Authenticate(
 		for _, dst := range auth.StripDst {
 			outReq.Header.Del(dst)
 		}
+		// "Remote_User" reaches Rack/CGI/WSGI/PHP backends as the same HTTP_REMOTE_USER as "Remote-User".
+		proxy.DeleteUnderscoreVariants(outReq.Header, auth.StripDst...)
 		for _, pair := range auth.CopyPairs {
 			if vals := resp.Header.Values(pair.Src); len(vals) > 0 {
 				outReq.Header[pair.Dst] = slices.Clone(vals)

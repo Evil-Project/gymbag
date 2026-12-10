@@ -58,12 +58,97 @@ func connectionOptions(h http.Header) map[string]struct{} {
 	return opts
 }
 
+// spoofableRequestHeaders are request headers that backends trust to override the path, method, scheme, port, or
+// origin of a request (Spring, ASP.NET Core, Rack, Symfony/Laminas, IIS, nginx auth_request). Gymbag is the edge
+// and sets the X-Forwarded-* headers it vouches for itself, so a client's versions are dropped.
+var spoofableRequestHeaders = []string{
+	"Forwarded",
+	"X-Forwarded-Port",
+	"X-Forwarded-Prefix",
+	"X-Forwarded-Server",
+	"X-Forwarded-Ssl",
+	"X-Forwarded-Scheme",
+	"X-Forwarded-Uri",
+	"X-Forwarded-Method",
+	"Front-End-Https",
+	"X-Url-Scheme",
+	"X-Original-Url",
+	"X-Original-Method",
+	"X-Rewrite-Url",
+}
+
+// clientIPRequestHeaders carry a client address set by a CDN or load balancer. They are only forwarded when the
+// request came from a trusted proxy; Gymbag's own X-Forwarded-For and X-Real-IP always hold the resolved client.
+var clientIPRequestHeaders = []string{
+	"True-Client-Ip",
+	"X-Client-Ip",
+	"X-Cluster-Client-Ip",
+	"Cf-Connecting-Ip",
+	"Fastly-Client-Ip",
+}
+
+// proxySetRequestHeaders are overwritten by Gymbag on every forwarded request.
+var proxySetRequestHeaders = []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip"}
+
+func isSpoofableCanonical(k string) bool {
+	switch k {
+	case "Forwarded", "X-Forwarded-Port", "X-Forwarded-Prefix", "X-Forwarded-Server", "X-Forwarded-Ssl",
+		"X-Forwarded-Scheme", "X-Forwarded-Uri", "X-Forwarded-Method", "Front-End-Https", "X-Url-Scheme",
+		"X-Original-Url", "X-Original-Method", "X-Rewrite-Url":
+		return true
+	}
+	return false
+}
+
+// SanitizeRequestHeaders removes request headers a client must not be able to pass to a forward-auth service or
+// backend: the spoofable forwarding/override headers, client-IP headers unless peerTrusted, and any underscore
+// spelling ("X_Forwarded_For", "Remote_User") of a header Gymbag removes, sets, or lists in protected. CGI, WSGI,
+// Rack, and PHP map "X-Forwarded-For" and "X_Forwarded_For" to the same HTTP_X_FORWARDED_FOR variable, so an
+// underscore variant would otherwise override the value Gymbag vouches for.
+func SanitizeRequestHeaders(h http.Header, peerTrusted bool, protected ...string) {
+	for _, name := range spoofableRequestHeaders {
+		delete(h, name)
+	}
+	if !peerTrusted {
+		for _, name := range clientIPRequestHeaders {
+			delete(h, name)
+		}
+	}
+	DeleteUnderscoreVariants(h, spoofableRequestHeaders...)
+	DeleteUnderscoreVariants(h, clientIPRequestHeaders...)
+	DeleteUnderscoreVariants(h, proxySetRequestHeaders...)
+	if len(protected) > 0 {
+		DeleteUnderscoreVariants(h, protected...)
+	}
+}
+
+// DeleteUnderscoreVariants removes headers whose names equal one of names once '_' is read as '-' (matching
+// case-insensitively), except the exact canonical names themselves.
+func DeleteUnderscoreVariants(h http.Header, names ...string) {
+	var victims []string
+	for k := range h {
+		if strings.IndexByte(k, '_') < 0 {
+			continue
+		}
+		dashed := http.CanonicalHeaderKey(strings.ReplaceAll(k, "_", "-"))
+		for _, name := range names {
+			if dashed == http.CanonicalHeaderKey(name) {
+				victims = append(victims, k)
+				break
+			}
+		}
+	}
+	for _, k := range victims {
+		delete(h, k)
+	}
+}
+
 // ForwardRequestHeaders builds sanitized upstream request headers with X-Forwarded-* metadata.
 func ForwardRequestHeaders(src http.Header, rawHost, clientIP, scheme string) http.Header {
 	connOpts := connectionOptions(src)
 	dst := make(http.Header, len(src)+4)
 	for k, vals := range src {
-		if isHopByHopCanonical(k) || k == "Host" || k == "Content-Length" {
+		if isHopByHopCanonical(k) || k == "Host" || k == "Content-Length" || isSpoofableCanonical(k) {
 			continue
 		}
 		if len(connOpts) > 0 {
@@ -310,7 +395,7 @@ func WebSocketForwardHeaders(src http.Header, rawHost, clientIP, scheme string) 
 	dst := make(http.Header, len(src)+6)
 	for k, vals := range src {
 		lower := strings.ToLower(k)
-		if lower == "host" || lower == "content-length" {
+		if lower == "host" || lower == "content-length" || isSpoofableCanonical(http.CanonicalHeaderKey(k)) {
 			continue
 		}
 		// Strip hop-by-hop headers except Upgrade/Connection needed for WebSocket handshake

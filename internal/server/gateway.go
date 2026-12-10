@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"gymbag/internal/clientip"
 	"gymbag/internal/config"
 	"gymbag/internal/host"
 	"gymbag/internal/proxy"
@@ -145,6 +146,10 @@ func (g *GatewayHandler) ServeRouted(
 			return
 		}
 	}
+
+	// Drop headers a client could use to override what the backend believes about the request (path, scheme,
+	// client IP) before they reach forward auth or the upstream.
+	proxy.SanitizeRequestHeaders(r.Header, clientip.IsTrusted(stripPort(r.RemoteAddr), g.trustedProxies))
 
 	scheme := RequestScheme(r)
 	// Match on the canonical path so "//admin" or "/./admin" cannot dodge a route (and its auth) that the
