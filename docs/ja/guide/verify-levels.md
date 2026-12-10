@@ -105,14 +105,14 @@ GYMBAG_CLEARANCE_TTL=3600 gymbag
 ```
 
 ```bash [ライブ Admin API]
-TOKEN=$(cat ./certs/admin_token)   # <cert_dir>/admin_token、または設定した admin_token（REST API リファレンスを参照）
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # パッケージ版サービス。それ以外は <cert_dir>/admin_token または設定した admin_token
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/staging.example.com \
   -H "Content-Type: application/json" \
   -d '{"clearance_ttl": 1800}'
 ```
 :::
 
-Admin API の例には、`<cert_dir>/admin_token` の Bearer トークン（パッケージ版サービスでは `sudo cat /var/lib/gymbag/certs/admin_token`）、または設定した `admin_token` / `GYMBAG_ADMIN_TOKEN` が必要です。後者の場合、トークンファイルは作成されません。詳しくは [REST API リファレンス](/ja/reference/api#ローカル-admin-rest-api) を参照してください。
+Admin API の例はパッケージ版サービスのトークンを読み取ります。それ以外の環境では `<cert_dir>/admin_token`、または設定した `admin_token` / `GYMBAG_ADMIN_TOKEN` を使ってください（後者の場合、Gymbag はトークンファイルを無視します）。詳しくは [REST API リファレンス](/ja/reference/api#ローカル-admin-rest-api) を参照してください。
 
 - `Gymbagfile` で使えるディレクティブ別名: `verify_timeout`、`verified_timeout`、`clearance_timeout`、`clearance_ttl`。
 - 環境変数別名: `GYMBAG_CLEARANCE_TTL`、`GYMBAG_VERIFY_TIMEOUT`、`GYMBAG_VERIFIED_TIMEOUT`。

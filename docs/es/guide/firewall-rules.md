@@ -84,7 +84,7 @@ gymbag
 ```
 
 ```bash [Admin REST API]
-TOKEN=$(cat ./certs/admin_token)   # <cert_dir>/admin_token, o tu admin_token (consulta la referencia de la REST API)
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # servicio empaquetado; si no, <cert_dir>/admin_token o tu admin_token
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
 
@@ -94,7 +94,7 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
-Los ejemplos de la Admin API necesitan el token bearer de `<cert_dir>/admin_token` (`sudo cat /var/lib/gymbag/certs/admin_token` para el servicio empaquetado), o el `admin_token` / `GYMBAG_ADMIN_TOKEN` que hayas definido, en cuyo caso no existe archivo de token. Consulta la [referencia de la REST API](/es/reference/api#admin-rest-api-local).
+Los ejemplos de la Admin API leen el token del servicio empaquetado. En otros casos, usa `<cert_dir>/admin_token`, o el `admin_token` / `GYMBAG_ADMIN_TOKEN` que hayas definido, en cuyo caso Gymbag ignora el archivo de token. Consulta la [referencia de la REST API](/es/reference/api#admin-rest-api-local).
 
 ### Formatos soportados de reglas remotas
 

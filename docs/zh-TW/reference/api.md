@@ -27,7 +27,7 @@
 
 可透過 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019` 或環境變數 `GYMBAG_ADMIN=127.0.0.1:2019` 啟用。
 
-每個請求都需要 `Authorization: Bearer <token>` 標頭；缺少標頭或 Token 錯誤時會收到 `401 Unauthorized`。Token 來自 `admin_token`（Gymbagfile/JSON）或 `GYMBAG_ADMIN_TOKEN`（若有設定，至少 16 個字元）；否則使用 Gymbag 首次啟動時在 `<cert_dir>/admin_token` 隨機產生的 Token（權限 `0600`；套件安裝的服務為 `/var/lib/gymbag/certs/admin_token`）。設定了 `admin_token` 或 `GYMBAG_ADMIN_TOKEN` 時不會寫入 Token 檔案。若既有的 Token 檔案可被其他使用者讀取，且 Gymbag 無法將其權限限縮為 `0600`，Gymbag 會拒絕啟動。`gymbag console` 以與伺服器相同的設定與環境執行時，會自動找到 Token；否則請傳入 `--token-file`。套件安裝的服務其 Token 檔案只有 root 與服務本身可讀，請執行 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`。
+每個請求都需要 `Authorization: Bearer <token>` 標頭；缺少標頭或 Token 錯誤時會收到 `401 Unauthorized`。Token 來自 `admin_token`（Gymbagfile/JSON）或 `GYMBAG_ADMIN_TOKEN`（若有設定，至少 16 個字元）；否則使用 Gymbag 首次啟動時在 `<cert_dir>/admin_token` 隨機產生的 Token（權限 `0600`；套件安裝的服務為 `/var/lib/gymbag/certs/admin_token`）。設定了 `admin_token` 或 `GYMBAG_ADMIN_TOKEN` 時，Gymbag 既不寫入也不讀取該檔案，先前留下的檔案會維持失效；請將其刪除，否則移除該設定後它會重新生效。Gymbag 使用該檔案時，若其他使用者可以讀取，Gymbag 會將其權限限縮為 `0600`，無法限縮則拒絕啟動。`gymbag console` 以與伺服器相同的設定、環境與工作目錄執行時，會自動找到 Token（相對路徑的 `cert_dir` 以工作目錄為基準）。否則請提供 Token：設定的 Token 用 `GYMBAG_ADMIN_TOKEN=... gymbag console`，產生的 Token 用 `--token-file`；套件安裝的服務其 Token 檔案只有 root 與服務本身可讀，應執行 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`。
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 或: cat ./certs/admin_token
@@ -47,7 +47,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
 | `POST` | `/api/v1/intel/refresh` | 立即更新所有威脅情資、VPN 與 AI 清單 |
 | `GET` | `/api/v1/rules/remote` | 遠端規則 URL、已載入規則數、快取狀態與最近一次錯誤訊息 |
 | `POST` | `/api/v1/rules/remote/refresh` | 重新抓取遠端規則 URL 並原子化重載 WAF 引擎 |
-| `GET` | `/api/v1/config` | 匯出目前執行中的設定（`secret`、`admin_token`、`key_password`、`eab_hmac_key` 與 Redis 密碼會自動遮罩；在 `PUT` 中原樣送回遮罩值會保留目前的值） |
+| `GET` | `/api/v1/config` | 匯出目前執行中的設定（`secret`、`admin_token`、`key_password`、`eab_hmac_key` 與 Redis 密碼會自動遮罩；在 `PUT` 中原樣送回遮罩值會保留目前的值；無法保留遮罩密碼的 Redis URL 會使 `PUT` 回傳 `422`） |
 | `PUT` | `/api/v1/config` | 驗證並替換目前執行中的設定 |
 | `GET` | `/api/v1/sites` | 列出已設定的網站與 WAF 策略 |
 | `POST` | `/api/v1/sites` | 在執行期間新增網站（`201 Created`） |
@@ -65,7 +65,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
 ### 即時緩解操作範例
 
 ```bash
-TOKEN=$(cat ./certs/admin_token)   # 或您設定的 admin_token；套件服務的路徑請見上文
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 套件安裝的服務；否則使用 <cert_dir>/admin_token 或您設定的 admin_token
 
 # 將 app.example.com 收緊為驗證等級 0，並設定 30 分鐘通行時間
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
@@ -87,7 +87,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rule
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/intel/refresh
 
 # 連接／傳送指令至託管的 Minecraft 伺服器主控台（需開啟 minecraft.console: true）
-curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console?stream=1
+curl -N -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:2019/api/v1/minecraft/console?stream=1"
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console \
   -H "Content-Type: application/json" \
   -d '{"command": "say Maintenance in 5 minutes"}'

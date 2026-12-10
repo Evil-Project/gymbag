@@ -215,7 +215,7 @@ environment:
   ```
 - **ACME HTTP-01 needs port `80`**: Public CAs validate ownership via `/.well-known/acme-challenge/*` on port `80`, so map `80:80` and `443:443`.
 - **Local `*.internal` inside Docker**: Set `GYMBAG_AUTO_HOSTS=off` (the container cannot edit the host's `/etc/hosts`), map unprivileged ports if needed (`-p 8080:80 -p 8443:443`), and copy `/app/certs/ca/neuro-sama-root-ca.pem` out of the volume to trust it on the host.
-- **Admin REST API**: If you enable `GYMBAG_ADMIN=0.0.0.0:2019` inside a container, publish it on host loopback only (`-p 127.0.0.1:2019:2019`): the API speaks plain HTTP. Every request needs `Authorization: Bearer <token>`. Set the token with `GYMBAG_ADMIN_TOKEN` (`-e` for `docker run`; the Compose example above and the repository's `compose.yaml` pass it on from `.env`), or read the generated one with `docker compose exec gymbag cat /app/certs/admin_token`.
+- **Admin REST API**: If you enable `GYMBAG_ADMIN=0.0.0.0:2019` inside a container, publish it on host loopback only (`-p 127.0.0.1:2019:2019`): the API speaks plain HTTP. Every request needs `Authorization: Bearer <token>`. Set the token with `GYMBAG_ADMIN_TOKEN` (`-e` for `docker run`; the Compose example above and the repository's `compose.yaml` pass it on from `.env`), or read the generated one with `docker compose exec gymbag cat /app/certs/admin_token`, or `docker exec gymbag cat /app/certs/admin_token` for the `docker run` examples above.
 
 ## Building the Image Locally
 

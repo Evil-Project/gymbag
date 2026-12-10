@@ -27,7 +27,7 @@ Served on `verify_port` (default `8443`), or on `https_port` (`443`) when `verif
 
 Enable with `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019`, or `GYMBAG_ADMIN=127.0.0.1:2019`.
 
-Every request needs an `Authorization: Bearer <token>` header; requests without it, or with a wrong token, get `401 Unauthorized`. The token is `admin_token` (Gymbagfile/JSON) or `GYMBAG_ADMIN_TOKEN` when set (at least 16 characters), otherwise a random token Gymbag generates on first start in `<cert_dir>/admin_token` (mode `0600`; `/var/lib/gymbag/certs/admin_token` for the packaged service). No token file is written while `admin_token` or `GYMBAG_ADMIN_TOKEN` is set. If other users can read an existing token file and Gymbag can't restrict it to `0600`, Gymbag refuses to start. `gymbag console` finds the token on its own when it runs with the server's config and environment. Otherwise pass `--token-file`; for the packaged service, whose token file only root and the service can read, run `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`.
+Every request needs an `Authorization: Bearer <token>` header; requests without it, or with a wrong token, get `401 Unauthorized`. The token is `admin_token` (Gymbagfile/JSON) or `GYMBAG_ADMIN_TOKEN` when set (at least 16 characters), otherwise a random token Gymbag generates on first start in `<cert_dir>/admin_token` (mode `0600`; `/var/lib/gymbag/certs/admin_token` for the packaged service). While `admin_token` or `GYMBAG_ADMIN_TOKEN` is set, Gymbag neither writes nor reads that file, and a file left from earlier stays inactive; delete it, or it becomes valid again if you remove the setting. When Gymbag does use the file and other users can read it, Gymbag restricts it to `0600` or refuses to start. `gymbag console` finds the token on its own when it runs with the server's config, environment, and working directory (a relative `cert_dir` is resolved from it). Otherwise give it the token: `GYMBAG_ADMIN_TOKEN=... gymbag console` for a configured token, or `--token-file` for a generated one; for the packaged service, whose token file only root and the service can read, that is `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`.
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # or: cat ./certs/admin_token
@@ -47,7 +47,7 @@ The Admin API can replace the whole configuration, including static file roots, 
 | `POST` | `/api/v1/intel/refresh` | Refresh all threat, VPN, and AI feeds immediately |
 | `GET` | `/api/v1/rules/remote` | Remote rule URLs, loaded rule counts, cache status, and last errors |
 | `POST` | `/api/v1/rules/remote/refresh` | Fetch remote rule URLs and reload the WAF engine atomically |
-| `GET` | `/api/v1/config` | Dump active runtime config (`secret`, `admin_token`, `key_password`, `eab_hmac_key`, and the Redis password redacted; sending a redacted value back in `PUT` keeps the current one) |
+| `GET` | `/api/v1/config` | Dump active runtime config (`secret`, `admin_token`, `key_password`, `eab_hmac_key`, and the Redis password redacted; sending a redacted value back in `PUT` keeps the current one, and a `PUT` whose Redis URL can't keep the masked password gets `422`) |
 | `PUT` | `/api/v1/config` | Validate and replace the active runtime configuration |
 | `GET` | `/api/v1/sites` | List configured websites and WAF policies |
 | `POST` | `/api/v1/sites` | Add a website at runtime (`201 Created`) |
@@ -65,7 +65,7 @@ The Admin API can replace the whole configuration, including static file roots, 
 ### Live Mitigation Examples
 
 ```bash
-TOKEN=$(cat ./certs/admin_token)   # or your admin_token; see above for the packaged service
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # packaged service; otherwise <cert_dir>/admin_token, or your admin_token
 
 # Tighten app.example.com to verify level 0 with a 30-minute clearance window
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
@@ -87,7 +87,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rule
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/intel/refresh
 
 # Attach / send a command to the managed Minecraft server console (requires minecraft.console: true)
-curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console?stream=1
+curl -N -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:2019/api/v1/minecraft/console?stream=1"
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console \
   -H "Content-Type: application/json" \
   -d '{"command": "say Maintenance in 5 minutes"}'
