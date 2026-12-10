@@ -1043,10 +1043,14 @@ func (c Config) Redacted() Config {
 }
 
 // RedactURLPassword masks the password of a URL's userinfo ("redis://:pw@host" -> "redis://:***REDACTED***@host").
-// Values that are not URLs or carry no password are returned unchanged.
+// Values without a password are returned unchanged. A value net/url can't parse (for example "redis://:p%zz@host")
+// is masked from the first ':' after "://" to the last '@', so a malformed redis_url doesn't leak either.
 func RedactURLPassword(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
+	if err != nil {
+		return redactUnparsedURLPassword(raw)
+	}
+	if u.User == nil {
 		return raw
 	}
 	if _, hasPassword := u.User.Password(); !hasPassword {
@@ -1062,6 +1066,39 @@ func RedactURLPassword(raw string) string {
 		prefix = u.Scheme + ":"
 	}
 	return prefix + "//" + userinfo + "@" + rest
+}
+
+func redactUnparsedURLPassword(raw string) string {
+	scheme, rest, ok := strings.Cut(raw, "://")
+	at := strings.LastIndexByte(rest, '@')
+	if !ok || at < 0 {
+		return raw
+	}
+	user, _, hasPassword := strings.Cut(rest[:at], ":")
+	if !hasPassword {
+		return raw
+	}
+	return scheme + "://" + user + ":" + RedactedValue + rest[at:]
+}
+
+// RestoreRedactedURLPassword returns submitted with its masked password replaced by the password in current, so a
+// client that edits a URL taken from GET /api/v1/config (for example its host) keeps the edit without ever seeing
+// the password. If either URL can't be parsed or current has no password, it returns current.
+func RestoreRedactedURLPassword(submitted, current string) string {
+	s, err := url.Parse(submitted)
+	if err != nil || s.User == nil {
+		return current
+	}
+	c, err := url.Parse(current)
+	if err != nil || c.User == nil {
+		return current
+	}
+	password, ok := c.User.Password()
+	if !ok {
+		return current
+	}
+	s.User = url.UserPassword(s.User.Username(), password)
+	return s.String()
 }
 
 // IsRedactedURL reports whether raw is a URL whose password was masked by RedactURLPassword.

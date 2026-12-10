@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -200,5 +201,34 @@ func TestAdminTokenWhitespaceAndControlCharacters(t *testing.T) {
 		if err := cfg.Validate(); err == nil {
 			t.Errorf("Validate accepted admin_token %q", bad)
 		}
+	}
+}
+
+// A redis_url that net/url can't parse must not reach GET /api/v1/config with its password.
+func TestRedactURLPasswordMasksUnparseableURLs(t *testing.T) {
+	for raw, want := range map[string]string{
+		"redis://:secret%zz@localhost:6379":  "redis://:***REDACTED***@localhost:6379",
+		"redis://user:pa/ss@host:6379/0":     "redis://user:***REDACTED***@host:6379/0",
+		"rediss://user:pa:ss%@host:6379?x=1": "rediss://user:***REDACTED***@host:6379?x=1",
+	} {
+		if _, err := url.Parse(raw); err == nil {
+			t.Fatalf("%q parses; the test needs an unparseable URL", raw)
+		}
+		got := RedactURLPassword(raw)
+		if got != want || !IsRedactedURL(got) || strings.Contains(got, "secret") || strings.Contains(got, "pa/ss") {
+			t.Errorf("RedactURLPassword(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+// Sending back a URL from GET /api/v1/config with an edited host must keep the edit and the current password.
+func TestRestoreRedactedURLPassword(t *testing.T) {
+	current := "redis://default:hunter2%40x@old-redis:6379/0"
+	submitted := "redis://default:***REDACTED***@new-redis:6379/1"
+	if got := RestoreRedactedURLPassword(submitted, current); got != "redis://default:hunter2%40x@new-redis:6379/1" {
+		t.Fatalf("RestoreRedactedURLPassword = %q", got)
+	}
+	if got := RestoreRedactedURLPassword(submitted, "redis://:p%zz@old-redis"); got != "redis://:p%zz@old-redis" {
+		t.Fatalf("an unparseable current URL must be kept, got %q", got)
 	}
 }

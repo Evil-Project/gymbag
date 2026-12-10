@@ -43,7 +43,8 @@ func NewRedisStore(ctx context.Context, redisURL string) (*RedisStore, error) {
 func NewRedisStoreWithDialer(ctx context.Context, redisURL string, dial DialContextFunc) (*RedisStore, error) {
 	u, err := url.Parse(strings.TrimSpace(redisURL))
 	if err != nil {
-		return nil, fmt.Errorf("invalid redis URL: %w", err)
+		// url.Parse errors quote the whole URL, password included, and this error ends up in the log.
+		return nil, errors.New("invalid redis URL: it cannot be parsed (percent-encode special characters in the password)")
 	}
 	var useTLS bool
 	switch strings.ToLower(u.Scheme) {
