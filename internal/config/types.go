@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"gymbag/internal/host"
 	"gymbag/internal/intel"
@@ -1201,8 +1202,14 @@ func (c *Config) Validate() error {
 	if c.Secret != "" && len(c.Secret) < MinSecretLength {
 		return fmt.Errorf("secret must be at least %d characters (use a long random value, or remove it to let Gymbag generate one in <cert_dir>/secret)", MinSecretLength)
 	}
+	// Clients send the token in an Authorization header, whose value loses surrounding whitespace and can't carry
+	// control characters, so a token with either could never match.
+	c.AdminToken = strings.TrimSpace(c.AdminToken)
 	if c.AdminToken != "" && len(c.AdminToken) < MinSecretLength {
 		return fmt.Errorf("admin_token must be at least %d characters (use a long random value, or remove it to let Gymbag generate one in <cert_dir>/admin_token)", MinSecretLength)
+	}
+	if strings.ContainsFunc(c.AdminToken, unicode.IsControl) {
+		return fmt.Errorf("admin_token must not contain control characters")
 	}
 	if strings.TrimSpace(c.BindHost) == "" {
 		c.BindHost = DefaultBindHostForConfig(*c)

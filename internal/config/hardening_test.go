@@ -150,3 +150,23 @@ func TestCanonicalMatchPathDropsPathParameters(t *testing.T) {
 		t.Fatalf("CanonicalPath must keep path parameters, got %q", got)
 	}
 }
+
+// Clients send the Admin API token in a header, which drops surrounding whitespace and can't carry control
+// characters, so such tokens are trimmed or rejected instead of locking every client out.
+func TestAdminTokenWhitespaceAndControlCharacters(t *testing.T) {
+	cfg := Default()
+	cfg.AdminToken = "  padded-admin-token-0123456789 \t"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if cfg.AdminToken != "padded-admin-token-0123456789" {
+		t.Fatalf("admin_token not trimmed: %q", cfg.AdminToken)
+	}
+	for _, bad := range []string{"admin-token-0123456789\x00", "admin-token\n0123456789", "  short-token  "} {
+		cfg := Default()
+		cfg.AdminToken = bad
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("Validate accepted admin_token %q", bad)
+		}
+	}
+}

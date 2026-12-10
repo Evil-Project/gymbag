@@ -1,0 +1,130 @@
+package server
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"gymbag/internal/config"
+)
+
+// A secret file that other users can read must not be used when Gymbag can't restrict it (for example a root-owned
+// 0644 file): anyone who can read it could call the Admin API or forge clearance cookies.
+func TestSecretFileOthersCanReadIsRejectedWhenItCannotBeRestricted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits")
+	}
+	orig := chmodSecretFile
+	t.Cleanup(func() { chmodSecretFile = orig })
+	chmodSecretFile = func(string, fs.FileMode) error { return fs.ErrPermission }
+
+	cfg := config.Default()
+	cfg.TLS.CertDir = t.TempDir()
+	tokenPath := AdminTokenPath(cfg)
+	if err := os.WriteFile(tokenPath, []byte("readable-admin-token-0123456789\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(tokenPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := ResolveAdminToken(cfg, nil); err == nil {
+		t.Fatalf("ResolveAdminToken used a token other users can read: %q", tok)
+	}
+	secretPath := filepath.Join(cfg.TLS.CertDir, "secret")
+	if err := os.WriteFile(secretPath, []byte("readable-clearance-secret-0123456789\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(secretPath, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveSecret(cfg, nil); err == nil {
+		t.Fatal("ResolveSecret used a secret other users can read")
+	}
+
+	// A file that only its owner can read is fine, and so is one Gymbag can tighten itself.
+	if err := os.Chmod(tokenPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := ResolveAdminToken(cfg, nil); err != nil || tok != "readable-admin-token-0123456789" {
+		t.Fatalf("ResolveAdminToken on a 0600 file = %q, %v", tok, err)
+	}
+	chmodSecretFile = orig
+	if err := os.Chmod(secretPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveSecret(cfg, nil); err != nil {
+		t.Fatalf("ResolveSecret on a file it can restrict: %v", err)
+	}
+	if info, err := os.Stat(secretPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("secret file not restricted to 0600: %v %v", info.Mode().Perm(), err)
+	}
+}
+
+// A token file that exists but can't be read must not be silently replaced with a new token.
+func TestUnreadableTokenFileIsNotReplaced(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions enforced for the current user")
+	}
+	cfg := config.Default()
+	cfg.TLS.CertDir = t.TempDir()
+	tokenPath := AdminTokenPath(cfg)
+	if err := os.WriteFile(tokenPath, []byte("existing-admin-token-0123456789\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(tokenPath, 0o200); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(tokenPath, 0o600) })
+	if _, err := ResolveAdminToken(cfg, nil); err == nil || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("ResolveAdminToken on an unreadable file: err = %v, want a permission error", err)
+	}
+	_ = os.Chmod(tokenPath, 0o600)
+	if raw, err := os.ReadFile(tokenPath); err != nil || strings.TrimSpace(string(raw)) != "existing-admin-token-0123456789" {
+		t.Fatalf("token file was replaced: %q %v", raw, err)
+	}
+}
+
+// Removing admin_token from a watched config must switch the Admin API to <cert_dir>/admin_token, not keep the
+// removed token working.
+func TestReloadWithoutAdminTokenSwitchesToTheTokenFile(t *testing.T) {
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		c.AdminAddr = "127.0.0.1:2019"
+		c.AdminToken = "explicit-admin-token-0123456789"
+		c.Sites = []config.SiteConfig{protectedSite("app.example.com")}
+	})
+	rt := h.rt
+	if got := rt.AdminToken(); got != "explicit-admin-token-0123456789" {
+		t.Fatalf("initial Admin API token = %q", got)
+	}
+	next := rt.Snapshot()
+	next.AdminToken = ""
+	if err := rt.ReplaceConfig(next); err != nil {
+		t.Fatalf("ReplaceConfig: %v", err)
+	}
+	raw, err := os.ReadFile(AdminTokenPath(next))
+	if err != nil {
+		t.Fatalf("expected a generated admin_token file: %v", err)
+	}
+	if got := rt.AdminToken(); got == "explicit-admin-token-0123456789" || got != strings.TrimSpace(string(raw)) {
+		t.Fatalf("after dropping admin_token the Admin API token is %q, want the token file's %q", got, strings.TrimSpace(string(raw)))
+	}
+
+	// A reload whose token can't be loaded fails and keeps the current token.
+	current := rt.AdminToken()
+	orig := chmodSecretFile
+	t.Cleanup(func() { chmodSecretFile = orig })
+	chmodSecretFile = func(string, fs.FileMode) error { return fs.ErrPermission }
+	if err := os.Chmod(AdminTokenPath(next), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.ReplaceConfig(next); err == nil {
+		t.Fatal("ReplaceConfig accepted a token file other users can read")
+	}
+	if got := rt.AdminToken(); got != current {
+		t.Fatalf("a failed reload changed the Admin API token to %q", got)
+	}
+}
