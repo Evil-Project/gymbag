@@ -254,8 +254,13 @@ func CompilePathMatcher(pattern string) (func(string) bool, error) {
 // as '/', ";parameters" are dropped from each segment, runs of '/' are merged, and "." and ".." segments are
 // resolved, the way nginx (merge_slashes), Apache, Tomcat, Jetty, Spring, Rails, and IIS resolve a path before
 // routing it. A trailing slash is kept. Requests are still forwarded with their original path; this only stops
-// "//admin/users", "/./admin/users", "/admin;x/users", or "/public/..;/admin/users" from slipping past an
-// "/admin/*" matcher (or into a "/public/*" auth exception) while the backend serves them as "/admin/users".
+// "//admin/users", "/./admin/users", or "/admin;x/users" from slipping past an "/admin/*" matcher while the
+// backend serves them as "/admin/users".
+//
+// Only servlet containers (Tomcat, Jetty, Spring) drop ";parameters"; other backends resolve "/public;x/secret"
+// to a path that is not under "/public/". Gymbag can't tell which kind of backend it fronts, so when a path has
+// parameters, access decisions also consider CanonicalPath: an auth exception or WAF allow rule only applies when
+// it covers both forms, and a protection applies when it covers either.
 func CanonicalMatchPath(p string) string {
 	if strings.HasPrefix(p, "/") && strings.IndexByte(p, ';') >= 0 {
 		p = stripPathParameters(strings.ReplaceAll(p, "\\", "/"))

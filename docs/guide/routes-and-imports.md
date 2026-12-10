@@ -49,7 +49,9 @@ Each route uses one handler:
 - `/api/*`, `*.php`: Glob wildcard (`*` matches any characters, including `/`).
 - `~^/v[0-9]+/`: Go RE2 regex after `~`.
 
-Route, auth, and WAF rule paths match case-insensitively against the cleaned request path: `\` counts as `/`, `;parameters` are dropped from each segment (as Tomcat, Jetty, and Spring do), repeated slashes are merged, and `.`/`..` segments are resolved. Many backends serve `/ADMIN/users`, `//admin/users`, `/./admin/users`, `/admin;x/users`, and `/public/..;/admin/users` as `/admin/users`, so a protected `/admin/*` route covers all of them and a `/public/*` auth exception does not. Requests are still forwarded with their original path. A regex can opt back into case-sensitive matching with `(?-i)`.
+Route, auth, and WAF rule paths match case-insensitively against the cleaned request path: `\` counts as `/`, repeated slashes are merged, and `.`/`..` segments are resolved. Many backends serve `/ADMIN/users`, `//admin/users`, and `/./admin/users` as `/admin/users`, so a protected `/admin/*` route covers all of them. Requests are still forwarded with their original path. A regex can opt back into case-sensitive matching with `(?-i)`.
+
+Backends disagree about `;parameters` in a path (`/cart;jsessionid=...`): Tomcat, Jetty, and Spring drop them, so `/admin;x/users` is `/admin/users` to them, while other servers keep them, so `/public;x/secret` is not under `/public/`. Gymbag checks both readings. An auth exception or WAF `allow` rule only applies when it covers the path both ways, and a protection applies when it covers either. A request whose two readings pick differently configured routes gets `400 Bad Request`, and the WAF rejects `..;` segments, which servlet containers treat as `..`.
 
 ### Routes in `gymbag.json` & CLI
 

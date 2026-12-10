@@ -418,6 +418,40 @@ func (r *CustomRulesRule) Evaluate(ctx context.Context, req IncomingRequest) *De
 }
 
 func (r *CustomRulesRule) evaluateView(ctx context.Context, v *reqView) *Decision {
+	d := r.evaluateRules(ctx, v)
+	// Rules must hold however the backend resolves ";parameters" (see config.CanonicalMatchPath): evaluate the
+	// path with them kept as well and keep the stricter outcome, so an allow rule can't exempt, and a block or
+	// verify rule can't miss, a path that some backends resolve differently.
+	if lit, ok := v.literalPathView(); ok {
+		d = stricterDecision(d, r.evaluateRules(ctx, &lit))
+	}
+	return d
+}
+
+// stricterDecision returns the stricter of two rule outcomes: deny, then challenge, then no decision (the request
+// continues down the chain), then allow.
+func stricterDecision(a, b *Decision) *Decision {
+	if decisionRank(b) > decisionRank(a) {
+		return b
+	}
+	return a
+}
+
+func decisionRank(d *Decision) int {
+	if d == nil {
+		return 1
+	}
+	switch d.Action {
+	case ActionAllow:
+		return 0
+	case ActionChallenge:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func (r *CustomRulesRule) evaluateRules(ctx context.Context, v *reqView) *Decision {
 	for i := range r.rules {
 		rule := &r.rules[i]
 		if !rule.matchesView(v) {
