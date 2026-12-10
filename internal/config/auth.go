@@ -181,6 +181,10 @@ func (a *ForwardAuthConfig) Validate() error {
 	if a.Timeout == 0 {
 		a.Timeout = DefaultAuthTimeout
 	}
+	// Resolve the endpoint now: an auth block whose endpoint cannot be built must fail validation rather than load.
+	if _, err := a.EndpointURL(); err != nil {
+		return fmt.Errorf("invalid auth endpoint: %w", err)
+	}
 	return nil
 }
 

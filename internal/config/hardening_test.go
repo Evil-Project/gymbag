@@ -95,6 +95,13 @@ func TestShortSecretsAreRejected(t *testing.T) {
 	}
 }
 
+func TestForwardAuthWithUnbuildableEndpointFailsValidation(t *testing.T) {
+	a := &ForwardAuthConfig{URL: "http://authelia:9091", URI: "/api/authz/%zz"}
+	if err := a.Validate(); err == nil {
+		t.Fatal("an auth uri that cannot be parsed must fail validation instead of disabling auth")
+	}
+}
+
 func TestCanonicalMatchPathDropsPathParameters(t *testing.T) {
 	cases := map[string]string{
 		"/admin;jsessionid=1/users": "/admin/users",

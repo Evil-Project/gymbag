@@ -139,6 +139,11 @@ func (fa *ForwardAuthenticator) Authenticate(
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
+	if auth.EndpointURL == "" {
+		fa.logger.Warn("forward-auth endpoint is invalid; denying request", "site", hostName)
+		http.Error(w, "authentication service unavailable", http.StatusBadGateway)
+		return nil, false
+	}
 	subReq, err := http.NewRequestWithContext(ctx, http.MethodGet, auth.EndpointURL, nil)
 	if err != nil {
 		fa.logger.Warn("failed to construct forward-auth request", "url", auth.EndpointURL, "error", err)

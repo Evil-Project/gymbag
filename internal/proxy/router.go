@@ -78,7 +78,8 @@ func compileAuth(raw *config.ForwardAuthConfig) *CompiledAuth {
 	cloned := raw.Clone()
 	endpoint, err := cloned.EndpointURL()
 	if err != nil {
-		return nil
+		// Fail closed: an empty endpoint makes every auth subrequest fail with 502 instead of dropping auth.
+		endpoint = ""
 	}
 	pairs := make([]HeaderCopyPair, 0, len(cloned.CopyHeaders))
 	stripSeen := make(map[string]struct{}, len(cloned.CopyHeaders))
