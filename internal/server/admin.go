@@ -554,7 +554,12 @@ func handleAdminConfig(w http.ResponseWriter, r *http.Request, ctrl ConfigContro
 		}
 		if config.IsRedactedURL(next.RedisURL) {
 			// Keep the rest of the submitted URL (host, database, ...) and put the current password back.
-			next.RedisURL = config.RestoreRedactedURLPassword(next.RedisURL, cur.RedisURL)
+			restored, err := config.RestoreRedactedURLPassword(next.RedisURL, cur.RedisURL)
+			if err != nil {
+				writeAdminError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
+				return
+			}
+			next.RedisURL = restored
 		}
 		if err := ctrl.ReplaceConfig(next); err != nil {
 			writeAdminError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
