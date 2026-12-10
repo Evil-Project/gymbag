@@ -94,3 +94,23 @@ func TestShortSecretsAreRejected(t *testing.T) {
 		t.Fatalf("16+ character secrets must be accepted: %v", err)
 	}
 }
+
+func TestCanonicalMatchPathDropsPathParameters(t *testing.T) {
+	cases := map[string]string{
+		"/admin;jsessionid=1/users": "/admin/users",
+		"/admin;/users":             "/admin/users",
+		"/public/..;/admin/users":   "/admin/users",
+		"/public;x/..;/admin/":      "/admin/",
+		"/a;b":                      "/a",
+		"\\admin;x\\users":          "\\admin;x\\users", // not a path ("/"-prefixed) -> unchanged
+		"/plain/path":               "/plain/path",
+	}
+	for in, want := range cases {
+		if got := CanonicalMatchPath(in); got != want {
+			t.Fatalf("CanonicalMatchPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := CanonicalPath("//api/cart;jsessionid=1"); got != "/api/cart;jsessionid=1" {
+		t.Fatalf("CanonicalPath must keep path parameters, got %q", got)
+	}
+}

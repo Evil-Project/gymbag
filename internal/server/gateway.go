@@ -167,7 +167,7 @@ func (g *GatewayHandler) ServeRouted(
 
 	// 4. Path-matched routes (proxy, static files, respond, redirect)
 	if matched != nil {
-		g.serveCompiledRoute(w, r, route, matched, path, matchPath, hostName, clientIP, scheme, isWS)
+		g.serveCompiledRoute(w, r, route, matched, path, hostName, clientIP, scheme, isWS)
 		return
 	}
 
@@ -193,14 +193,15 @@ func (g *GatewayHandler) serveCompiledRoute(
 	r *http.Request,
 	site *proxy.SiteRoute,
 	matched *proxy.CompiledRoute,
-	origPath, matchPath, hostName, clientIP, scheme string,
+	origPath, hostName, clientIP, scheme string,
 	isWS bool,
 ) {
 	rc := matched.Config
 	effPath := origPath
 	if rc.StripPrefix != "" {
-		// Strip from the canonical path the route matched, so "//api/x" behaves like "/api/x".
-		effPath = config.ApplyStripPrefix(matchPath, rc.StripPrefix)
+		// Strip from the canonical path, so "//api/x" behaves like "/api/x". Unlike the path used for route
+		// matching it keeps ";parameters" (e.g. ";jsessionid="), which the backend still needs.
+		effPath = config.ApplyStripPrefix(config.CanonicalPath(origPath), rc.StripPrefix)
 	}
 
 	switch rc.HandlerKind() {

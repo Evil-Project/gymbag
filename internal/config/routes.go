@@ -251,11 +251,22 @@ func CompilePathMatcher(pattern string) (func(string) bool, error) {
 }
 
 // CanonicalMatchPath returns the form of a request path that route, auth, and WAF rule matching use: '\' counts
-// as '/', runs of '/' are merged, and "." and ".." segments are resolved, the way nginx (merge_slashes), Apache,
-// Tomcat, Rails, and IIS resolve a path before routing it. A trailing slash is kept. Requests are still forwarded
-// with their original path; this only stops "//admin/users" or "/./admin/users" from slipping past an "/admin/*"
-// matcher while the backend serves them as "/admin/users".
+// as '/', ";parameters" are dropped from each segment, runs of '/' are merged, and "." and ".." segments are
+// resolved, the way nginx (merge_slashes), Apache, Tomcat, Jetty, Spring, Rails, and IIS resolve a path before
+// routing it. A trailing slash is kept. Requests are still forwarded with their original path; this only stops
+// "//admin/users", "/./admin/users", "/admin;x/users", or "/public/..;/admin/users" from slipping past an
+// "/admin/*" matcher (or into a "/public/*" auth exception) while the backend serves them as "/admin/users".
 func CanonicalMatchPath(p string) string {
+	if strings.HasPrefix(p, "/") && strings.IndexByte(p, ';') >= 0 {
+		p = stripPathParameters(strings.ReplaceAll(p, "\\", "/"))
+	}
+	return CanonicalPath(p)
+}
+
+// CanonicalPath is CanonicalMatchPath without dropping ";parameters". It is the form a request is forwarded with
+// after strip_prefix, so parameters such as ";jsessionid=..." still reach the backend, which resolves the path to
+// the same one the route matched.
+func CanonicalPath(p string) string {
 	if !strings.HasPrefix(p, "/") || !needsCanonicalPath(p) {
 		return p
 	}
@@ -271,6 +282,26 @@ func CanonicalMatchPath(p string) string {
 func needsCanonicalPath(p string) bool {
 	return strings.Contains(p, "//") || strings.Contains(p, "/./") || strings.Contains(p, "/../") ||
 		strings.ContainsRune(p, '\\') || strings.HasSuffix(p, "/.") || strings.HasSuffix(p, "/..")
+}
+
+// stripPathParameters removes ";parameters" from every path segment ("/a;x=1/b;y" -> "/a/b"), as servlet
+// containers do before mapping a request ("..;" becomes "..").
+func stripPathParameters(p string) string {
+	var b strings.Builder
+	b.Grow(len(p))
+	for i := 0; i < len(p); {
+		if p[i] != ';' {
+			b.WriteByte(p[i])
+			i++
+			continue
+		}
+		next := strings.IndexByte(p[i:], '/')
+		if next < 0 {
+			break
+		}
+		i += next
+	}
+	return b.String()
 }
 
 // ApplyStripPrefix removes prefix from path. The result always starts with "/".
