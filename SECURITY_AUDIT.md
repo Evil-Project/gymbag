@@ -13,7 +13,7 @@ No audit can prove a program has no vulnerabilities left, and this report does n
 
 - Every issue found in this review is fixed, or listed under [Design limitations](#design-limitations-and-recommendations) with the reason it can't be fixed in code.
 - Each Go code fix has a regression test that failed before the fix and passes after it. The workflow (GB-11) and installer (GB-24) changes are checked with `actionlint`, `shellcheck`, and the existing install tests.
-- The full suite passes with the race detector, and `govulncheck` reports no known vulnerabilities. Gymbag has no third-party Go modules, and the toolchain is Go 1.27.4.
+- The full suite passes with the race detector, and `govulncheck` reports no known vulnerabilities with Go 1.27.4, which `go.mod` now requires (GB-25). Gymbag has no third-party Go modules.
 
 Before a production launch it is still worth adding continuous fuzzing of the Minecraft/SSH/HTTP parsers and an independent penetration test of a staging deployment. Then keep watching Go security releases. The new `CI` workflow runs `govulncheck` on every pull request.
 
@@ -45,6 +45,7 @@ Before a production launch it is still worth adding continuous fuzzing of the Mi
 | [GB-22](#gb-22-secrets-in-world-readable-generated-configs) | `gymbag init` writes secrets into a world-readable config without warning | Low | Mitigated (warning) |
 | [GB-23](#gb-23-gymbagfile-formatter-dropped-secret) | Gymbagfile formatter dropped `secret` on rewrite | Low | Fixed |
 | [GB-24](#gb-24-installer-allowed-https-downgrade) | Installer's `curl` allowed redirects to plain HTTP | Low | Fixed |
+| [GB-25](#gb-25-release-binaries-built-with-a-vulnerable-go-toolchain) | Release binaries built with Go 1.27.0, which has 13 known standard-library vulnerabilities (HTTP/1 and HTTP/2 server crashes, HTTP/2 memory exhaustion) | **High** | Fixed (needs a new release) |
 
 ---
 
@@ -188,7 +189,7 @@ Static routes served any file under `root`, including `.git/config`, `.env`, and
 - Workflow-level permissions are `contents: read`; only the `release` job gets `contents: write`, only the image jobs get `packages: write`, and only the Pages deploy job gets `pages`/`id-token`.
 - Tags reach scripts through environment variables and are validated against a version pattern.
 - Every action is pinned to a commit SHA (`nix-installer-action` to v23).
-- A new `ci.yml` runs `go vet`, `go test -race`, and `govulncheck` on pull requests and `main`. There was no PR CI before.
+- A new `ci.yml` runs `go vet`, `go test -race`, and `govulncheck` on pull requests and `main`. There was no PR CI before. Its first run found GB-25.
 
 All workflows pass `actionlint`.
 
@@ -329,6 +330,24 @@ The Gymbagfile formatter used by `gymbag config set/unset` parsed `secret` but n
 
 `curl` followed redirects to any protocol. With an HTTPS release URL (the default), downloads now use `--proto '=https' --tlsv1.2`. A non-HTTPS `--base-url` prints a warning. `docs/public/install.sh` is kept identical, which the docs workflow checks.
 
+### GB-25: Release binaries built with a vulnerable Go toolchain
+
+**Severity:** High. Every released binary can be crashed or exhausted remotely through its public listeners.
+**Location:** `go.mod` (`go 1.27.0`), installed by `actions/setup-go` in `release.yml`
+
+`go.mod` declared `go 1.27.0`. `release.yml` installs exactly that version (`go-version-file: go.mod`) before `go build`, so the release archives, which `install.sh` downloads, were built with Go 1.27.0. `govulncheck` reports 13 standard-library vulnerabilities in it that are reachable from Gymbag, all fixed in Go 1.27.2 to 1.27.4. They include:
+
+- HTTP/1 and HTTP/2 server crashes (GO-2026-6859, GO-2026-6617)
+- HTTP/2 memory exhaustion through trailers (GO-2026-6603) and CPU exhaustion through repeated window changes (GO-2026-6611)
+- HTTP/1 connection desynchronization after a 2xx CONNECT response (GO-2026-6613)
+- unbounded `Range` header parsing (GO-2026-6609) and a MIME header memory-limit bypass (GO-2026-6608)
+
+Container images (`golang:1.27-alpine`) and the Nix package (nixpkgs Go) already build with newer patch releases, so they were not affected.
+
+The local scan used the Nix toolchain (Go 1.27.4) and missed this. The new `CI` workflow found it: its `govulncheck` step runs on the toolchain `setup-go` installs from `go.mod`, the same one releases use.
+
+**Fix:** `go.mod` requires `go 1.27.4`, the oldest release without known vulnerabilities reachable from Gymbag, so CI and releases build with it. A builder with an older toolchain gets Go 1.27.4 automatically (`GOTOOLCHAIN=auto`) or a clear error (`GOTOOLCHAIN=local`) instead of a silently vulnerable binary. Binaries released so far are affected, so a new release should follow. When `govulncheck` in CI reports new standard-library fixes, raise the `go` line again.
+
 ---
 
 ## Design limitations and recommendations
@@ -356,7 +375,7 @@ These are not code defects that can be patched. They are properties of the desig
 
 | Tool | Result |
 | :--- | :--- |
-| `govulncheck` v1.10.0 | No known vulnerabilities (Go 1.27.4, standard library only) |
+| `govulncheck` v1.10.0 | No known vulnerabilities with Go 1.27.4. With Go 1.27.0, which `go.mod` named and release builds used, it reports 13 reachable standard-library vulnerabilities (GB-25). |
 | `go vet` | Clean |
 | `go test -race ./...` | All 15 packages pass, including the formerly flaky `TestHTTPOnlyDisabledAutoSSLRuntime` (8/8 runs) |
 | `gosec` v2.30.0 | 114 findings on the audited revision (115 after the fixes), all triaged; none are vulnerabilities beyond the issues above. Most are operator-supplied paths (G304), documented file modes (G301/G306), `exec.Command` without a shell (G204), MD5/DES/SHA-1 needed for Minecraft offline UUIDs and legacy encrypted PEM keys (G401/G501), the explicit `insecure_skip_tls` opt-in (G402), and bounded integer conversions in packet builders (G115). |
@@ -375,3 +394,4 @@ These fixes change behavior. Release notes should mention them:
 7. **Path parameters are ignored for matching.** `/admin;x` now matches `/admin` rules.
 8. **`gymbag init -t ssh` binds sshd to `127.0.0.1`.** sshd is then only reachable through Gymbag. Keep a second session open while changing it (as already advised); the original config is backed up as `sshd_config.gymbag.bak`.
 9. **Client-supplied `Forwarded`, `X-Original-URL`, `X-Forwarded-Ssl/Port/Prefix/...`, and underscore variants of protected headers are dropped.** Client-IP headers such as `CF-Connecting-IP` are kept only from `trusted_proxies`.
+10. **Building from source needs Go 1.27.4 or newer** (GB-25). Release binaries built before this change used Go 1.27.0 and should be replaced by a new release.
