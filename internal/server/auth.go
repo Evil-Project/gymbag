@@ -256,6 +256,7 @@ func (fa *ForwardAuthenticator) Authenticate(
 				outReq.Header[pair.Dst] = slices.Clone(vals)
 			}
 		}
+		protectInjectedHeaders(outReq.Header, stripSet)
 		return &outReq, true
 	}
 
@@ -292,6 +293,39 @@ func (fa *ForwardAuthenticator) Authenticate(
 		_, _ = io.Copy(w, io.LimitReader(resp.Body, 1<<20))
 	}
 	return nil, false
+}
+
+// protectInjectedHeaders removes the names of injected identity headers from the client's Connection header.
+// Headers listed there are hop-by-hop and get stripped before forwarding, which would let a client send
+// "Connection: Remote-Groups" to make the backend see a request without the groups forward auth vouched for.
+func protectInjectedHeaders(h http.Header, injected map[string]struct{}) {
+	vals := h["Connection"]
+	if len(vals) == 0 || len(injected) == 0 {
+		return
+	}
+	kept := make([]string, 0, len(vals))
+	changed := false
+	for _, raw := range vals {
+		for _, part := range strings.Split(raw, ",") {
+			tok := strings.TrimSpace(part)
+			if tok == "" {
+				continue
+			}
+			if _, isInjected := injected[http.CanonicalHeaderKey(tok)]; isInjected {
+				changed = true
+				continue
+			}
+			kept = append(kept, tok)
+		}
+	}
+	if !changed {
+		return
+	}
+	if len(kept) == 0 {
+		delete(h, "Connection")
+		return
+	}
+	h["Connection"] = []string{strings.Join(kept, ", ")}
 }
 
 func authConnectionOptions(h http.Header) map[string]struct{} {

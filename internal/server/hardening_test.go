@@ -203,6 +203,23 @@ func TestPathParametersCannotDodgeRouteAuth(t *testing.T) {
 	}
 }
 
+// A client must not be able to drop the identity headers forward auth injects by naming them in Connection.
+func TestConnectionHeaderCannotStripAuthIdentityHeaders(t *testing.T) {
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		c.Sites = []config.SiteConfig{authSite("auth.example.com")}
+	})
+	h.authAllow = true
+	req := httptest.NewRequest(http.MethodGet, "https://auth.example.com/dashboard", nil)
+	addBrowserHeaders(req)
+	req.Header.Set("Connection", "keep-alive, Remote-Groups, Remote-User")
+	h.do(req)
+	_, hdrs, _ := h.snapshot()
+	if hdrs.Get("Remote-User") != "alice" || hdrs.Get("Remote-Groups") != "users" {
+		t.Fatalf("Connection header stripped auth identity headers; upstream got Remote-User=%q Remote-Groups=%q",
+			hdrs.Get("Remote-User"), hdrs.Get("Remote-Groups"))
+	}
+}
+
 // Rack, CGI/WSGI and PHP turn both "Remote-User" and "Remote_User" into HTTP_REMOTE_USER, so an underscore variant
 // of a header Gymbag strips or sets would let a client spoof it.
 func TestUnderscoreHeaderVariantsCannotSpoofIdentityOrClientIP(t *testing.T) {
