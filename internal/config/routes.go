@@ -319,11 +319,43 @@ func ApplyStripPrefix(path, prefix string) string {
 		path = rest
 	} else if rest, ok := cutPrefixFold(path, strings.TrimRight(prefix, "/")); ok {
 		path = rest
+	} else if rest, ok := cutSegmentsIgnoringParameters(path, prefix); ok {
+		path = rest
 	}
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
 	return path
+}
+
+// cutSegmentsIgnoringParameters removes prefix from path segment by segment, comparing each segment without its
+// ";parameters", which is how the route matched it: "/api;x/v1/cart" on the prefix "/api/v1" becomes "/cart", the
+// path a servlet container would also see after the prefix. Otherwise a route such as "/api*" would forward
+// "/api;x/v1/cart" unstripped, and the backend would serve "/api/v1/cart" instead of "/cart". Parameters on the
+// remaining segments are kept.
+func cutSegmentsIgnoringParameters(path, prefix string) (string, bool) {
+	if strings.IndexByte(path, ';') < 0 {
+		return path, false
+	}
+	want := strings.FieldsFunc(prefix, func(r rune) bool { return r == '/' })
+	if len(want) == 0 {
+		return path, false
+	}
+	rest := strings.TrimPrefix(path, "/")
+	for i, w := range want {
+		seg, after, more := strings.Cut(rest, "/")
+		if name, _, _ := strings.Cut(seg, ";"); !strings.EqualFold(name, w) {
+			return path, false
+		}
+		if !more {
+			if i != len(want)-1 {
+				return path, false
+			}
+			return "/", true
+		}
+		rest = after
+	}
+	return "/" + rest, true
 }
 
 func cutPrefixFold(s, prefix string) (string, bool) {

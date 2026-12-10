@@ -232,3 +232,20 @@ func TestRestoreRedactedURLPassword(t *testing.T) {
 		t.Fatalf("an unparseable current URL must be kept, got %q", got)
 	}
 }
+
+// strip_prefix must remove the prefix from the same reading of the path that matched the route: "/api;x/v1/cart" is
+// "/api/v1/cart" to a servlet container, so on the prefix "/api/v1" it is forwarded as "/cart", not unstripped.
+func TestApplyStripPrefixIgnoresPathParametersInThePrefix(t *testing.T) {
+	for _, tc := range []struct{ path, prefix, want string }{
+		{"/api;x/v1/cart;jsessionid=1", "/api/v1", "/cart;jsessionid=1"},
+		{"/API;x/V1", "/api/v1", "/"},
+		{"/api;x/v1/", "/api/v1/", "/"},
+		{"/api/cart;jsessionid=1", "/api", "/cart;jsessionid=1"},
+		{"/api;x", "/api/v1", "/api;x"},
+		{"/apix;y/v1/cart", "/api/v1", "/apix;y/v1/cart"},
+	} {
+		if got := ApplyStripPrefix(tc.path, tc.prefix); got != tc.want {
+			t.Errorf("ApplyStripPrefix(%q, %q) = %q, want %q", tc.path, tc.prefix, got, tc.want)
+		}
+	}
+}
