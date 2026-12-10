@@ -27,7 +27,7 @@
 
 `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019`, 또는 `GYMBAG_ADMIN=127.0.0.1:2019`로 활성화합니다.
 
-모든 요청에는 `Authorization: Bearer <token>` 헤더가 필요합니다. 헤더가 없거나 토큰이 틀리면 `401 Unauthorized`를 받습니다. 토큰은 `admin_token`(Gymbagfile/JSON)이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있으면 그 값(16자 이상)이고, 그렇지 않으면 Gymbag이 처음 시작할 때 `<cert_dir>/admin_token`에 생성하는 무작위 토큰입니다(모드 `0600`, 패키지 서비스는 `/var/lib/gymbag/certs/admin_token`). `admin_token`이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있는 동안에는 토큰 파일을 만들지 않습니다. 다른 사용자가 기존 토큰 파일을 읽을 수 있는데 Gymbag이 이를 `0600`으로 제한하지 못하면 Gymbag은 시작을 거부합니다. `gymbag console`은 토큰을 자동으로 찾으며, 다른 `cert_dir`로 실행할 때는 `--token-file`을 지정하세요.
+모든 요청에는 `Authorization: Bearer <token>` 헤더가 필요합니다. 헤더가 없거나 토큰이 틀리면 `401 Unauthorized`를 받습니다. 토큰은 `admin_token`(Gymbagfile/JSON)이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있으면 그 값(16자 이상)이고, 그렇지 않으면 Gymbag이 처음 시작할 때 `<cert_dir>/admin_token`에 생성하는 무작위 토큰입니다(모드 `0600`, 패키지 서비스는 `/var/lib/gymbag/certs/admin_token`). `admin_token`이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있는 동안에는 토큰 파일을 만들지 않습니다. 다른 사용자가 기존 토큰 파일을 읽을 수 있는데 Gymbag이 이를 `0600`으로 제한하지 못하면 Gymbag은 시작을 거부합니다. `gymbag console`은 서버와 같은 설정과 환경으로 실행하면 토큰을 자동으로 찾습니다. 그렇지 않으면 `--token-file`을 지정하세요. 토큰 파일을 root와 서비스만 읽을 수 있는 패키지 서비스에서는 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`을 실행합니다.
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 또는: cat ./certs/admin_token
@@ -35,7 +35,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
 ```
 
 ::: warning Admin API는 루프백에만 두세요
-Admin API는 정적 파일 루트, 업스트림, 규칙을 포함한 전체 설정을 교체하고 Minecraft 콘솔을 조작할 수 있습니다. `127.0.0.1:2019`에 두고 토큰 파일을 비공개로 유지하세요. API는 암호화되지 않은 HTTP로 제공되므로, 루프백이 아닌 `admin` 주소까지의 네트워크 경로에 있는 누구든 토큰을 읽을 수 있습니다. 또한 외부 `Host` 및 `Origin` 헤더는 DNS 리바인딩과 브라우저 CSRF를 막기 위해 `403 Forbidden`으로 거부됩니다.
+Admin API는 정적 파일 루트, 업스트림, 규칙을 포함한 전체 설정을 교체하고 Minecraft 콘솔을 조작할 수 있습니다. `127.0.0.1:2019`에 두고 토큰 파일을 비공개로 유지하세요. API는 암호화되지 않은 HTTP로 제공되므로, 루프백이 아닌 `admin` 주소까지의 네트워크 경로에 있는 누구든 토큰을 읽을 수 있습니다. 또한 `Host`가 `localhost`나 `admin` 호스트 이름이 아닌 이름이거나(DNS 리바인딩 방지) `Origin`이 `Host`와 일치하지 않으면(브라우저 CSRF 방지) `403 Forbidden`으로 거부됩니다. 이 검사는 토큰을 대신하지 않습니다. IP 주소로 된 `Host`는 통과합니다.
 :::
 
 | 메서드 | 경로 | 설명 |

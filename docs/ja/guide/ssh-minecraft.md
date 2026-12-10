@@ -196,6 +196,6 @@ minecraft {
 
 ## セキュリティに関する注意
 
-- **バックエンドからは `127.0.0.1` に見えます。** Gymbag は SSH と Minecraft を単純な TCP として中継するため、`sshd` と Minecraft サーバーからはすべてのクライアントが `127.0.0.1` に見えます。本番運用の前に、sshd の `Match Address` ブロック、`AllowUsers user@host`、`authorized_keys` の `from=` オプション、fail2ban/sshguard の jail、Minecraft の `ban-ip` を見直してください。これらは実際のクライアントアドレスを参照できなくなります。Minecraft プレイヤーは名前か UUID で BAN してください。`gymbag init` もこれらの警告を表示します。
+- **バックエンドに見えるのはクライアントではなく Gymbag のアドレスです。** Gymbag は SSH と Minecraft を単純な TCP として中継するため、`sshd` と Minecraft サーバーからはすべての接続が Gymbag から来たように見えます。通常のループバックのアップストリームでは `127.0.0.1`、IPv6 ループバックのアップストリームでは `::1`、リモートのアップストリームでは Gymbag ホストのアドレスです。本番運用の前に、sshd の `Match Address` ブロック、`AllowUsers user@host`、`authorized_keys` の `from=` オプション、fail2ban/sshguard の jail、Minecraft の `ban-ip` を見直してください。これらは実際のクライアントアドレスを参照できなくなります。Minecraft プレイヤーは名前か UUID で BAN してください。`gymbag init` もこれらの警告を表示します。
 - **SSH バックエンドはループバックに限定してください。** `gymbag init -t ssh` は新しいバックエンドの `Port` とともに `ListenAddress 127.0.0.1` を書き込み、トップレベルにある他の `ListenAddress` 行をコメントアウトします。そのため、`nft`、`iptables`、`ipfw` のファイアウォールルールが再起動で失われても、sshd はネットワークから到達できません。ただし `/etc/ssh/sshd_config.d/*.conf` のように `Include` で読み込まれるドロップインは編集しないため、sshd がそこで指定された他のアドレスで待ち受けることがあります。`sshd -T` にそのような待受が表示されると `gymbag init` が警告します。該当する `ListenAddress` と `Port` の行を削除し、`sshd -T | grep -i listenaddress` に `127.0.0.1` だけが表示されることを確認してください。
 - **レガシー Server List Ping はバイト単位でそのまま転送されます。** レガシー（`0xFE`）ping は、実際のクライアントが送る 3 つの形式のいずれかである場合にのみ転送され、返送されるのはバックエンドの応答だけです。そのため、接続が検証を経ない Login へ続くことはありません。

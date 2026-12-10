@@ -27,7 +27,7 @@ Servidos en `verify_port` (por defecto `8443`), o en `https_port` (`443`) cuando
 
 Se habilita con `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019` o `GYMBAG_ADMIN=127.0.0.1:2019`.
 
-Cada solicitud necesita una cabecera `Authorization: Bearer <token>`; sin ella, o con un token incorrecto, la respuesta es `401 Unauthorized`. El token es `admin_token` (Gymbagfile/JSON) o `GYMBAG_ADMIN_TOKEN` si están definidos (al menos 16 caracteres); si no, es un token aleatorio que Gymbag genera en el primer arranque en `<cert_dir>/admin_token` (modo `0600`; `/var/lib/gymbag/certs/admin_token` para el servicio empaquetado). Mientras `admin_token` o `GYMBAG_ADMIN_TOKEN` estén definidos no se escribe ningún archivo de token. Si otros usuarios pueden leer un archivo de token existente y Gymbag no puede restringirlo a `0600`, Gymbag se niega a arrancar. `gymbag console` encuentra el token por sí solo; pasa `--token-file` si se ejecuta con otro `cert_dir`.
+Cada solicitud necesita una cabecera `Authorization: Bearer <token>`; sin ella, o con un token incorrecto, la respuesta es `401 Unauthorized`. El token es `admin_token` (Gymbagfile/JSON) o `GYMBAG_ADMIN_TOKEN` si están definidos (al menos 16 caracteres); si no, es un token aleatorio que Gymbag genera en el primer arranque en `<cert_dir>/admin_token` (modo `0600`; `/var/lib/gymbag/certs/admin_token` para el servicio empaquetado). Mientras `admin_token` o `GYMBAG_ADMIN_TOKEN` estén definidos no se escribe ningún archivo de token. Si otros usuarios pueden leer un archivo de token existente y Gymbag no puede restringirlo a `0600`, Gymbag se niega a arrancar. `gymbag console` encuentra el token por sí solo cuando se ejecuta con la configuración y el entorno del servidor. Si no, pasa `--token-file`; para el servicio empaquetado, cuyo archivo de token solo pueden leer root y el servicio, ejecuta `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`.
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # o bien: cat ./certs/admin_token
@@ -35,7 +35,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
 ```
 
 ::: warning Mantén la Admin API en loopback
-La Admin API puede reemplazar toda la configuración, incluidas las raíces de archivos estáticos, los upstreams y las reglas, y manejar la consola de Minecraft. Mantenla en `127.0.0.1:2019` y guarda el archivo de token en privado: la API se sirve por HTTP sin cifrar, así que cualquiera en la ruta de red hacia una dirección `admin` que no sea loopback puede leer el token. Además, las cabeceras `Host` y `Origin` ajenas se rechazan con `403 Forbidden` para frenar el DNS rebinding y el CSRF desde el navegador.
+La Admin API puede reemplazar toda la configuración, incluidas las raíces de archivos estáticos, los upstreams y las reglas, y manejar la consola de Minecraft. Mantenla en `127.0.0.1:2019` y guarda el archivo de token en privado: la API se sirve por HTTP sin cifrar, así que cualquiera en la ruta de red hacia una dirección `admin` que no sea loopback puede leer el token. Además, las solicitudes se rechazan con `403 Forbidden` si su `Host` es un nombre distinto de `localhost` o del host de `admin` (contra el DNS rebinding) o si su `Origin` no coincide con `Host` (contra el CSRF desde el navegador). Estas comprobaciones no sustituyen al token: un `Host` con una dirección IP las supera.
 :::
 
 | Método | Ruta | Descripción |

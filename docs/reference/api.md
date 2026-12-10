@@ -27,7 +27,7 @@ Served on `verify_port` (default `8443`), or on `https_port` (`443`) when `verif
 
 Enable with `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019`, or `GYMBAG_ADMIN=127.0.0.1:2019`.
 
-Every request needs an `Authorization: Bearer <token>` header; requests without it, or with a wrong token, get `401 Unauthorized`. The token is `admin_token` (Gymbagfile/JSON) or `GYMBAG_ADMIN_TOKEN` when set (at least 16 characters), otherwise a random token Gymbag generates on first start in `<cert_dir>/admin_token` (mode `0600`; `/var/lib/gymbag/certs/admin_token` for the packaged service). No token file is written while `admin_token` or `GYMBAG_ADMIN_TOKEN` is set. If other users can read an existing token file and Gymbag can't restrict it to `0600`, Gymbag refuses to start. `gymbag console` finds the token on its own; pass `--token-file` if it runs with a different `cert_dir`.
+Every request needs an `Authorization: Bearer <token>` header; requests without it, or with a wrong token, get `401 Unauthorized`. The token is `admin_token` (Gymbagfile/JSON) or `GYMBAG_ADMIN_TOKEN` when set (at least 16 characters), otherwise a random token Gymbag generates on first start in `<cert_dir>/admin_token` (mode `0600`; `/var/lib/gymbag/certs/admin_token` for the packaged service). No token file is written while `admin_token` or `GYMBAG_ADMIN_TOKEN` is set. If other users can read an existing token file and Gymbag can't restrict it to `0600`, Gymbag refuses to start. `gymbag console` finds the token on its own when it runs with the server's config and environment. Otherwise pass `--token-file`; for the packaged service, whose token file only root and the service can read, run `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`.
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # or: cat ./certs/admin_token
@@ -35,7 +35,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
 ```
 
 ::: warning Keep the Admin API on Loopback
-The Admin API can replace the whole configuration, including static file roots, upstreams, and rules, and drive the Minecraft console. Keep it on `127.0.0.1:2019` and keep the token file private: it is served over plain HTTP, so anyone on the network path to a non-loopback `admin` address can read the token. Foreign `Host` and `Origin` headers are also rejected with `403 Forbidden` to stop DNS rebinding and browser CSRF.
+The Admin API can replace the whole configuration, including static file roots, upstreams, and rules, and drive the Minecraft console. Keep it on `127.0.0.1:2019` and keep the token file private: it is served over plain HTTP, so anyone on the network path to a non-loopback `admin` address can read the token. Requests are also rejected with `403 Forbidden` when their `Host` is a name other than `localhost` or the `admin` host (against DNS rebinding) or their `Origin` doesn't match `Host` (against browser CSRF). These checks don't replace the token: an IP-address `Host` passes them.
 :::
 
 | Method | Path | Description |
