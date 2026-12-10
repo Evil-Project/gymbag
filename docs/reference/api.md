@@ -27,8 +27,15 @@ Served on `verify_port` (default `8443`), or on `https_port` (`443`) when `verif
 
 Enable with `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019`, or `GYMBAG_ADMIN=127.0.0.1:2019`.
 
-::: warning Bind to Loopback or Private Interfaces Only
-The Admin API takes no authentication token and mutates live routing and firewall state without restarting Gymbag. Always bind it to `127.0.0.1:2019` or a private management interface. Foreign `Host` and `Origin` headers are rejected with `403 Forbidden` to prevent DNS rebinding and browser CSRF attacks.
+Every request needs an `Authorization: Bearer <token>` header; requests without it, or with a wrong token, get `401 Unauthorized`. The token is `admin_token` (Gymbagfile/JSON) or `GYMBAG_ADMIN_TOKEN` when set (at least 16 characters), otherwise a random token Gymbag generates on first start in `<cert_dir>/admin_token` (mode `0600`; `/var/lib/gymbag/certs/admin_token` for the packaged service). `gymbag console` finds the token on its own; pass `--token-file` if it runs with a different `cert_dir`.
+
+```bash
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # or: cat ./certs/admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
+```
+
+::: warning Keep the Admin API on Loopback
+The Admin API can replace the whole configuration, including static file roots, upstreams, and rules, and drive the Minecraft console. Keep it on `127.0.0.1:2019` and keep the token file private: it is served over plain HTTP, so anyone on the network path to a non-loopback `admin` address can read the token. Foreign `Host` and `Origin` headers are also rejected with `403 Forbidden` to stop DNS rebinding and browser CSRF.
 :::
 
 | Method | Path | Description |
@@ -40,7 +47,7 @@ The Admin API takes no authentication token and mutates live routing and firewal
 | `POST` | `/api/v1/intel/refresh` | Refresh all threat, VPN, and AI feeds immediately |
 | `GET` | `/api/v1/rules/remote` | Remote rule URLs, loaded rule counts, cache status, and last errors |
 | `POST` | `/api/v1/rules/remote/refresh` | Fetch remote rule URLs and reload the WAF engine atomically |
-| `GET` | `/api/v1/config` | Dump active runtime config (`secret`, `key_password`, and `eab_hmac_key` redacted) |
+| `GET` | `/api/v1/config` | Dump active runtime config (`secret`, `admin_token`, `key_password`, `eab_hmac_key`, and the Redis password redacted; sending a redacted value back in `PUT` keeps the current one) |
 | `PUT` | `/api/v1/config` | Validate and replace the active runtime configuration |
 | `GET` | `/api/v1/sites` | List configured websites and WAF policies |
 | `POST` | `/api/v1/sites` | Add a website at runtime (`201 Created`) |
@@ -58,28 +65,30 @@ The Admin API takes no authentication token and mutates live routing and firewal
 ### Live Mitigation Examples
 
 ```bash
+TOKEN=$(cat ./certs/admin_token)   # Admin API bearer token (see above)
+
 # Tighten app.example.com to verify level 0 with a 30-minute clearance window
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"verify_level": 0, "difficulty": 5, "clearance_ttl": 1800}'
 
 # Patch path routes, response headers, and local rule sources live
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"routes": [{"path": "/static/*", "strip_prefix": "/static", "root": "./dist", "browse": true}], "headers": {"X-Served-By": "gymbag"}, "rule_sources": [{"source": "./rules.d", "dynamic": true}]}'
 
 # Block an abusive CIDR without editing Gymbagfile
-curl -X POST http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
   -H "Content-Type: application/json" \
   -d '{"name": "drop-abusive-subnet", "action": "block", "ips": ["198.51.100.0/24"]}'
 
 # Refresh remote rules and threat/VPN/AI feeds
-curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
-curl -X POST http://127.0.0.1:2019/api/v1/intel/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/intel/refresh
 
 # Attach / send a command to the managed Minecraft server console (requires minecraft.console: true)
-curl -N http://127.0.0.1:2019/api/v1/minecraft/console?stream=1
-curl -X POST http://127.0.0.1:2019/api/v1/minecraft/console \
+curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console?stream=1
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console \
   -H "Content-Type: application/json" \
   -d '{"command": "say Maintenance in 5 minutes"}'
 ```

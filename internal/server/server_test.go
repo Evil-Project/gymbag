@@ -1686,7 +1686,24 @@ func TestRuntimeSSHOnlyAndAdminHealth(t *testing.T) {
 		}
 	}
 
-	resp, err := http.Get("http://" + adminAddr + "/api/v1/health")
+	for _, bad := range []string{"", "Bearer wrong-token-0123456789", "Basic " + rt.AdminToken()} {
+		badReq, _ := http.NewRequest(http.MethodGet, "http://"+adminAddr+"/api/v1/health", nil)
+		if bad != "" {
+			badReq.Header.Set("Authorization", bad)
+		}
+		badResp, err := http.DefaultClient.Do(badReq)
+		if err != nil {
+			t.Fatalf("GET health with Authorization %q: %v", bad, err)
+		}
+		_ = badResp.Body.Close()
+		if badResp.StatusCode != http.StatusUnauthorized || badResp.Header.Get("WWW-Authenticate") == "" {
+			t.Fatalf("Admin API with Authorization %q: status %d, want 401 with WWW-Authenticate", bad, badResp.StatusCode)
+		}
+	}
+
+	healthReq, _ := http.NewRequest(http.MethodGet, "http://"+adminAddr+"/api/v1/health", nil)
+	healthReq.Header.Set("Authorization", "Bearer "+rt.AdminToken())
+	resp, err := http.DefaultClient.Do(healthReq)
 	if err != nil {
 		t.Fatalf("GET health: %v", err)
 	}
@@ -1918,7 +1935,28 @@ func TestRuntimeMinecraftAutoStartWithServerJar(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	resp, err := http.Get("http://" + adminAddr + "/api/v1/health")
+	// The live Admin API listener refuses requests without the bearer token.
+	anonResp, err := http.Get("http://" + adminAddr + "/api/v1/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = anonResp.Body.Close()
+	if anonResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("Admin API without a token: status %d, want 401", anonResp.StatusCode)
+	}
+	tokenBytes, err := os.ReadFile(filepath.Join(cfg.TLS.CertDir, "admin_token"))
+	if err != nil {
+		t.Fatalf("expected a generated admin_token file: %v", err)
+	}
+	if info, statErr := os.Stat(filepath.Join(cfg.TLS.CertDir, "admin_token")); statErr != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("admin_token file must be mode 0600, got %v (err %v)", info.Mode().Perm(), statErr)
+	}
+	if strings.TrimSpace(string(tokenBytes)) != rt.AdminToken() {
+		t.Fatalf("admin_token file does not match the runtime token")
+	}
+	healthReq, _ := http.NewRequest(http.MethodGet, "http://"+adminAddr+"/api/v1/health", nil)
+	healthReq.Header.Set("Authorization", "Bearer "+rt.AdminToken())
+	resp, err := http.DefaultClient.Do(healthReq)
 	if err != nil {
 		t.Fatal(err)
 	}

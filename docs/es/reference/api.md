@@ -58,24 +58,25 @@ La Admin API no solicita token de autenticación y modifica el enrutamiento en v
 ### Ejemplos de mitigación en vivo
 
 ```bash
+TOKEN=$(cat ./certs/admin_token)
 # Endurecer app.example.com a verify level 0 con una ventana de autorización de 30 minutos
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"verify_level": 0, "difficulty": 5, "clearance_ttl": 1800}'
 
 # Parchear rutas por path, cabeceras de respuesta y fuentes de reglas locales en vivo
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"routes": [{"path": "/static/*", "strip_prefix": "/static", "root": "./dist", "browse": true}], "headers": {"X-Served-By": "gymbag"}, "rule_sources": [{"source": "./rules.d", "dynamic": true}]}'
 
 # Bloquear un CIDR abusivo sin editar Gymbagfile
-curl -X POST http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
   -H "Content-Type: application/json" \
   -d '{"name": "drop-abusive-subnet", "action": "block", "ips": ["198.51.100.0/24"]}'
 
 # Refrescar reglas remotas y feeds de amenazas/VPN/IA
-curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
-curl -X POST http://127.0.0.1:2019/api/v1/intel/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/intel/refresh
 ```
 
 ## Estado compartido en Redis

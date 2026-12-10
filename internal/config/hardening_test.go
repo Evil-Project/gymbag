@@ -1,0 +1,96 @@
+package config
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestRedactedMasksAdminTokenAndRedisPassword(t *testing.T) {
+	cfg := Default()
+	cfg.AdminToken = "admin-token-0123456789"
+	cfg.RedisURL = "redis://default:hunter2-redis-password@redis:6379/0"
+	cfg.Secret = "clearance-secret-0123456789"
+
+	red := cfg.Redacted()
+	raw, err := json.Marshal(red)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leaked := range []string{"admin-token-0123456789", "hunter2-redis-password", "clearance-secret-0123456789"} {
+		if strings.Contains(string(raw), leaked) {
+			t.Fatalf("redacted config still contains %q: %s", leaked, raw)
+		}
+	}
+	if red.RedisURL != "redis://default:***REDACTED***@redis:6379/0" {
+		t.Fatalf("unexpected redacted redis URL %q", red.RedisURL)
+	}
+	if !IsRedactedURL(red.RedisURL) {
+		t.Fatal("IsRedactedURL must recognize a redacted Redis URL")
+	}
+	if cfg.RedisURL != "redis://default:hunter2-redis-password@redis:6379/0" || cfg.AdminToken != "admin-token-0123456789" {
+		t.Fatal("Redacted must not modify the original config")
+	}
+	if got := RedactURLPassword("redis://redis:6379/0"); got != "redis://redis:6379/0" {
+		t.Fatalf("URL without a password changed: %q", got)
+	}
+}
+
+func TestAdminTokenFromGymbagfileEnvAndFormat(t *testing.T) {
+	cfg, err := ParseCaddyfile(`{
+    admin 127.0.0.1:2019
+    admin_token "gymbagfile admin token 0123"
+    secret gymbagfile-clearance-secret-0123
+}
+
+app.example.com {
+    reverse_proxy :3000
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AdminToken != "gymbagfile admin token 0123" {
+		t.Fatalf("admin_token not parsed: %q", cfg.AdminToken)
+	}
+
+	// The formatter keeps the admin token instead of silently dropping it on `gymbag config set`.
+	formatted := FormatConfig(cfg)
+	reparsed, err := ParseCaddyfile(formatted)
+	if err != nil {
+		t.Fatalf("re-parse formatted config: %v\n%s", err, formatted)
+	}
+	if reparsed.AdminToken != cfg.AdminToken {
+		t.Fatalf("formatter lost admin_token: %q\n%s", reparsed.AdminToken, formatted)
+	}
+
+	env := map[string]string{"GYMBAG_ADMIN_TOKEN": "env-admin-token-0123456789", "GYMBAG_DOMAIN": "app.example.com", "GYMBAG_UPSTREAM": ":3000"}
+	envCfg, err := LoadWithEnv(LoadOptions{}, func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if envCfg.AdminToken != "env-admin-token-0123456789" {
+		t.Fatalf("GYMBAG_ADMIN_TOKEN not applied: %q", envCfg.AdminToken)
+	}
+}
+
+func TestShortSecretsAreRejected(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Config)
+	}{
+		{"admin_token", func(c *Config) { c.AdminToken = "admin" }},
+	} {
+		cfg := Default()
+		tc.mutate(&cfg)
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), tc.name) {
+			t.Fatalf("%s: expected a minimum-length error, got %v", tc.name, err)
+		}
+	}
+	cfg := Default()
+	cfg.Secret = "a-long-enough-secret"
+	cfg.AdminToken = "a-long-enough-token"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("16+ character secrets must be accepted: %v", err)
+	}
+}

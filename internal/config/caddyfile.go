@@ -312,6 +312,7 @@ var knownDirectiveNames = map[string]struct{}{
 	"http_port":            {},
 	"https_port":           {},
 	"admin":                {},
+	"admin_token":          {},
 	"difficulty":           {},
 	"rate_limit":           {},
 	"rate_window":          {},
@@ -419,6 +420,7 @@ type parseState struct {
 	directHTTP         bool
 	explicitTLS        bool
 	adminAddr          string
+	adminToken         string
 	redisURL           string
 	secret             string
 	trustedProxies     []string
@@ -1707,6 +1709,13 @@ func applyGlobalDirective(
 		}
 		return nil, nil
 
+	case "admin_token":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("admin_token requires a value")
+		}
+		st.adminToken = args[0]
+		return nil, nil
+
 	case "redis", "redis_url":
 		if len(args) != 1 {
 			return nil, fmt.Errorf("redis requires a Redis URL")
@@ -2247,6 +2256,7 @@ func ParseCaddyfileWithBaseDir(text, baseDir string) (Config, error) {
 		HTTPSPort:          st.httpsPort,
 		DirectHTTP:         st.directHTTP,
 		AdminAddr:          st.adminAddr,
+		AdminToken:         st.adminToken,
 		TLS:                st.tls,
 		Intel:              st.intel,
 		RemoteRulesRefresh: st.remoteRulesRefresh,
@@ -2756,6 +2766,9 @@ func FormatConfig(cfg Config) string {
 	}
 	if cfg.AdminAddr != "" {
 		globalLines = append(globalLines, fmt.Sprintf("    admin %s", cfg.AdminAddr))
+	}
+	if cfg.AdminToken != "" {
+		globalLines = append(globalLines, fmt.Sprintf("    admin_token %s", quoteIfNeeded(cfg.AdminToken)))
 	}
 	if cfg.RedisURL != "" {
 		globalLines = append(globalLines, fmt.Sprintf("    redis %s", cfg.RedisURL))

@@ -58,24 +58,25 @@ Admin API는 인증 토큰이 없으며 Gymbag 재시작 없이 실시간 라우
 ### 실시간 완화 예시
 
 ```bash
+TOKEN=$(cat ./certs/admin_token)
 # app.example.com을 verify level 0과 30분 클리어런스 유지 시간으로 강화
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"verify_level": 0, "difficulty": 5, "clearance_ttl": 1800}'
 
 # 경로 라우트, 응답 헤더, 로컬 규칙 소스를 실시간 패치
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"routes": [{"path": "/static/*", "strip_prefix": "/static", "root": "./dist", "browse": true}], "headers": {"X-Served-By": "gymbag"}, "rule_sources": [{"source": "./rules.d", "dynamic": true}]}'
 
 # Gymbagfile을 고치지 않고 악성 CIDR 차단
-curl -X POST http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
   -H "Content-Type: application/json" \
   -d '{"name": "drop-abusive-subnet", "action": "block", "ips": ["198.51.100.0/24"]}'
 
 # 원격 규칙과 위협/VPN/AI 피드 새로고침
-curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
-curl -X POST http://127.0.0.1:2019/api/v1/intel/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/intel/refresh
 ```
 
 ## Redis 공유 상태

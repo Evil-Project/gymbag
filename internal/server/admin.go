@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -171,6 +173,44 @@ func AdminHostGuard(adminAddr string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// AdminTokenAuth requires an "Authorization: Bearer <token>" header on every Admin API request. The Admin API can
+// replace the whole configuration (static file roots, upstreams, rules) and drive the Minecraft console, so on a
+// shared host anything that can reach its port, such as another local user, must not get those powers for free.
+// token returns the current token; an empty token denies every request.
+func AdminTokenAuth(token func() string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		want := ""
+		if token != nil {
+			want = token()
+		}
+		got, ok := bearerToken(r.Header.Get("Authorization"))
+		if want == "" || !ok || !constantTimeEqual(got, want) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("WWW-Authenticate", `Bearer realm="gymbag-admin"`)
+			writeAdminError(w, http.StatusUnauthorized, "unauthorized",
+				"the Admin API requires an Authorization: Bearer <token> header (admin_token, GYMBAG_ADMIN_TOKEN, or <cert_dir>/admin_token)")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func bearerToken(header string) (string, bool) {
+	scheme, tok, ok := strings.Cut(strings.TrimSpace(header), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	tok = strings.TrimSpace(tok)
+	return tok, tok != ""
+}
+
+// constantTimeEqual compares a and b without leaking their contents or lengths through timing.
+func constantTimeEqual(a, b string) bool {
+	ha := sha256.Sum256([]byte(a))
+	hb := sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(ha[:], hb[:]) == 1
 }
 
 // isAdminOrigin reports whether origin is the Admin API's own origin: same scheme, host and effective port. Only
@@ -500,14 +540,20 @@ func handleAdminConfig(w http.ResponseWriter, r *http.Request, ctrl ConfigContro
 			return
 		}
 		cur := ctrl.Snapshot()
-		if next.Secret == "" || next.Secret == "***REDACTED***" {
+		if next.Secret == "" || next.Secret == config.RedactedValue {
 			next.Secret = cur.Secret
 		}
-		if next.TLS.KeyPassword == "" || next.TLS.KeyPassword == "***REDACTED***" {
+		if next.AdminToken == "" || next.AdminToken == config.RedactedValue {
+			next.AdminToken = cur.AdminToken
+		}
+		if next.TLS.KeyPassword == "" || next.TLS.KeyPassword == config.RedactedValue {
 			next.TLS.KeyPassword = cur.TLS.KeyPassword
 		}
-		if next.TLS.EABHMACKey == "" || next.TLS.EABHMACKey == "***REDACTED***" {
+		if next.TLS.EABHMACKey == "" || next.TLS.EABHMACKey == config.RedactedValue {
 			next.TLS.EABHMACKey = cur.TLS.EABHMACKey
+		}
+		if config.IsRedactedURL(next.RedisURL) {
+			next.RedisURL = cur.RedisURL
 		}
 		if err := ctrl.ReplaceConfig(next); err != nil {
 			writeAdminError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())

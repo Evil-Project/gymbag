@@ -836,6 +836,7 @@ type Config struct {
 	HTTPSPort          int                `json:"https_port"`
 	DirectHTTP         bool               `json:"direct_http,omitempty"`
 	AdminAddr          string             `json:"admin_addr,omitempty"`
+	AdminToken         string             `json:"admin_token,omitempty"` // bearer token for the Admin API (default: <cert_dir>/admin_token)
 	TLS                TLSConfig          `json:"tls"`
 	Intel              IntelConfig        `json:"intel"`
 	RemoteRulesRefresh int                `json:"remote_rules_refresh,omitempty"`
@@ -1013,19 +1014,50 @@ func (c Config) Domains() []string {
 	return out
 }
 
+// RedactedValue replaces secret values in API output; sending it back in a config update keeps the current value.
+const RedactedValue = "***REDACTED***"
+
+// MinSecretLength is the minimum length of the Admin API token, so a short, guessable token cannot be used to call
+// the Admin API.
+const MinSecretLength = 16
+
 // Redacted returns a shallow copy with secrets masked for safe API output.
 func (c Config) Redacted() Config {
 	clone := c
 	if clone.Secret != "" {
-		clone.Secret = "***REDACTED***"
+		clone.Secret = RedactedValue
+	}
+	if clone.AdminToken != "" {
+		clone.AdminToken = RedactedValue
 	}
 	if clone.TLS.KeyPassword != "" {
-		clone.TLS.KeyPassword = "***REDACTED***"
+		clone.TLS.KeyPassword = RedactedValue
 	}
 	if clone.TLS.EABHMACKey != "" {
-		clone.TLS.EABHMACKey = "***REDACTED***"
+		clone.TLS.EABHMACKey = RedactedValue
 	}
+	clone.RedisURL = RedactURLPassword(clone.RedisURL)
 	return clone
+}
+
+// RedactURLPassword masks the password of a URL's userinfo ("redis://:pw@host" -> "redis://:***REDACTED***@host").
+// Values that are not URLs or carry no password are returned unchanged.
+func RedactURLPassword(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return raw
+	}
+	if _, hasPassword := u.User.Password(); !hasPassword {
+		return raw
+	}
+	const placeholder = "GYMBAGREDACTEDPASSWORD"
+	u.User = url.UserPassword(u.User.Username(), placeholder)
+	return strings.Replace(u.String(), placeholder, RedactedValue, 1)
+}
+
+// IsRedactedURL reports whether raw is a URL whose password was masked by RedactURLPassword.
+func IsRedactedURL(raw string) bool {
+	return strings.Contains(raw, ":"+RedactedValue+"@")
 }
 
 // Validate normalizes and validates the complete Config.
@@ -1161,6 +1193,9 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Defaults.Validate(); err != nil {
 		c.Defaults = DefaultSiteWAFConfig()
+	}
+	if c.AdminToken != "" && len(c.AdminToken) < MinSecretLength {
+		return fmt.Errorf("admin_token must be at least %d characters (use a long random value, or remove it to let Gymbag generate one in <cert_dir>/admin_token)", MinSecretLength)
 	}
 	if strings.TrimSpace(c.BindHost) == "" {
 		c.BindHost = DefaultBindHostForConfig(*c)

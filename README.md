@@ -521,7 +521,7 @@ Precedence order is **config file -> `.env` / `GYMBAG_*` environment variables -
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft verify level (`0`–`3` or `off`) and protection toggle (`on`/`off`) |
 | `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | Enable global Authelia forward auth (`http://127.0.0.1:9091`) and optional browser login redirect URL (`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`) |
 | `GYMBAG_MASCOT` | Custom mascot file, directory, or `http(s)://` URL (`GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT` for per-state overrides) |
-| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Redis URL (`redis://` or `rediss://`), HMAC secret, and Admin API listen address (e.g. `127.0.0.1:2019` or `off`) |
+| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` / `GYMBAG_ADMIN_TOKEN` | Redis URL (`redis://` or `rediss://`), HMAC secret, Admin API listen address (e.g. `127.0.0.1:2019` or `off`), and Admin API bearer token (default `<cert_dir>/admin_token`) |
 
 ### REST APIs
 
@@ -539,7 +539,7 @@ Precedence order is **config file -> `.env` / `GYMBAG_*` environment variables -
 
 **Local Admin API (`admin 127.0.0.1:2019` or `--admin`):**
 
-Keep the Admin API bound to loopback (`127.0.0.1:2019`) or a private interface — it takes no auth token and mutates live routing and firewall state. Requests with a foreign `Host` or `Origin` header are rejected (`403 Forbidden`) to block DNS rebinding and browser CSRF.
+Every request needs `Authorization: Bearer <token>`: the token is `admin_token` / `GYMBAG_ADMIN_TOKEN`, or a random token Gymbag generates in `<cert_dir>/admin_token` (mode `0600`), which `gymbag console` reads automatically. Keep the Admin API on loopback (`127.0.0.1:2019`): it mutates live routing and firewall state over plain HTTP. Requests with a foreign `Host` or `Origin` header are rejected (`403 Forbidden`) to block DNS rebinding and browser CSRF.
 
 | Method | Path | Description |
 | :--- | :--- | :--- |

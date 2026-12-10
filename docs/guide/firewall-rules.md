@@ -84,10 +84,11 @@ gymbag
 ```
 
 ```bash [Admin REST API]
-curl http://127.0.0.1:2019/api/v1/rules/remote
-curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
+TOKEN=$(cat ./certs/admin_token)   # Admin API bearer token (see REST APIs reference)
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
 
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"remote_rules": ["https://rules.example.com/emergency.rules"]}'
 ```

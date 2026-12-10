@@ -62,7 +62,8 @@ When Gymbag launches the server via `server_jar`, running Gymbag on an interacti
 # Run Gymbag in the foreground with raw Minecraft console stdout/stderr + stdin command input
 ./gymbag
 
-# Or run Gymbag as a daemon and attach from another shell via Admin API:
+# Or run Gymbag as a daemon and attach from another shell via Admin API
+# (reads the Admin API token from <cert_dir>/admin_token, GYMBAG_ADMIN_TOKEN, or --token-file):
 ./gymbag console                           # Live interactive console stream + command prompt
 ./gymbag console --cmd "whitelist add Alice"
 ./gymbag console --no-stream --tail 100

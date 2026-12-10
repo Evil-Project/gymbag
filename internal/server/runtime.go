@@ -93,6 +93,7 @@ type Runtime struct {
 	Hosts             *localpki.HostsManager
 	HSTS              atomic.Bool
 	directHTTP        atomic.Bool
+	adminToken        atomic.Pointer[string]
 
 	HTTPSHandler      http.Handler
 	HTTPDirectHandler http.Handler
@@ -192,29 +193,55 @@ func ResolveSecret(cfg config.Config, logger *slog.Logger) ([]byte, error) {
 	if cfg.Secret != "" {
 		return []byte(cfg.Secret), nil
 	}
-	secretPath := filepath.Join(cfg.TLS.CertDir, "secret")
-	if raw, err := os.ReadFile(secretPath); err == nil {
-		trimmed := strings.TrimSpace(string(raw))
-		if trimmed != "" {
-			return []byte(trimmed), nil
+	secret, err := loadOrCreateSecretFile(filepath.Join(cfg.TLS.CertDir, "secret"), "clearance secret", logger)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(secret), nil
+}
+
+// AdminTokenPath returns where Gymbag stores the generated Admin API token for cfg.
+func AdminTokenPath(cfg config.Config) string {
+	return filepath.Join(cfg.TLS.CertDir, "admin_token")
+}
+
+// ResolveAdminToken returns the configured Admin API bearer token or loads/generates <cert_dir>/admin_token (0600).
+func ResolveAdminToken(cfg config.Config, logger *slog.Logger) (string, error) {
+	if cfg.AdminToken != "" {
+		return cfg.AdminToken, nil
+	}
+	return loadOrCreateSecretFile(AdminTokenPath(cfg), "Admin API token", logger)
+}
+
+// loadOrCreateSecretFile returns the trimmed contents of path, generating a random 256-bit value there (mode 0600)
+// when the file is missing or empty. A file readable by other users is tightened to 0600.
+func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, error) {
+	if raw, err := os.ReadFile(path); err == nil {
+		if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
+			if info, statErr := os.Stat(path); statErr == nil && info.Mode().Perm()&0o077 != 0 {
+				if chErr := os.Chmod(path, 0o600); chErr != nil && logger != nil {
+					logger.Warn("secret file is readable by other users; restrict it to mode 0600", "file", path, "error", chErr)
+				}
+			}
+			return trimmed, nil
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(secretPath), 0o755); err != nil {
-		return nil, fmt.Errorf("failed to create cert_dir %s: %w", cfg.TLS.CertDir, err)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", fmt.Errorf("failed to create %s: %w", filepath.Dir(path), err)
 	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
-		return nil, err
+		return "", err
 	}
 	generated := base64.RawURLEncoding.EncodeToString(buf)
-	if err := os.WriteFile(secretPath, []byte(generated+"\n"), 0o600); err != nil {
-		return nil, fmt.Errorf("failed to persist clearance secret: %w", err)
+	if err := os.WriteFile(path, []byte(generated+"\n"), 0o600); err != nil {
+		return "", fmt.Errorf("failed to persist %s: %w", what, err)
 	}
-	_ = os.Chmod(secretPath, 0o600)
+	_ = os.Chmod(path, 0o600)
 	if logger != nil {
-		logger.Info("generated a new clearance secret")
+		logger.Info("generated a new "+what, "file", path)
 	}
-	return []byte(generated), nil
+	return generated, nil
 }
 
 func buildMascotState(cfg config.Config) (defaultR *waf.Renderer, siteR map[string]*waf.Renderer, customAssets map[string]waf.AssetEntry, globalSources waf.MascotSources, err error) {
@@ -278,6 +305,13 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 	if err != nil {
 		_ = st.Close()
 		return nil, err
+	}
+	var adminToken string
+	if cfg.AdminAddr != "" {
+		if adminToken, err = ResolveAdminToken(cfg, logger); err != nil {
+			_ = st.Close()
+			return nil, err
+		}
 	}
 
 	intelMgr := opts.Intel
@@ -488,6 +522,7 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 	}
 	rt.defaultRenderer.Store(pages)
 	rt.siteRenderers.Store(&siteRMap)
+	rt.adminToken.Store(&adminToken)
 	if cfg.HTTPSEnabled() && cfg.TLS.HSTS != nil {
 		rt.HSTS.Store(*cfg.TLS.HSTS)
 	}
@@ -726,6 +761,10 @@ func (rt *Runtime) ReplaceConfig(next config.Config) error {
 	rt.ACMEClient = acmeClient
 	rt.Pages = nextPages
 	rt.mu.Unlock()
+	if next.AdminToken != "" {
+		tok := next.AdminToken
+		rt.adminToken.Store(&tok)
+	}
 
 	if rt.Assets != nil {
 		rt.Assets.Replace(nextCustomAssets)
@@ -1234,10 +1273,18 @@ func (rt *Runtime) Serve(ctx context.Context) error {
 			return fmt.Errorf("failed to bind Admin REST API on %s: %w", cfg.AdminAddr, adminErr)
 		}
 		adminSrv = &http.Server{
-			Handler:           AdminHostGuard(cfg.AdminAddr, rt.AdminHandler),
+			Handler:           AdminHostGuard(cfg.AdminAddr, AdminTokenAuth(rt.AdminToken, rt.AdminHandler)),
 			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
 		}
-		rt.Logger.Info("Admin REST API listening", "addr", cfg.AdminAddr)
+		tokenSource := "admin_token"
+		if cfg.AdminToken == "" {
+			tokenSource = AdminTokenPath(cfg)
+		}
+		rt.Logger.Info("Admin REST API listening", "addr", cfg.AdminAddr, "token", tokenSource)
+		if !isLoopbackListenAddr(cfg.AdminAddr) {
+			rt.Logger.Warn("the Admin REST API listens beyond loopback over plain HTTP; anyone on the network path can read its bearer token, so prefer 127.0.0.1 or an encrypted tunnel", "addr", cfg.AdminAddr)
+		}
 		go func() {
 			if serveErr := adminSrv.Serve(adminLn); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("Admin REST server failed: %w", serveErr)
@@ -1379,4 +1426,25 @@ func (rt *Runtime) renewalLoop(ctx context.Context, intervalSeconds, withinDays 
 			}
 		}
 	}
+}
+
+// AdminToken returns the bearer token the Admin REST API currently requires ("" denies every request).
+func (rt *Runtime) AdminToken() string {
+	if p := rt.adminToken.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// isLoopbackListenAddr reports whether addr ("host:port") only listens on a loopback interface.
+func isLoopbackListenAddr(addr string) bool {
+	h, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(strings.Trim(h, "[]"))
+	return err == nil && ip.Unmap().IsLoopback()
 }

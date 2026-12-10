@@ -105,7 +105,8 @@ GYMBAG_CLEARANCE_TTL=3600 gymbag
 ```
 
 ```bash [即時 Admin API]
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
+TOKEN=$(cat ./certs/admin_token)
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/staging.example.com \
   -H "Content-Type: application/json" \
   -d '{"clearance_ttl": 1800}'
 ```
