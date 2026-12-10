@@ -235,8 +235,17 @@ func (r *RedisStore) Increment(ctx context.Context, key string, windowSeconds in
 	if !ok {
 		return 0, fmt.Errorf("unexpected INCR reply type %T", val)
 	}
-	if count == 1 {
+	switch {
+	case count == 1:
 		_, _ = r.doLocked(ctx, "EXPIRE", namespaced, strconv.Itoa(windowSeconds))
+	case count%64 == 0:
+		// INCR and EXPIRE are separate commands: if the EXPIRE after the first INCR was lost, the key would never
+		// expire and the client would stay rate limited forever. Repair it now and then.
+		if ttl, err := r.doLocked(ctx, "TTL", namespaced); err == nil {
+			if rem, ok := ttl.(int64); ok && rem == -1 {
+				_, _ = r.doLocked(ctx, "EXPIRE", namespaced, strconv.Itoa(windowSeconds))
+			}
+		}
 	}
 	return int(count), nil
 }
