@@ -84,12 +84,21 @@ detect_downloader() {
   fi
 }
 
+# curl_get runs curl, refusing redirects to plain HTTP and TLS older than 1.2 when the release URL is HTTPS.
+curl_get() {
+  if [ "${CURL_HTTPS_ONLY:-0}" -eq 1 ]; then
+    curl --proto '=https' --tlsv1.2 "$@"
+  else
+    curl "$@"
+  fi
+}
+
 download_file() {
   dl_url="$1"
   dl_dest="$2"
   case "$DOWNLOADER" in
     curl)
-      curl -fsSL --retry 3 --retry-delay 1 -o "$dl_dest" "$dl_url"
+      curl_get -fsSL --retry 3 --retry-delay 1 -o "$dl_dest" "$dl_url"
       ;;
     wget)
       wget -qO "$dl_dest" "$dl_url"
@@ -104,7 +113,7 @@ download_stdout() {
   dl_url="$1"
   case "$DOWNLOADER" in
     curl)
-      curl -fsSL --retry 3 --retry-delay 1 "$dl_url"
+      curl_get -fsSL --retry 3 --retry-delay 1 "$dl_url"
       ;;
     wget)
       wget -qO- "$dl_url"
@@ -208,7 +217,7 @@ resolve_latest_tag() {
 
   case "$DOWNLOADER" in
     curl)
-      effective_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)"
+      effective_url="$(curl_get -fsSL -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)"
       resolved_tag="$(extract_tag_from_url "$effective_url")"
       ;;
     wget)
@@ -512,6 +521,16 @@ main() {
     BASE_URL_OVERRIDDEN=0
     RELEASE_ROOT="https://github.com/${REPO}"
   fi
+
+  case "$RELEASE_ROOT" in
+    https://*)
+      CURL_HTTPS_ONLY=1
+      ;;
+    *)
+      CURL_HTTPS_ONLY=0
+      warn "Release URL ${RELEASE_ROOT} is not HTTPS; the download and its checksum can be tampered with in transit."
+      ;;
+  esac
 
   detect_downloader
   detect_os
