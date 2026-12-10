@@ -216,16 +216,19 @@ func ResolveAdminToken(cfg config.Config, logger *slog.Logger) (string, error) {
 }
 
 // loadOrCreateSecretFile returns the trimmed contents of path, generating a random 256-bit value there (mode 0600)
-// when the file is missing or empty. An existing file that other users can access is restricted to 0600, and if
-// that fails it is an error: those users may already know the secret.
+// when the file is missing or empty. An existing file that other users can access is restricted to 0600 before it
+// is used or written, and if that fails it is an error: those users may already know the secret, or could read
+// the new one.
 func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, error) {
 	raw, err := os.ReadFile(path)
+	existed := err == nil
 	switch {
 	case err == nil:
+		// Restrict even an empty file: writing the new value into it keeps its mode.
+		if err := restrictSecretFile(path); err != nil {
+			return "", fmt.Errorf("%s file %s: %w", what, path, err)
+		}
 		if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
-			if err := restrictSecretFile(path); err != nil {
-				return "", fmt.Errorf("%s file %s: %w", what, path, err)
-			}
 			return trimmed, nil
 		}
 	case !errors.Is(err, fs.ErrNotExist):
@@ -240,10 +243,26 @@ func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, err
 		return "", err
 	}
 	generated := base64.RawURLEncoding.EncodeToString(buf)
-	if err := os.WriteFile(path, []byte(generated+"\n"), 0o600); err != nil {
+	// Create the file exclusively, so a file someone else creates in the meantime is never written to; an existing
+	// empty file was restricted above.
+	flag := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	if existed {
+		flag = os.O_WRONLY | os.O_TRUNC
+	}
+	f, err := os.OpenFile(path, flag, 0o600)
+	if err != nil {
 		return "", fmt.Errorf("failed to persist %s: %w", what, err)
 	}
-	_ = os.Chmod(path, 0o600)
+	_, werr := f.WriteString(generated + "\n")
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return "", fmt.Errorf("failed to persist %s: %w", what, werr)
+	}
+	if err := restrictSecretFile(path); err != nil {
+		return "", fmt.Errorf("%s file %s: %w", what, path, err)
+	}
 	if logger != nil {
 		logger.Info("generated a new "+what, "file", path)
 	}

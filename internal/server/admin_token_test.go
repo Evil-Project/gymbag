@@ -113,18 +113,61 @@ func TestReloadWithoutAdminTokenSwitchesToTheTokenFile(t *testing.T) {
 		t.Fatalf("after dropping admin_token the Admin API token is %q, want the token file's %q", got, strings.TrimSpace(string(raw)))
 	}
 
-	// A reload whose token can't be loaded fails and keeps the current token.
-	current := rt.AdminToken()
+	// A reload whose token can't be loaded fails and keeps the current token. Only POSIX systems have permission
+	// bits that make a token file unusable.
+	t.Run("token file other users can read", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("POSIX permission bits")
+		}
+		current := rt.AdminToken()
+		orig := chmodSecretFile
+		t.Cleanup(func() { chmodSecretFile = orig })
+		chmodSecretFile = func(string, fs.FileMode) error { return fs.ErrPermission }
+		if err := os.Chmod(AdminTokenPath(next), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := rt.ReplaceConfig(next); err == nil {
+			t.Fatal("ReplaceConfig accepted a token file other users can read")
+		}
+		if got := rt.AdminToken(); got != current {
+			t.Fatalf("a failed reload changed the Admin API token to %q", got)
+		}
+	})
+}
+
+// A new token must never be written into an existing empty file that other users can read: the write keeps the
+// file's mode, so they could read the token the Admin API then accepts.
+func TestEmptyTokenFileOthersCanReadIsNotFilled(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits")
+	}
 	orig := chmodSecretFile
 	t.Cleanup(func() { chmodSecretFile = orig })
 	chmodSecretFile = func(string, fs.FileMode) error { return fs.ErrPermission }
-	if err := os.Chmod(AdminTokenPath(next), 0o644); err != nil {
+
+	cfg := config.Default()
+	cfg.TLS.CertDir = t.TempDir()
+	tokenPath := AdminTokenPath(cfg)
+	if err := os.WriteFile(tokenPath, nil, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	if err := rt.ReplaceConfig(next); err == nil {
-		t.Fatal("ReplaceConfig accepted a token file other users can read")
+	if err := os.Chmod(tokenPath, 0o666); err != nil {
+		t.Fatal(err)
 	}
-	if got := rt.AdminToken(); got != current {
-		t.Fatalf("a failed reload changed the Admin API token to %q", got)
+	if tok, err := ResolveAdminToken(cfg, nil); err == nil {
+		t.Fatalf("ResolveAdminToken wrote a token into a file other users can read: %q", tok)
+	}
+	if raw, err := os.ReadFile(tokenPath); err != nil || len(raw) != 0 {
+		t.Fatalf("token bytes were written into the exposed file: %q %v", raw, err)
+	}
+
+	// An empty file Gymbag can restrict is filled and ends up private.
+	chmodSecretFile = orig
+	tok, err := ResolveAdminToken(cfg, nil)
+	if err != nil || tok == "" {
+		t.Fatalf("ResolveAdminToken on a restrictable empty file = %q, %v", tok, err)
+	}
+	if info, err := os.Stat(tokenPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("token file mode = %v (%v), want 0600", info.Mode().Perm(), err)
 	}
 }
