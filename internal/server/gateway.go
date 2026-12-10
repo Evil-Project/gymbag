@@ -352,6 +352,9 @@ var (
 	// errStaticPathChanged means a path component was replaced while openVisible was opening it.
 	errStaticPathChanged = errors.New("static file path changed while it was opened")
 	errStaticLinkLoop    = errors.New("too many symbolic links")
+	// errStaticNotServable means a path names something other than a regular file or directory (a FIFO, socket,
+	// or device), or uses a file as a directory. Such paths are never opened: opening a FIFO blocks.
+	errStaticNotServable = errors.New("not a regular file or directory")
 )
 
 // staticOpenHook, when a test sets it, runs between openVisible's check of a path component and its open, so the
@@ -415,6 +418,9 @@ func openVisible(root *os.Root, name string) (*os.File, error) {
 			staticOpenHook(seg)
 		}
 		if len(pending) == 0 {
+			if !info.Mode().IsRegular() && !info.IsDir() {
+				return nil, errStaticNotServable
+			}
 			f, err := dir.Open(seg)
 			if err != nil {
 				return nil, err
@@ -424,6 +430,9 @@ func openVisible(root *os.Root, name string) (*os.File, error) {
 				return nil, errStaticPathChanged
 			}
 			return f, nil
+		}
+		if !info.IsDir() {
+			return nil, errStaticNotServable
 		}
 		sub, err := dir.OpenRoot(seg)
 		if err != nil {
@@ -512,10 +521,12 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 	}
 	defer root.Close()
 
-	serveOpened := func(f *os.File, st fs.FileInfo) {
+	// serveOpened serves f, which was opened for name. The MIME type comes from name, not from the file a symlink
+	// leads to, so "app.js -> build/app.txt" is still served as JavaScript.
+	serveOpened := func(f *os.File, st fs.FileInfo, name string) {
 		proxy.ApplyResponseHeaders(w.Header(), siteHeaders)
 		proxy.ApplyResponseHeaders(w.Header(), rc.Headers)
-		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+		http.ServeContent(w, r, pathpkg.Base(name), st.ModTime(), f)
 	}
 	// serveRegular serves name if it is a visible regular file and reports whether it did.
 	serveRegular := func(name string) bool {
@@ -528,7 +539,7 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 		if err != nil || st.IsDir() {
 			return false
 		}
-		serveOpened(f, st)
+		serveOpened(f, st, name)
 		return true
 	}
 	serveFallbackOrNotFound := func() {
@@ -584,7 +595,7 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 		return
 	}
 
-	serveOpened(f, info)
+	serveOpened(f, info, rel)
 }
 
 func (g *GatewayHandler) serveWAFEndpoint(w http.ResponseWriter, r *http.Request, route *proxy.SiteRoute, path, hostName, clientIP string) {
