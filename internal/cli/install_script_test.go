@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -202,6 +203,110 @@ func TestInstallScriptEndToEnd(t *testing.T) {
 			t.Fatalf("expected no binary installed on checksum failure, stat err=%v", statErr)
 		}
 	})
+}
+
+// With an HTTPS release URL the installer must not follow a redirect to plain HTTP, where the archive and its
+// checksum could both be replaced in transit. curl refuses such redirects itself; GNU wget follows them, so the
+// installer checks wget's response log and fails.
+func TestInstallScriptWgetRejectsRedirectsOffHTTPS(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell installer test skipped on Windows")
+	}
+	if out, err := exec.Command("wget", "--version").Output(); err != nil || !strings.Contains(string(out), "GNU Wget 1.") {
+		t.Skip("GNU Wget 1.x not available")
+	}
+	scriptPath, err := filepath.Abs(filepath.Join("..", "..", "install.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(scriptPath); os.IsNotExist(err) {
+		t.Skip("install.sh not present in filtered build tree")
+	}
+
+	archiveName := fmt.Sprintf("gymbag_9.9.9_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+	archiveBytes := buildTestTarGz(t, "gymbag", "#!/bin/sh\necho \"gymbag v9.9.9\"\n")
+	sum := sha256.Sum256(archiveBytes)
+	checksum := hex.EncodeToString(sum[:])
+
+	plainMux := http.NewServeMux()
+	registerReleaseRoutes(plainMux, "", archiveName, archiveBytes, checksum)
+	plain := httptest.NewServer(plainMux)
+	defer plain.Close()
+
+	tlsMux := http.NewServeMux()
+	registerReleaseRoutes(tlsMux, "/assets", archiveName, archiveBytes, checksum)
+	for _, file := range []string{archiveName, "checksums.txt"} {
+		file := file
+		// A redirect that stays on HTTPS is fine (GitHub sends release downloads to another HTTPS host).
+		tlsMux.HandleFunc("/good/releases/download/v9.9.9/"+file, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/assets/releases/download/v9.9.9/"+file, http.StatusFound)
+		})
+		tlsMux.HandleFunc("/downgrade/releases/download/v9.9.9/"+file, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, plain.URL+"/releases/download/v9.9.9/"+file, http.StatusFound)
+		})
+	}
+	secure := httptest.NewTLSServer(tlsMux)
+	defer secure.Close()
+
+	tmp := t.TempDir()
+	caFile := filepath.Join(tmp, "ca.pem")
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: secure.Certificate().Raw}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wgetrc := filepath.Join(tmp, "wgetrc")
+	if err := os.WriteFile(wgetrc, []byte("ca_certificate = "+caFile+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), "PATH="+pathWithout(t, "curl"), "WGETRC="+wgetrc, "HOME="+tmp)
+
+	run := func(base string) (string, string, error) {
+		binDir := t.TempDir()
+		cmd := exec.Command("sh", scriptPath, "--version", "9.9.9", "--bin-dir", binDir, "--base-url", base, "--no-setcap")
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		return string(out), binDir, err
+	}
+
+	out, binDir, err := run(secure.URL + "/good")
+	if err != nil {
+		t.Fatalf("wget install over HTTPS failed: %v\n%s", err, out)
+	}
+	verifyInstalledBinary(t, filepath.Join(binDir, "gymbag"), "gymbag v9.9.9")
+
+	out, binDir, err = run(secure.URL + "/downgrade")
+	if err == nil {
+		t.Fatalf("installer followed a redirect from HTTPS to HTTP:\n%s", out)
+	}
+	if !strings.Contains(out, "redirected away from HTTPS") {
+		t.Fatalf("missing the downgrade error:\n%s", out)
+	}
+	if _, statErr := os.Stat(filepath.Join(binDir, "gymbag")); !os.IsNotExist(statErr) {
+		t.Fatalf("binary installed despite the downgrade, stat err=%v", statErr)
+	}
+}
+
+// pathWithout returns a PATH value with every command on the current PATH except hide, so the installer falls back
+// to another download tool.
+func pathWithout(t *testing.T, hide ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	seen := make(map[string]bool, len(hide))
+	for _, h := range hide {
+		seen[h] = true
+	}
+	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
+		entries, err := os.ReadDir(p)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if name := e.Name(); !seen[name] {
+				seen[name] = true
+				_ = os.Symlink(filepath.Join(p, name), filepath.Join(dir, name))
+			}
+		}
+	}
+	return dir
 }
 
 func registerReleaseRoutes(mux *http.ServeMux, prefix, archiveName string, archiveBytes []byte, checksum string) {

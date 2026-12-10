@@ -86,11 +86,52 @@ detect_downloader() {
 
 # curl_get runs curl, refusing redirects to plain HTTP and TLS older than 1.2 when the release URL is HTTPS.
 curl_get() {
-  if [ "${CURL_HTTPS_ONLY:-0}" -eq 1 ]; then
+  if [ "${HTTPS_ONLY:-0}" -eq 1 ]; then
     curl --proto '=https' --tlsv1.2 "$@"
   else
     curl "$@"
   fi
+}
+
+# https_log_ok checks the response log of `wget -S` or `fetch -v` (file $1) for an HTTPS download: it fails when a
+# redirect left HTTPS, or when the log shows no response at all, so a tool whose log can't be read fails closed.
+https_log_ok() {
+  awk '
+    { line = tolower($0) }
+    line ~ /^[[:space:]]*http\/[0-9.]+[[:space:]]+[0-9][0-9][0-9]/ { seen = 1 }
+    line ~ /^requesting / { seen = 1; if (line !~ /^requesting https:\/\//) bad = 1 }
+    line ~ /^[[:space:]]*location:[[:space:]]*[a-z][a-z0-9+.-]*:/ && line !~ /^[[:space:]]*location:[[:space:]]*https:/ { bad = 1 }
+    line ~ /^[0-9]+ redirect to [a-z][a-z0-9+.-]*:/ && line !~ /^[0-9]+ redirect to https:/ { bad = 1 }
+    END { if (bad || !seen) exit 1; exit 0 }
+  ' "$1"
+}
+
+# checked_download runs a wget or fetch download (the remaining arguments; it writes to $2) and, for HTTPS release
+# URLs, rejects it afterwards if any redirect left HTTPS. GNU and BusyBox wget and FreeBSD fetch can't refuse such
+# redirects themselves, unlike curl --proto-redir (implied by --proto) and Wget2 --https-only.
+checked_download() {
+  cd_url="$1"
+  cd_dest="$2"
+  shift 2
+  if [ "${HTTPS_ONLY:-0}" -ne 1 ]; then
+    "$@" >/dev/null 2>&1
+    return
+  fi
+  cd_log="$(mktemp 2>/dev/null || mktemp -t gymbag-dl)" || return 1
+  if ! "$@" >/dev/null 2>"$cd_log"; then
+    rm -f "$cd_log"
+    return 1
+  fi
+  if ! https_log_ok "$cd_log"; then
+    rm -f "$cd_log" "$cd_dest"
+    warn "Refusing ${cd_url}: the download was redirected away from HTTPS, or its redirects could not be checked. Install curl, or use a release URL that stays on HTTPS."
+    return 1
+  fi
+  rm -f "$cd_log"
+}
+
+is_wget2() {
+  wget --version 2>/dev/null | head -n 1 | grep -q 'Wget2'
 }
 
 download_file() {
@@ -101,10 +142,15 @@ download_file() {
       curl_get -fsSL --retry 3 --retry-delay 1 -o "$dl_dest" "$dl_url"
       ;;
     wget)
-      wget -qO "$dl_dest" "$dl_url"
+      if [ "${HTTPS_ONLY:-0}" -eq 1 ] && is_wget2; then
+        # Wget2 refuses non-HTTPS redirects itself, but still exits 0, so check that a file arrived.
+        wget --https-only -qO "$dl_dest" "$dl_url" && [ -s "$dl_dest" ]
+      else
+        checked_download "$dl_url" "$dl_dest" wget -S -O "$dl_dest" "$dl_url"
+      fi
       ;;
     fetch)
-      fetch -qo "$dl_dest" "$dl_url"
+      checked_download "$dl_url" "$dl_dest" fetch -v -o "$dl_dest" "$dl_url"
       ;;
   esac
 }
@@ -115,11 +161,17 @@ download_stdout() {
     curl)
       curl_get -fsSL --retry 3 --retry-delay 1 "$dl_url"
       ;;
-    wget)
-      wget -qO- "$dl_url"
-      ;;
-    fetch)
-      fetch -qo - "$dl_url"
+    *)
+      # Check the download before printing any of it.
+      ds_tmp="$(mktemp 2>/dev/null || mktemp -t gymbag-dl)" || return 1
+      if download_file "$dl_url" "$ds_tmp"; then
+        cat "$ds_tmp"
+        ds_rc=0
+      else
+        ds_rc=1
+      fi
+      rm -f "$ds_tmp"
+      return "$ds_rc"
       ;;
   esac
 }
@@ -524,10 +576,10 @@ main() {
 
   case "$RELEASE_ROOT" in
     https://*)
-      CURL_HTTPS_ONLY=1
+      HTTPS_ONLY=1
       ;;
     *)
-      CURL_HTTPS_ONLY=0
+      HTTPS_ONLY=0
       warn "Release URL ${RELEASE_ROOT} is not HTTPS; the download and its checksum can be tampered with in transit."
       ;;
   esac
