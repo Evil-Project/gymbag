@@ -84,7 +84,7 @@ gymbag
 ```
 
 ```bash [Admin REST API]
-TOKEN=$(cat ./certs/admin_token)   # Admin API bearer token (see REST APIs reference)
+TOKEN=$(cat ./certs/admin_token)   # <cert_dir>/admin_token, or your admin_token (see the REST API reference)
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
 

@@ -38,6 +38,7 @@ services:
       GYMBAG_DIFFICULTY: ${GYMBAG_DIFFICULTY:-}
       GYMBAG_SECRET: ${GYMBAG_SECRET:-}
       GYMBAG_ADMIN: ${GYMBAG_ADMIN:-}
+      GYMBAG_ADMIN_TOKEN: ${GYMBAG_ADMIN_TOKEN:-}
     volumes:
       - ./Gymbagfile:/app/Gymbagfile:ro
       - gymbag-certs:/app/certs

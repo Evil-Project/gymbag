@@ -205,7 +205,7 @@ environment:
 
 ## Volumes, Permissions & Security Notes
 
-- **Persistent `/app/certs` volume**: Stores ACME account keys, issued certificates, Local CA files, the HMAC clearance secret (`/app/certs/secret`), the threat/VPN/AI intel cache (`/app/certs/intel-cache`), and the remote-rule cache (`/app/certs/rules-cache`). Always back this with a named volume or host directory.
+- **Persistent `/app/certs` volume**: Stores ACME account keys, issued certificates, Local CA files, the HMAC clearance secret (`/app/certs/secret`), the generated Admin API token (`/app/certs/admin_token`), the threat/VPN/AI intel cache (`/app/certs/intel-cache`), and the remote-rule cache (`/app/certs/rules-cache`). Always back this with a named volume or host directory.
 - **Host bind mount permissions**: Gymbag runs as UID/GID `10001` inside the container. If you bind-mount `./certs:/app/certs` instead of using a named volume, make it writable by `10001`:
   ```bash
   mkdir -p ./certs
@@ -213,7 +213,7 @@ environment:
   ```
 - **ACME HTTP-01 needs port `80`**: Public CAs validate ownership via `/.well-known/acme-challenge/*` on port `80`, so map `80:80` and `443:443`.
 - **Local `*.internal` inside Docker**: Set `GYMBAG_AUTO_HOSTS=off` (the container cannot edit the host's `/etc/hosts`), map unprivileged ports if needed (`-p 8080:80 -p 8443:443`), and copy `/app/certs/ca/neuro-sama-root-ca.pem` out of the volume to trust it on the host.
-- **Admin REST API**: If you enable `GYMBAG_ADMIN=0.0.0.0:2019` inside a container, bind the host port to loopback (`-p 127.0.0.1:2019:2019`). Every request needs `Authorization: Bearer <token>`; set `GYMBAG_ADMIN_TOKEN` or read the generated `/app/certs/admin_token` from the certs volume. The API speaks plain HTTP, so never publish it beyond loopback.
+- **Admin REST API**: If you enable `GYMBAG_ADMIN=0.0.0.0:2019` inside a container, publish it on host loopback only (`-p 127.0.0.1:2019:2019`): the API speaks plain HTTP. Every request needs `Authorization: Bearer <token>`. Set the token with `GYMBAG_ADMIN_TOKEN` (`-e` for `docker run`; the repository's `compose.yaml` passes it on from `.env`), or read the generated one with `docker compose exec gymbag cat /app/certs/admin_token`.
 
 ## Building the Image Locally
 
