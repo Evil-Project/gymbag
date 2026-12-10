@@ -112,7 +112,7 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
-The Admin API examples read the packaged service's token. Elsewhere, use `<cert_dir>/admin_token`, or the `admin_token` / `GYMBAG_ADMIN_TOKEN` you set, in which case Gymbag ignores the token file. See the [REST API reference](/reference/api#local-admin-rest-api).
+The Admin API examples read the packaged service's token. Elsewhere, use `<cert_dir>/admin_token`, or the `admin_token` / `GYMBAG_ADMIN_TOKEN` you set. Gymbag then ignores the token file, but an older file becomes valid again if the setting is removed, so delete it. See the [REST API reference](/reference/api#local-admin-rest-api).
 
 - Accepted directive aliases in `Gymbagfile`: `verify_timeout`, `verified_timeout`, `clearance_timeout`, `clearance_ttl`.
 - Accepted env var aliases: `GYMBAG_CLEARANCE_TTL`, `GYMBAG_VERIFY_TIMEOUT`, `GYMBAG_VERIFIED_TIMEOUT`.
