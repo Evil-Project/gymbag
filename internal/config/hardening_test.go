@@ -168,6 +168,21 @@ func TestRedactURLPasswordOnlyMasksThePassword(t *testing.T) {
 	}
 }
 
+// Formatting a config must keep backslashes in credentials: the tokenizer treats a bare '\' as an escape.
+func TestFormatKeepsBackslashesInCredentials(t *testing.T) {
+	cfg := Default()
+	cfg.AdminToken = `abcdefghijklmnop\qrst\`
+	cfg.Secret = `clearance\secret-0123456789`
+	formatted := FormatConfig(cfg)
+	reparsed, err := ParseCaddyfile(formatted)
+	if err != nil {
+		t.Fatalf("re-parse formatted config: %v\n%s", err, formatted)
+	}
+	if reparsed.AdminToken != cfg.AdminToken || reparsed.Secret != cfg.Secret {
+		t.Fatalf("formatter changed credentials: admin_token=%q secret=%q\n%s", reparsed.AdminToken, reparsed.Secret, formatted)
+	}
+}
+
 // Clients send the Admin API token in a header, which drops surrounding whitespace and can't carry control
 // characters, so such tokens are trimmed or rejected instead of locking every client out.
 func TestAdminTokenWhitespaceAndControlCharacters(t *testing.T) {
