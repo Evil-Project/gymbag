@@ -27,8 +27,15 @@
 
 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019`、または `GYMBAG_ADMIN=127.0.0.1:2019` で有効になります。
 
-::: warning ループバックまたはプライベートインターフェースにのみバインドしてください
-Admin API には認証トークンがなく、Gymbag を再起動せずに稼働中のルーティングやファイアウォール状態を変更できます。必ず `127.0.0.1:2019` かプライベートな管理インターフェースにバインドしてください。外部からの `Host` および `Origin` ヘッダーを含むリクエストは `403 Forbidden` で拒否され、DNS リバインディングおよびブラウザ CSRF 攻撃を防止します。
+すべてのリクエストに `Authorization: Bearer <token>` ヘッダーが必要です。ヘッダーがない場合やトークンが誤っている場合は `401 Unauthorized` が返ります。トークンは、`admin_token`（Gymbagfile/JSON）または `GYMBAG_ADMIN_TOKEN` が設定されていればその値（16 文字以上）、設定されていなければ Gymbag が初回起動時に `<cert_dir>/admin_token` に生成するランダムなトークンです（モード `0600`。パッケージ版サービスでは `/var/lib/gymbag/certs/admin_token`）。`admin_token` または `GYMBAG_ADMIN_TOKEN` が設定されている間、トークンファイルは作成されません。既存のトークンファイルを他のユーザーが読める状態で、Gymbag がそれを `0600` に制限できない場合、Gymbag は起動を拒否します。`gymbag console` はトークンを自動的に見つけます。別の `cert_dir` で実行する場合は `--token-file` を指定してください。
+
+```bash
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # または: cat ./certs/admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
+```
+
+::: warning Admin API はループバックに限定してください
+Admin API は、静的ファイルのルート、アップストリーム、ルールを含む設定全体を置き換えたり、Minecraft コンソールを操作したりできます。`127.0.0.1:2019` で待ち受け、トークンファイルは非公開に保ってください。API は暗号化されていない HTTP で提供されるため、ループバック以外の `admin` アドレスへのネットワーク経路上にいる誰もがトークンを読み取れます。また、外部の `Host` および `Origin` ヘッダーは `403 Forbidden` で拒否され、DNS リバインディングとブラウザ CSRF を防ぎます。
 :::
 
 | メソッド | パス | 説明 |
@@ -40,7 +47,7 @@ Admin API には認証トークンがなく、Gymbag を再起動せずに稼働
 | `POST` | `/api/v1/intel/refresh` | すべての脅威・VPN・AI フィードを即時更新 |
 | `GET` | `/api/v1/rules/remote` | リモートルール URL、読み込み済みルール件数、キャッシュ状態、直近エラー |
 | `POST` | `/api/v1/rules/remote/refresh` | リモートルール URL を取得し WAF エンジンをアトミックにリロード |
-| `GET` | `/api/v1/config` | 現在のランタイム設定を出力（`secret`、`key_password`、`eab_hmac_key` はマスク） |
+| `GET` | `/api/v1/config` | 現在のランタイム設定を出力（`secret`、`admin_token`、`key_password`、`eab_hmac_key`、Redis のパスワードはマスク。`PUT` でマスク済みの値を送り返すと現在の値を維持） |
 | `PUT` | `/api/v1/config` | 稼働中のランタイム設定を検証して置換 |
 | `GET` | `/api/v1/sites` | 設定済み Web サイトと WAF ポリシーを一覧取得 |
 | `POST` | `/api/v1/sites` | 実行時に Web サイトを追加（`201 Created`） |
@@ -58,7 +65,8 @@ Admin API には認証トークンがなく、Gymbag を再起動せずに稼働
 ### ライブ緩和コマンド例
 
 ```bash
-TOKEN=$(cat ./certs/admin_token)
+TOKEN=$(cat ./certs/admin_token)   # または設定した admin_token。パッケージ版サービスのパスは上記を参照
+
 # app.example.com を検証レベル 0、クリアランス有効期間 30 分に引き締め
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \

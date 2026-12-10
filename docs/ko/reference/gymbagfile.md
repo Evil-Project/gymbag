@@ -75,8 +75,9 @@ Gymbag은 기본적으로 작업 디렉터리에서 `./gymbag.json`, `./Gymbagfi
 | `verify_port` | SSH/Minecraft 인증 포털 공용 HTTPS 포트 | `8443` |
 | `verify_server { ... }` | `url`, `port`, `tls <cert> <key>`를 지원하는 선택적 블록 | — |
 | `admin` | 로컬 Admin REST API 수신 주소 (예: `127.0.0.1:2019` 또는 `off`) | 비활성화 |
+| `admin_token` | Admin REST API용 Bearer 토큰 (16자 이상) | `<cert_dir>/admin_token` (자동 생성) |
 | `redis` / `redis_url` | Redis 연결 URL (`redis://` 또는 `rediss://`) | 인메모리 스토어 |
-| `secret` | `waf_clearance` 쿠키용 HMAC 시크릿 | `<cert_dir>/secret` |
+| `secret` | `waf_clearance` 쿠키용 HMAC 시크릿 (16자 이상, 자동 생성되는 기본값 권장) | `<cert_dir>/secret` |
 | `trusted_proxies` | `X-Forwarded-For`를 신뢰할 다운스트림 프록시 IP/CIDR | — |
 | `mascot` | 사용자 지정 마스코트 파일, 디렉터리, `http(s)://` URL 또는 `mascot { default / pensive / happy / reject }` 블록 (`mascot_pensive`, `mascot_happy`, `mascot_reject`도 허용) | 내장 기본값 |
 | `ip_security` | 위협 인텔 CIDR 피드 활성화 (`on`/`off`) | `on` |
@@ -218,7 +219,7 @@ minecraft {
 - `ssh`: `{enabled, port, upstream, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`.
 - `minecraft`: `{enabled, port, upstream, server_properties, server_jar, java_path, jvm_args, server_args, work_dir, auto_restart, console, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`.
 - `verify`: `{url, port, cert_file, key_file}`.
-- `bind_host`, `http_port`, `https_port`, `direct_http`, `admin_addr`, `remote_rules_refresh`, `rules_watch_interval`, `redis_url`, `secret`, `trusted_proxies`, `mascot`.
+- `bind_host`, `http_port`, `https_port`, `direct_http`, `admin_addr`, `admin_token`, `remote_rules_refresh`, `rules_watch_interval`, `redis_url`, `secret`, `trusted_proxies`, `mascot`.
 - `tls`: `{mode, auto_ssl, provider, cert_file, key_file, acme_sh_path, key_password, account_key_file, eab_kid, eab_hmac_key, auto_hosts, cert_dir, acme_email, acme_directory, renew_interval, renew_within_days, hsts}`.
 - `intel`: `{ip_security, ip_security_action, live_reputation, ai_ip_list, vpn_detection, refresh_interval, threat_feeds, ai_ip_feeds, vpn_feeds}`.
 - `defaults`: 공용 기본 `waf` 객체.

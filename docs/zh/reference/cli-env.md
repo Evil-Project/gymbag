@@ -23,7 +23,7 @@ gymbag run --config Gymbagfile --watch
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
 
 # 交互式接入或向托管的 Minecraft 服务端控制台发送指令
-gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--cmd "..."] [--tail 200] [--no-stream]
+gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--token-file <path>] [--cmd "..."] [--tail 200] [--no-stream]
 
 # 管理站点、路由、全局设置及配置格式转换
 gymbag config <list|show|add|update|remove|site|route|set|unset|convert> [flags]
@@ -160,4 +160,5 @@ gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bo
 | `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | 全局 Authelia 前向认证 URL 与登录门户重定向 URL（支持 `GYMBAG_AUTHELIA_URI`、`GYMBAG_AUTHELIA_COPY_HEADERS`、`GYMBAG_AUTHELIA_TIMEOUT`、`GYMBAG_AUTHELIA_INSECURE_TLS`、`GYMBAG_AUTHELIA_DOMAINS`、`GYMBAG_FORWARD_AUTH_URL`） |
 | `GYMBAG_REDIS_URL` | Redis 连接地址（`redis://` 或 `rediss://`） |
 | `GYMBAG_MASCOT` | 全局吉祥物图片路径、目录或 `http(s)://` URL（支持 `GYMBAG_MASCOT_PENSIVE`、`GYMBAG_MASCOT_HAPPY`、`GYMBAG_MASCOT_REJECT` 按状态分别覆盖） |
-| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC 通行签名密钥与 Admin REST API 监听地址（`127.0.0.1:2019` 或 `off`） |
+| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC 通行签名密钥（至少 16 个字符）与 Admin REST API 监听地址（`127.0.0.1:2019` 或 `off`） |
+| `GYMBAG_ADMIN_TOKEN` | Admin REST API 要求的 Bearer 令牌（至少 16 个字符；默认在 `<cert_dir>/admin_token` 中生成），`gymbag console` 也会读取 |

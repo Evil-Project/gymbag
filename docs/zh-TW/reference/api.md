@@ -27,8 +27,15 @@
 
 可透過 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019` 或環境變數 `GYMBAG_ADMIN=127.0.0.1:2019` 啟用。
 
-::: warning 僅限綁定 Loopback 或私有網路介面
-管理 API 不需要驗證 Token，且無須重啟 Gymbag 即可即時修改執行中的路由與防火牆狀態。請務必僅將其綁定至 `127.0.0.1:2019` 或內部管理介面。帶有外部來源 `Host` 或 `Origin` 標頭的請求將會以 `403 Forbidden` 拒絕，以防範 DNS rebinding 與瀏覽器 CSRF 攻擊。
+每個請求都需要 `Authorization: Bearer <token>` 標頭；缺少標頭或 Token 錯誤時會收到 `401 Unauthorized`。Token 來自 `admin_token`（Gymbagfile/JSON）或 `GYMBAG_ADMIN_TOKEN`（若有設定，至少 16 個字元）；否則使用 Gymbag 首次啟動時在 `<cert_dir>/admin_token` 隨機產生的 Token（權限 `0600`；套件安裝的服務為 `/var/lib/gymbag/certs/admin_token`）。設定了 `admin_token` 或 `GYMBAG_ADMIN_TOKEN` 時不會寫入 Token 檔案。若既有的 Token 檔案可被其他使用者讀取，且 Gymbag 無法將其權限限縮為 `0600`，Gymbag 會拒絕啟動。`gymbag console` 會自動找到 Token；若它以不同的 `cert_dir` 執行，請傳入 `--token-file`。
+
+```bash
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 或: cat ./certs/admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
+```
+
+::: warning 請將管理 API 限制在 Loopback
+管理 API 可以替換整份設定（包括靜態檔案根目錄、上游與規則），也能操作 Minecraft 主控台。請將其維持在 `127.0.0.1:2019`，並妥善保管 Token 檔案：API 透過未加密的 HTTP 提供，因此在通往非 Loopback `admin` 位址的網路路徑上，任何人都能讀取 Token。此外，帶有外部來源 `Host` 或 `Origin` 標頭的請求會以 `403 Forbidden` 拒絕，以防範 DNS rebinding 與瀏覽器 CSRF。
 :::
 
 | 方法 | 路徑 | 說明 |
@@ -40,7 +47,7 @@
 | `POST` | `/api/v1/intel/refresh` | 立即更新所有威脅情資、VPN 與 AI 清單 |
 | `GET` | `/api/v1/rules/remote` | 遠端規則 URL、已載入規則數、快取狀態與最近一次錯誤訊息 |
 | `POST` | `/api/v1/rules/remote/refresh` | 重新抓取遠端規則 URL 並原子化重載 WAF 引擎 |
-| `GET` | `/api/v1/config` | 匯出目前執行中的設定（`secret`、`key_password` 與 `eab_hmac_key` 會自動遮罩） |
+| `GET` | `/api/v1/config` | 匯出目前執行中的設定（`secret`、`admin_token`、`key_password`、`eab_hmac_key` 與 Redis 密碼會自動遮罩；在 `PUT` 中原樣送回遮罩值會保留目前的值） |
 | `PUT` | `/api/v1/config` | 驗證並替換目前執行中的設定 |
 | `GET` | `/api/v1/sites` | 列出已設定的網站與 WAF 策略 |
 | `POST` | `/api/v1/sites` | 在執行期間新增網站（`201 Created`） |
@@ -58,7 +65,8 @@
 ### 即時緩解操作範例
 
 ```bash
-TOKEN=$(cat ./certs/admin_token)
+TOKEN=$(cat ./certs/admin_token)   # 或您設定的 admin_token；套件服務的路徑請見上文
+
 # 將 app.example.com 收緊為驗證等級 0，並設定 30 分鐘通行時間
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \

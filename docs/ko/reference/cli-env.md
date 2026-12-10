@@ -23,7 +23,7 @@ gymbag run --config Gymbagfile --watch
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
 
 # 관리형 Minecraft 서버 콘솔에 대화형 연결 또는 명령 전송
-gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--cmd "..."] [--tail 200] [--no-stream]
+gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--token-file <path>] [--cmd "..."] [--tail 200] [--no-stream]
 
 # 사이트, 라우트, 전역 설정 관리 및 설정 파일 변환
 gymbag config <list|show|add|update|remove|site|route|set|unset|convert> [flags]
@@ -160,4 +160,5 @@ gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bo
 | `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | 전역 Authelia 포워드 인증 URL 및 로그인 포털 리다이렉트 URL (`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`) |
 | `GYMBAG_REDIS_URL` | Redis URL (`redis://` 또는 `rediss://`) |
 | `GYMBAG_MASCOT` | 전역 마스코트 이미지 경로, 디렉터리 또는 `http(s)://` URL (상태별 재정의는 `GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT`) |
-| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC 클리어런스 시크릿 및 Admin REST API 수신 주소 (`127.0.0.1:2019` 또는 `off`) |
+| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC 클리어런스 시크릿(16자 이상) 및 Admin REST API 수신 주소 (`127.0.0.1:2019` 또는 `off`) |
+| `GYMBAG_ADMIN_TOKEN` | Admin REST API가 요구하는 Bearer 토큰 (16자 이상, 기본값: `<cert_dir>/admin_token`에 생성). `gymbag console`도 이 값을 읽습니다 |

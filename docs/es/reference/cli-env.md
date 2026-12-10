@@ -23,7 +23,7 @@ gymbag run --config Gymbagfile --watch
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
 
 # Conectar de forma interactiva o enviar comandos a la consola gestionada del servidor de Minecraft
-gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--cmd "..."] [--tail 200] [--no-stream]
+gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--token-file <path>] [--cmd "..."] [--tail 200] [--no-stream]
 
 # Gestionar sitios, rutas, ajustes globales y conversiones de configuración
 gymbag config <list|show|add|update|remove|site|route|set|unset|convert> [flags]
@@ -159,4 +159,5 @@ gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bo
 | `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | URL global de forward-auth de Authelia y URL de redirección al portal de inicio de sesión (`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`) |
 | `GYMBAG_REDIS_URL` | URL de Redis (`redis://` o `rediss://`) |
 | `GYMBAG_MASCOT` | Ruta de imagen, directorio o URL `http(s)://` de mascota global (`GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT` para sobrescribir por estado) |
-| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Secreto HMAC de autorización y dirección de escucha de la Admin REST API (`127.0.0.1:2019` u `off`) |
+| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Secreto HMAC de autorización (al menos 16 caracteres) y dirección de escucha de la Admin REST API (`127.0.0.1:2019` u `off`) |
+| `GYMBAG_ADMIN_TOKEN` | Token bearer que exige la Admin REST API (al menos 16 caracteres; por defecto se genera en `<cert_dir>/admin_token`). `gymbag console` también lo lee |

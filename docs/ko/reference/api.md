@@ -27,8 +27,15 @@
 
 `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019`, 또는 `GYMBAG_ADMIN=127.0.0.1:2019`로 활성화합니다.
 
-::: warning 반드시 루프백 또는 사설 인터페이스에만 바인딩하세요
-Admin API는 인증 토큰이 없으며 Gymbag 재시작 없이 실시간 라우팅과 방화벽 상태를 변경합니다. 항상 `127.0.0.1:2019`나 사설 관리 인터페이스에 바인딩하세요. DNS 리바인딩 및 브라우저 CSRF 공격을 방지하기 위해 외부 `Host` 및 `Origin` 헤더는 `403 Forbidden`으로 거부됩니다.
+모든 요청에는 `Authorization: Bearer <token>` 헤더가 필요합니다. 헤더가 없거나 토큰이 틀리면 `401 Unauthorized`를 받습니다. 토큰은 `admin_token`(Gymbagfile/JSON)이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있으면 그 값(16자 이상)이고, 그렇지 않으면 Gymbag이 처음 시작할 때 `<cert_dir>/admin_token`에 생성하는 무작위 토큰입니다(모드 `0600`, 패키지 서비스는 `/var/lib/gymbag/certs/admin_token`). `admin_token`이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있는 동안에는 토큰 파일을 만들지 않습니다. 다른 사용자가 기존 토큰 파일을 읽을 수 있는데 Gymbag이 이를 `0600`으로 제한하지 못하면 Gymbag은 시작을 거부합니다. `gymbag console`은 토큰을 자동으로 찾으며, 다른 `cert_dir`로 실행할 때는 `--token-file`을 지정하세요.
+
+```bash
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 또는: cat ./certs/admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
+```
+
+::: warning Admin API는 루프백에만 두세요
+Admin API는 정적 파일 루트, 업스트림, 규칙을 포함한 전체 설정을 교체하고 Minecraft 콘솔을 조작할 수 있습니다. `127.0.0.1:2019`에 두고 토큰 파일을 비공개로 유지하세요. API는 암호화되지 않은 HTTP로 제공되므로, 루프백이 아닌 `admin` 주소까지의 네트워크 경로에 있는 누구든 토큰을 읽을 수 있습니다. 또한 외부 `Host` 및 `Origin` 헤더는 DNS 리바인딩과 브라우저 CSRF를 막기 위해 `403 Forbidden`으로 거부됩니다.
 :::
 
 | 메서드 | 경로 | 설명 |
@@ -40,7 +47,7 @@ Admin API는 인증 토큰이 없으며 Gymbag 재시작 없이 실시간 라우
 | `POST` | `/api/v1/intel/refresh` | 모든 위협, VPN, AI 피드 즉시 새로고침 |
 | `GET` | `/api/v1/rules/remote` | 원격 규칙 URL, 로드된 규칙 수, 캐시 상태, 마지막 오류 |
 | `POST` | `/api/v1/rules/remote/refresh` | 원격 규칙 URL 가져오기 및 WAF 엔진 원자적 리로드 |
-| `GET` | `/api/v1/config` | 활성 런타임 설정 출력 (`secret`, `key_password`, `eab_hmac_key` 마스킹) |
+| `GET` | `/api/v1/config` | 활성 런타임 설정 출력 (`secret`, `admin_token`, `key_password`, `eab_hmac_key`, Redis 비밀번호 마스킹. `PUT`에서 마스킹된 값을 그대로 보내면 현재 값 유지) |
 | `PUT` | `/api/v1/config` | 활성 런타임 설정 검증 후 교체 |
 | `GET` | `/api/v1/sites` | 설정된 웹사이트 및 WAF 정책 나열 |
 | `POST` | `/api/v1/sites` | 런타임에 웹사이트 추가 (`201 Created`) |
@@ -58,7 +65,8 @@ Admin API는 인증 토큰이 없으며 Gymbag 재시작 없이 실시간 라우
 ### 실시간 완화 예시
 
 ```bash
-TOKEN=$(cat ./certs/admin_token)
+TOKEN=$(cat ./certs/admin_token)   # 또는 설정한 admin_token. 패키지 서비스 경로는 위 참고
+
 # app.example.com을 verify level 0과 30분 클리어런스 유지 시간으로 강화
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \

@@ -205,7 +205,7 @@ environment:
 
 ## 磁碟區、權限與安全性注意事項
 
-- **持久化 `/app/certs` 磁碟區**：此目錄存放 ACME 帳號金鑰、已簽發憑證、本機 CA 檔案、HMAC 通行簽章金鑰（`/app/certs/secret`）、威脅/VPN/AI 情資快取（`/app/certs/intel-cache`）與遠端規則快取（`/app/certs/rules-cache`）。請務必使用具名磁碟區或主機目錄加以保留。
+- **持久化 `/app/certs` 磁碟區**：此目錄存放 ACME 帳號金鑰、已簽發憑證、本機 CA 檔案、HMAC 通行簽章金鑰（`/app/certs/secret`）、自動產生的管理 API Token（`/app/certs/admin_token`）、威脅/VPN/AI 情資快取（`/app/certs/intel-cache`）與遠端規則快取（`/app/certs/rules-cache`）。請務必使用具名磁碟區或主機目錄加以保留。
 - **主機綁定掛載權限**：Gymbag 在容器內以 UID/GID `10001` 執行。若採用 `./certs:/app/certs` 綁定掛載而非具名磁碟區，請確保該目錄對 `10001` 具有寫入權限：
   ```bash
   mkdir -p ./certs
@@ -213,7 +213,7 @@ environment:
   ```
 - **ACME HTTP-01 需要連接埠 `80`**：公開 CA 會透過連接埠 `80` 的 `/.well-known/acme-challenge/*` 驗證網域所有權，因此請務必映射 `80:80` 與 `443:443`。
 - **在 Docker 內使用本機 `*.internal`**：請設定 `GYMBAG_AUTO_HOSTS=off`（容器無法修改主機的 `/etc/hosts`），視需求映射非特權連接埠（`-p 8080:80 -p 8443:443`），並將 `/app/certs/ca/neuro-sama-root-ca.pem` 複製到主機端加入信任。
-- **Admin REST API**：若在容器內啟用 `GYMBAG_ADMIN=0.0.0.0:2019`，請務必將主機端連接埠綁定於本機迴環介面（`-p 127.0.0.1:2019:2019`），避免未經驗證的設定變更介面暴露到網際網路。
+- **Admin REST API**：若在容器內啟用 `GYMBAG_ADMIN=0.0.0.0:2019`，主機端只能發布到本機迴環介面（`-p 127.0.0.1:2019:2019`），因為此 API 使用未加密的 HTTP。每個請求都需要 `Authorization: Bearer <token>`。可透過 `GYMBAG_ADMIN_TOKEN` 設定 Token（`docker run` 使用 `-e`；專案內附的 `compose.yaml` 會從 `.env` 傳入），或以 `docker compose exec gymbag cat /app/certs/admin_token` 讀取自動產生的 Token。
 
 ## 本地建置映像檔
 
