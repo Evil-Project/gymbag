@@ -2560,7 +2560,8 @@ func quoteIfNeeded(s string) string {
 	if s == "" {
 		return `""`
 	}
-	if strings.ContainsAny(s, " \t\n\"'{};#") {
+	// The tokenizer treats '\' as an escape outside single quotes, so a bare "a\b" would read back as "ab".
+	if strings.ContainsAny(s, " \t\n\"'{};#\\") {
 		return strconv.Quote(s)
 	}
 	return s
