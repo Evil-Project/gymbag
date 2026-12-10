@@ -217,47 +217,54 @@ func ResolveAdminToken(cfg config.Config, logger *slog.Logger) (string, error) {
 
 // loadOrCreateSecretFile returns the trimmed contents of path, generating a random 256-bit value there (mode 0600)
 // when the file is missing or empty. An existing file that other users can access is restricted to 0600 before it
-// is used or written, and if that fails it is an error: those users may already know the secret, or could read
-// the new one.
+// is used or replaced, and if that fails it is an error: those users may already know the secret. A value shorter
+// than config.MinSecretLength is refused, since Gymbag never generates one; it could be the remains of a failed
+// write and easy to guess.
 func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, error) {
 	raw, err := os.ReadFile(path)
-	existed := err == nil
 	switch {
 	case err == nil:
-		// Restrict even an empty file: writing the new value into it keeps its mode.
 		if err := restrictSecretFile(path); err != nil {
 			return "", fmt.Errorf("%s file %s: %w", what, path, err)
 		}
 		if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
+			if len(trimmed) < config.MinSecretLength {
+				return "", fmt.Errorf("%s file %s holds fewer than %d characters; delete it to let Gymbag generate a new value", what, path, config.MinSecretLength)
+			}
 			return trimmed, nil
 		}
 	case !errors.Is(err, fs.ErrNotExist):
 		// Don't replace a file that exists but can't be read: it may still be the secret other tools use.
 		return "", fmt.Errorf("failed to read %s from %s: %w", what, path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", fmt.Errorf("failed to create %s: %w", filepath.Dir(path), err)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("failed to create %s: %w", dir, err)
 	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
 	}
 	generated := base64.RawURLEncoding.EncodeToString(buf)
-	// Create the file exclusively, so a file someone else creates in the meantime is never written to; an existing
-	// empty file was restricted above.
-	flag := os.O_WRONLY | os.O_CREATE | os.O_EXCL
-	if existed {
-		flag = os.O_WRONLY | os.O_TRUNC
-	}
-	f, err := os.OpenFile(path, flag, 0o600)
+	// Write a new private file (CreateTemp uses mode 0600) and rename it into place, so path only ever holds a
+	// complete value in a file owned by Gymbag: a failed write leaves at most a stray temporary file, never a
+	// truncated secret, and nothing is written into a file someone else created.
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return "", fmt.Errorf("failed to persist %s: %w", what, err)
 	}
-	_, werr := f.WriteString(generated + "\n")
-	if cerr := f.Close(); werr == nil {
+	_, werr := tmp.WriteString(generated + "\n")
+	if serr := tmp.Sync(); werr == nil {
+		werr = serr
+	}
+	if cerr := tmp.Close(); werr == nil {
 		werr = cerr
 	}
+	if werr == nil {
+		werr = os.Rename(tmp.Name(), path)
+	}
 	if werr != nil {
+		_ = os.Remove(tmp.Name())
 		return "", fmt.Errorf("failed to persist %s: %w", what, werr)
 	}
 	if err := restrictSecretFile(path); err != nil {
@@ -816,10 +823,11 @@ func (rt *Runtime) ReplaceConfig(next config.Config) error {
 	rt.cfg = next
 	rt.ACMEClient = acmeClient
 	rt.Pages = nextPages
-	rt.mu.Unlock()
+	// Under the same lock as the config, so concurrent reloads can't leave one reload's token with another's config.
 	if nextAdminToken != "" {
 		rt.adminToken.Store(&nextAdminToken)
 	}
+	rt.mu.Unlock()
 
 	if rt.Assets != nil {
 		rt.Assets.Replace(nextCustomAssets)

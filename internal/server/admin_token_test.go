@@ -214,3 +214,22 @@ func TestConfigPutKeepsEditsToARedactedRedisURL(t *testing.T) {
 		t.Fatalf("stored redis_url = %q, want the new host with the current password", ctrl.cur.RedisURL)
 	}
 }
+
+// Gymbag never generates a value shorter than 16 characters. A short file, for example the remains of a failed
+// write, must not become the Admin API token or the clearance secret.
+func TestShortSecretFileIsRefused(t *testing.T) {
+	cfg := config.Default()
+	cfg.TLS.CertDir = t.TempDir()
+	if err := os.WriteFile(AdminTokenPath(cfg), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := ResolveAdminToken(cfg, nil); err == nil {
+		t.Fatalf("ResolveAdminToken accepted a one-character token file: %q", tok)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.TLS.CertDir, "secret"), []byte("fifteen-chars-x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveSecret(cfg, nil); err == nil {
+		t.Fatal("ResolveSecret accepted a 15-character secret file")
+	}
+}
