@@ -418,6 +418,7 @@ func (p *MinecraftProxy) Serve(ctx context.Context, ln net.Listener) error {
 // HandleConn inspects the Minecraft Java handshake and login packets before relaying to upstream.
 func (p *MinecraftProxy) HandleConn(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
+	defer recoverConnPanic(p.logger, "minecraft", conn)
 
 	p.mu.RLock()
 	cfg := p.cfg

@@ -199,3 +199,21 @@ func TestLegacyPingWithTrailingDataIsNotForwarded(t *testing.T) {
 	case <-time.After(1500 * time.Millisecond):
 	}
 }
+
+// A panic while handling one connection must be contained to that connection.
+func TestRecoverConnPanicContainsPanics(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer c1.Close()
+		defer recoverConnPanic(nil, "test", c1)
+		panic("malformed packet")
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("goroutine did not finish")
+	}
+}
