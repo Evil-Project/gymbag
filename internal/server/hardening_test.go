@@ -316,6 +316,30 @@ func TestClientIPHeadersFromTrustedProxiesAreKept(t *testing.T) {
 	}
 }
 
+// On a plain-HTTP listener an absolute-form request line ("GET https://host/ HTTP/1.1") sets r.URL.Scheme, which
+// must not make Gymbag claim the request was HTTPS.
+func TestAbsoluteFormRequestCannotSpoofScheme(t *testing.T) {
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		site := protectedSite("plain.example.com")
+		site.Protect = false
+		c.Sites = []config.SiteConfig{site}
+		c.TLS.Mode = "off"
+	})
+	req := httptest.NewRequest(http.MethodGet, "http://plain.example.com/", nil)
+	addBrowserHeaders(req)
+	req.URL.Scheme = "https"
+	req.RemoteAddr = "203.0.113.50:40000"
+	rec := httptest.NewRecorder()
+	h.rt.HTTPHandler.ServeHTTP(rec, req)
+	_, hdrs, _ := h.snapshot()
+	if got := hdrs.Get("X-Forwarded-Proto"); got != "http" {
+		t.Fatalf("X-Forwarded-Proto = %q on a plain-HTTP connection, want http", got)
+	}
+	if rec.Header().Get("Strict-Transport-Security") != "" {
+		t.Fatal("HSTS must not be sent on a plain-HTTP response")
+	}
+}
+
 // Static roots must not serve dotfiles (.git, .env, .htpasswd) or follow symlinks out of the root.
 func TestStaticRouteHidesDotfilesAndStaysInsideRoot(t *testing.T) {
 	parent := t.TempDir()

@@ -78,9 +78,11 @@ func stripPort(addr string) string {
 	return strings.Trim(trimmed, "[]")
 }
 
-// RequestScheme returns "https" for TLS requests and "http" otherwise.
+// RequestScheme returns "https" for requests that arrived over TLS and "http" otherwise. It deliberately ignores
+// r.URL.Scheme: an absolute-form request line ("GET https://host/ HTTP/1.1") sets it on a plain-HTTP connection,
+// and would otherwise make Gymbag send X-Forwarded-Proto: https (and HSTS) for an unencrypted request.
 func RequestScheme(r *http.Request) string {
-	if r.TLS != nil || strings.EqualFold(r.URL.Scheme, "https") {
+	if r.TLS != nil {
 		return "https"
 	}
 	return "http"
