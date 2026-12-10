@@ -447,7 +447,7 @@ func TestSSLProvidersEABAutoHostsEnvAndRedaction(t *testing.T) {
 			ssl_key /etc/gymbag/domain.key
 			key_password keypass
 			auto_hosts off
-			secret appsecret
+			secret appsecret-0123456789
 		}
 		app.internal {
 			reverse_proxy :3000

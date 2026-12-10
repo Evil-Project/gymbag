@@ -160,5 +160,5 @@ gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bo
 | `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | Global Authelia forward-auth URL and login portal redirect URL (`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`) |
 | `GYMBAG_REDIS_URL` | Redis URL (`redis://` or `rediss://`) |
 | `GYMBAG_MASCOT` | Global mascot image path, directory, or `http(s)://` URL (`GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT` for per-state overrides) |
-| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC clearance secret and Admin REST API listen address (`127.0.0.1:2019` or `off`) |
+| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC clearance secret (at least 16 characters) and Admin REST API listen address (`127.0.0.1:2019` or `off`) |
 | `GYMBAG_ADMIN_TOKEN` | Bearer token the Admin REST API requires (at least 16 characters; default: generated in `<cert_dir>/admin_token`). Also read by `gymbag console` |

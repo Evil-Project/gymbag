@@ -102,7 +102,7 @@ func newTestMultiSiteConfig(t *testing.T) config.Config {
 	t.Helper()
 	cfg, err := config.ParseCaddyfile(`
 		{
-			secret test-secret
+			secret test-secret-0123456789
 			cert_dir ` + t.TempDir() + `
 			tls selfsigned
 			cookie_secure false
@@ -567,7 +567,7 @@ func TestLiveIntelAutoFeedsAndCustomRuleRESTAPI(t *testing.T) {
 func TestOpenBoxDefaultSecurityRulesEndToEnd(t *testing.T) {
 	cfg, err := config.ParseCaddyfile(`
 		{
-			secret openbox-secret
+			secret openbox-secret-0123456789
 			cert_dir ` + t.TempDir() + `
 			tls selfsigned
 			cookie_secure false
@@ -1092,7 +1092,7 @@ func TestSSLProviderSwitchingAutoRenewalAndAdminTLSAPI(t *testing.T) {
 	// 1. Start with ZeroSSL using automatic email-to-EAB provisioning
 	cfg, err := config.ParseCaddyfile(`
 		{
-			secret provider-secret
+			secret provider-secret-0123456789
 			cert_dir ` + certDir + `
 			email ops@example.com
 			ssl_provider zerossl
@@ -1240,7 +1240,7 @@ func TestSSLProviderSwitchingAutoRenewalAndAdminTLSAPI(t *testing.T) {
 
 	encCfg, err := config.ParseCaddyfile(`
 		{
-			secret vault-secret
+			secret vault-secret-0123456789
 			cert_dir ` + encDir + `
 			tls ` + encCertFile + ` ` + encKeyFile + `
 			key_password vault-pass-999
@@ -1633,7 +1633,7 @@ func TestRuntimeSSHOnlyAndAdminHealth(t *testing.T) {
 		HTTPPort:  reserveFreePort(t),
 		HTTPSPort: reserveFreePort(t),
 		AdminAddr: adminAddr,
-		Secret:    "sshonly-secret",
+		Secret:    "sshonly-secret-0123456789",
 		Defaults:  config.DefaultSiteWAFConfig(),
 		TLS: config.TLSConfig{
 			Mode:    "local",

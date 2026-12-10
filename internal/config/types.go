@@ -1017,8 +1017,9 @@ func (c Config) Domains() []string {
 // RedactedValue replaces secret values in API output; sending it back in a config update keeps the current value.
 const RedactedValue = "***REDACTED***"
 
-// MinSecretLength is the minimum length of the Admin API token, so a short, guessable token cannot be used to call
-// the Admin API.
+// MinSecretLength is the minimum length of the clearance secret and the Admin API token. Both are HMAC/bearer keys
+// that an attacker can test offline (a clearance cookie is a known message plus its MAC), so short, guessable values
+// would let them forge clearances or call the Admin API.
 const MinSecretLength = 16
 
 // Redacted returns a shallow copy with secrets masked for safe API output.
@@ -1193,6 +1194,9 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Defaults.Validate(); err != nil {
 		c.Defaults = DefaultSiteWAFConfig()
+	}
+	if c.Secret != "" && len(c.Secret) < MinSecretLength {
+		return fmt.Errorf("secret must be at least %d characters (use a long random value, or remove it to let Gymbag generate one in <cert_dir>/secret)", MinSecretLength)
 	}
 	if c.AdminToken != "" && len(c.AdminToken) < MinSecretLength {
 		return fmt.Errorf("admin_token must be at least %d characters (use a long random value, or remove it to let Gymbag generate one in <cert_dir>/admin_token)", MinSecretLength)

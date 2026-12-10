@@ -79,6 +79,7 @@ func TestShortSecretsAreRejected(t *testing.T) {
 		name   string
 		mutate func(*Config)
 	}{
+		{"secret", func(c *Config) { c.Secret = "changeme" }},
 		{"admin_token", func(c *Config) { c.AdminToken = "admin" }},
 	} {
 		cfg := Default()
