@@ -662,6 +662,34 @@ func TestStaticRouteDotfileCheckSurvivesSymlinkSwaps(t *testing.T) {
 	}
 }
 
+// A route can match both readings of a path while its strip_prefix covers a segment with parameters ("/api*" with
+// strip_prefix "/api/v1"). The prefix must still come off, or a servlet backend would see "/api/v1/cart" for a request
+// that matched as "/cart".
+func TestStripPrefixRemovesParameterBearingPrefixSegments(t *testing.T) {
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		defOff := false
+		c.Sites = []config.SiteConfig{{
+			Domain:  "java.example.com",
+			Protect: false,
+			WAF:     config.SiteWAFConfig{VerifyLevel: config.VerifyLevelAlways, DefaultRules: &defOff},
+			Routes:  []config.RouteConfig{{Path: "/api*", StripPrefix: "/api/v1", Upstreams: []string{"http://tomcat:8080"}}},
+		}}
+	})
+	req := httptest.NewRequest(http.MethodGet, "https://java.example.com/", nil)
+	req.URL.Path = "/api;x/v1/cart;jsessionid=ABC"
+	req.RequestURI = req.URL.Path
+	addBrowserHeaders(req)
+	if rec := h.do(req); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	h.mu.Lock()
+	gotURI := h.upstreamURI
+	h.mu.Unlock()
+	if gotURI != "/cart;jsessionid=ABC" {
+		t.Fatalf("forwarded URI = %q, want the prefix stripped and the remaining parameters kept", gotURI)
+	}
+}
+
 // Dropping ";parameters" is only for matching: a strip_prefix proxy route still forwards them (e.g. jsessionid).
 func TestStripPrefixKeepsPathParametersForBackend(t *testing.T) {
 	h := newHardeningRuntime(t, func(c *config.Config) {
