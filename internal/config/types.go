@@ -1192,8 +1192,11 @@ func (c *Config) Validate() error {
 	if c.RulesWatchInterval <= 0 {
 		c.RulesWatchInterval = DefaultRulesWatchInterval
 	}
+	// Invalid defaults are an error, not silently replaced: Defaults.Rules also guard SSH and Minecraft, so falling
+	// back to built-in defaults would quietly drop the operator's block rules. Unset fields still get defaults.
+	c.Defaults = withWAFDefaults(c.Defaults)
 	if err := c.Defaults.Validate(); err != nil {
-		c.Defaults = DefaultSiteWAFConfig()
+		return fmt.Errorf("defaults: %w", err)
 	}
 	if c.Secret != "" && len(c.Secret) < MinSecretLength {
 		return fmt.Errorf("secret must be at least %d characters (use a long random value, or remove it to let Gymbag generate one in <cert_dir>/secret)", MinSecretLength)
@@ -1205,6 +1208,37 @@ func (c *Config) Validate() error {
 		c.BindHost = DefaultBindHostForConfig(*c)
 	}
 	return nil
+}
+
+// withWAFDefaults returns w with unset (zero) fields filled from DefaultSiteWAFConfig, or the full defaults when w is
+// entirely unset.
+func withWAFDefaults(w SiteWAFConfig) SiteWAFConfig {
+	def := DefaultSiteWAFConfig()
+	if w.VerifyLevel == 0 && w.Difficulty == 0 && w.ChallengeTTL == 0 && w.ClearanceTTL == 0 && w.CookieName == "" &&
+		!w.CookieSecure && w.RateLimit == 0 && w.RateWindow == 0 && w.DefaultRules == nil && len(w.Rules) == 0 &&
+		len(w.RemoteRules) == 0 && len(w.RuleSources) == 0 && len(w.CustomAIBots) == 0 &&
+		len(w.CustomSuspiciousUAs) == 0 && len(w.CustomSuspiciousPaths) == 0 {
+		return def
+	}
+	if w.Difficulty == 0 {
+		w.Difficulty = def.Difficulty
+	}
+	if w.ChallengeTTL == 0 {
+		w.ChallengeTTL = def.ChallengeTTL
+	}
+	if w.ClearanceTTL == 0 {
+		w.ClearanceTTL = def.ClearanceTTL
+	}
+	if strings.TrimSpace(w.CookieName) == "" {
+		w.CookieName = def.CookieName
+	}
+	if w.RateLimit == 0 {
+		w.RateLimit = def.RateLimit
+	}
+	if w.RateWindow == 0 {
+		w.RateWindow = def.RateWindow
+	}
+	return w
 }
 
 // DefaultBindHost selects 0.0.0.0 when any configured domain is public (and not a local PKI domain), otherwise 127.0.0.1.

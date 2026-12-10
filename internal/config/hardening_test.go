@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -93,6 +94,33 @@ func TestShortSecretsAreRejected(t *testing.T) {
 	cfg.AdminToken = "a-long-enough-token"
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("16+ character secrets must be accepted: %v", err)
+	}
+}
+
+func TestInvalidDefaultsAreAnErrorNotSilentlyReplaced(t *testing.T) {
+	cfg := Default()
+	cfg.Defaults.Rules = []CustomRule{{Name: "block-ssh-scanners", Action: "block", IPs: []string{"not-an-ip"}}}
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "defaults") {
+		t.Fatalf("invalid defaults must fail validation, got %v", err)
+	}
+
+	// Unset defaults still get the built-in values.
+	empty := Default()
+	empty.Defaults = SiteWAFConfig{}
+	if err := empty.Validate(); err != nil {
+		t.Fatalf("empty defaults must validate: %v", err)
+	}
+	if !reflect.DeepEqual(empty.Defaults, DefaultSiteWAFConfig()) {
+		t.Fatalf("empty defaults not filled: %+v", empty.Defaults)
+	}
+
+	partial := Default()
+	partial.Defaults = SiteWAFConfig{VerifyLevel: VerifyLevelSuspiciousAndAI}
+	if err := partial.Validate(); err != nil {
+		t.Fatalf("partial defaults must validate: %v", err)
+	}
+	if partial.Defaults.VerifyLevel != VerifyLevelSuspiciousAndAI || partial.Defaults.Difficulty != 4 || partial.Defaults.RateLimit != 240 {
+		t.Fatalf("partial defaults not completed: %+v", partial.Defaults)
 	}
 }
 
