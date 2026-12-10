@@ -112,6 +112,8 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
+Admin API の例には、`<cert_dir>/admin_token` の Bearer トークン（パッケージ版サービスでは `sudo cat /var/lib/gymbag/certs/admin_token`）、または設定した `admin_token` / `GYMBAG_ADMIN_TOKEN` が必要です。後者の場合、トークンファイルは作成されません。詳しくは [REST API リファレンス](/ja/reference/api#ローカル-admin-rest-api) を参照してください。
+
 - `Gymbagfile` で使えるディレクティブ別名: `verify_timeout`、`verified_timeout`、`clearance_timeout`、`clearance_ttl`。
 - 環境変数別名: `GYMBAG_CLEARANCE_TTL`、`GYMBAG_VERIFY_TIMEOUT`、`GYMBAG_VERIFIED_TIMEOUT`。
 - `POST /.waf/v1/verifications` は `{"ok": true, "expires_in": <seconds>}` を返し、設定された TTL に合わせて Cookie の `Max-Age` を設定します。

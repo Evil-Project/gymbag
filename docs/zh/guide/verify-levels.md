@@ -112,6 +112,8 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sit
 ```
 :::
 
+Admin API 示例需要 `<cert_dir>/admin_token` 中的 Bearer 令牌（打包安装的服务使用 `sudo cat /var/lib/gymbag/certs/admin_token`），或你设置的 `admin_token` / `GYMBAG_ADMIN_TOKEN`（此时不会生成令牌文件）。详见 [REST API 参考](/zh/reference/api#本地管理-rest-api)。
+
 - `Gymbagfile` 支持的指令别名：`verify_timeout`、`verified_timeout`、`clearance_timeout`、`clearance_ttl`。
 - 支持的环境变量别名：`GYMBAG_CLEARANCE_TTL`、`GYMBAG_VERIFY_TIMEOUT`、`GYMBAG_VERIFIED_TIMEOUT`。
 - `POST /.waf/v1/verifications` 会返回 `{"ok": true, "expires_in": <seconds>}` 并把 `Max-Age` 设为配置的 TTL。
