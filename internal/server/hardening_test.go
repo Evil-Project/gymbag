@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gymbag/internal/config"
 )
@@ -687,6 +688,58 @@ func TestStripPrefixRemovesParameterBearingPrefixSegments(t *testing.T) {
 	h.mu.Unlock()
 	if gotURI != "/cart;jsessionid=ABC" {
 		t.Fatalf("forwarded URI = %q, want the prefix stripped and the remaining parameters kept", gotURI)
+	}
+}
+
+// A static route must not open FIFOs or other special files, even through a symlink: opening a FIFO without a
+// writer blocks, which would hang a request for its directory listing. A symlinked file keeps the MIME type of the
+// requested name ("app.js -> build/app.txt" is still JavaScript).
+func TestStaticRouteSkipsSpecialFilesAndKeepsRequestedMIMEType(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "build", "app.txt"), []byte("export const x = 1;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("build/app.txt", filepath.Join(root, "app.js")); err != nil {
+		t.Skipf("symlinks unsupported: %v", err)
+	}
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		defOff := false
+		c.Sites = []config.SiteConfig{{
+			Domain:  "files.example.com",
+			Protect: false,
+			WAF:     config.SiteWAFConfig{VerifyLevel: config.VerifyLevelAlways, DefaultRules: &defOff},
+			Routes:  []config.RouteConfig{{Path: "/*", Root: root, Browse: true, Index: []string{"none.html"}}},
+		}}
+	})
+	get := func(p string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "https://files.example.com"+p, nil)
+		addBrowserHeaders(req)
+		return h.do(req)
+	}
+	if rec := get("/app.js"); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
+		t.Fatalf("GET /app.js: %d %q, want JavaScript", rec.Code, rec.Header().Get("Content-Type"))
+	}
+
+	if err := mkfifo(filepath.Join(root, "pipe")); err != nil {
+		t.Skipf("FIFOs unsupported: %v", err)
+	}
+	if err := os.Symlink("pipe", filepath.Join(root, "pipe-link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/", "/pipe", "/pipe-link"} {
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- get(p) }()
+		select {
+		case rec := <-done:
+			if p != "/" && rec.Code == http.StatusOK {
+				t.Fatalf("GET %s served a FIFO", p)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("GET %s blocked on a FIFO", p)
+		}
 	}
 }
 
