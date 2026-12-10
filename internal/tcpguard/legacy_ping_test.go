@@ -217,3 +217,44 @@ func TestRecoverConnPanicContainsPanics(t *testing.T) {
 		t.Fatal("goroutine did not finish")
 	}
 }
+
+// Shutdown must end a legacy-ping exchange whose backend never answers, instead of leaving both sockets open until
+// the 10-second relay deadline.
+func TestLegacyPingRelayStopsWhenContextEnds(t *testing.T) {
+	proxy := newLegacyPingTestProxy(t)
+	received := make(chan struct{})
+	proxy.dialer = func(_ context.Context, _, _ string) (net.Conn, error) {
+		c1, c2 := net.Pipe()
+		go func() {
+			defer c2.Close()
+			buf := make([]byte, 64)
+			if _, err := c2.Read(buf); err == nil {
+				close(received)
+			}
+			_, _ = io.Copy(io.Discard, c2) // never answer; returns once the proxy closes its side
+		}()
+		return c1, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cClient, cServer := net.Pipe()
+	defer cClient.Close()
+	wrapped := &addrConn{Conn: cServer, local: mustTCPAddr("203.0.113.200", 25565), remote: mustTCPAddr("203.0.113.9", 55000)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		proxy.HandleConn(ctx, wrapped)
+	}()
+	go func() { _, _ = cClient.Write([]byte{0xFE, 0x01}) }()
+	select {
+	case <-received:
+	case <-time.After(3 * time.Second):
+		t.Fatal("legacy ping never reached the backend")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("HandleConn kept the legacy-ping exchange open after its context ended")
+	}
+}
