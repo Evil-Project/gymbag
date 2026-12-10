@@ -27,7 +27,7 @@
 
 通过 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019` 或 `GYMBAG_ADMIN=127.0.0.1:2019` 启用。
 
-每个请求都必须携带 `Authorization: Bearer <token>` 请求头；缺少该请求头或令牌错误时返回 `401 Unauthorized`。令牌取自 `admin_token`（Gymbagfile/JSON）或 `GYMBAG_ADMIN_TOKEN`（如已设置，至少 16 个字符）；否则使用 Gymbag 首次启动时在 `<cert_dir>/admin_token` 中随机生成的令牌（权限 `0600`；打包安装的服务为 `/var/lib/gymbag/certs/admin_token`）。设置了 `admin_token` 或 `GYMBAG_ADMIN_TOKEN` 时不会写入令牌文件。如果已有的令牌文件可被其他用户读取，而 Gymbag 无法将其权限收紧为 `0600`，Gymbag 会拒绝启动。`gymbag console` 会自动找到令牌；若它以不同的 `cert_dir` 运行，请传入 `--token-file`。
+每个请求都必须携带 `Authorization: Bearer <token>` 请求头；缺少该请求头或令牌错误时返回 `401 Unauthorized`。令牌取自 `admin_token`（Gymbagfile/JSON）或 `GYMBAG_ADMIN_TOKEN`（如已设置，至少 16 个字符）；否则使用 Gymbag 首次启动时在 `<cert_dir>/admin_token` 中随机生成的令牌（权限 `0600`；打包安装的服务为 `/var/lib/gymbag/certs/admin_token`）。设置了 `admin_token` 或 `GYMBAG_ADMIN_TOKEN` 时不会写入令牌文件。如果已有的令牌文件可被其他用户读取，而 Gymbag 无法将其权限收紧为 `0600`，Gymbag 会拒绝启动。`gymbag console` 在使用与服务端相同的配置和环境运行时会自动找到令牌；否则请传入 `--token-file`。打包安装的服务的令牌文件只有 root 和服务本身可读，请运行 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`。
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 或: cat ./certs/admin_token
@@ -35,7 +35,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
 ```
 
 ::: warning 将 Admin API 限制在回环地址
-Admin API 可以替换整份配置（包括静态文件根目录、上游与规则），还能操作 Minecraft 控制台。请将其保持在 `127.0.0.1:2019`，并妥善保管令牌文件：API 通过明文 HTTP 提供，因此到非回环 `admin` 地址的网络路径上的任何人都能读到令牌。此外，携带外部 `Host` 或 `Origin` 请求头的请求会以 `403 Forbidden` 拒绝，以防 DNS 重绑定与浏览器 CSRF。
+Admin API 可以替换整份配置（包括静态文件根目录、上游与规则），还能操作 Minecraft 控制台。请将其保持在 `127.0.0.1:2019`，并妥善保管令牌文件：API 通过明文 HTTP 提供，因此到非回环 `admin` 地址的网络路径上的任何人都能读到令牌。此外，如果请求的 `Host` 是 `localhost` 或 `admin` 主机名以外的名称（防 DNS 重绑定），或者 `Origin` 与 `Host` 不一致（防浏览器 CSRF），请求会以 `403 Forbidden` 拒绝。这些检查不能代替令牌：IP 地址形式的 `Host` 可以通过。
 :::
 
 | 方法 | 路径 | 说明 |

@@ -27,7 +27,7 @@
 
 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019`、または `GYMBAG_ADMIN=127.0.0.1:2019` で有効になります。
 
-すべてのリクエストに `Authorization: Bearer <token>` ヘッダーが必要です。ヘッダーがない場合やトークンが誤っている場合は `401 Unauthorized` が返ります。トークンは、`admin_token`（Gymbagfile/JSON）または `GYMBAG_ADMIN_TOKEN` が設定されていればその値（16 文字以上）、設定されていなければ Gymbag が初回起動時に `<cert_dir>/admin_token` に生成するランダムなトークンです（モード `0600`。パッケージ版サービスでは `/var/lib/gymbag/certs/admin_token`）。`admin_token` または `GYMBAG_ADMIN_TOKEN` が設定されている間、トークンファイルは作成されません。既存のトークンファイルを他のユーザーが読める状態で、Gymbag がそれを `0600` に制限できない場合、Gymbag は起動を拒否します。`gymbag console` はトークンを自動的に見つけます。別の `cert_dir` で実行する場合は `--token-file` を指定してください。
+すべてのリクエストに `Authorization: Bearer <token>` ヘッダーが必要です。ヘッダーがない場合やトークンが誤っている場合は `401 Unauthorized` が返ります。トークンは、`admin_token`（Gymbagfile/JSON）または `GYMBAG_ADMIN_TOKEN` が設定されていればその値（16 文字以上）、設定されていなければ Gymbag が初回起動時に `<cert_dir>/admin_token` に生成するランダムなトークンです（モード `0600`。パッケージ版サービスでは `/var/lib/gymbag/certs/admin_token`）。`admin_token` または `GYMBAG_ADMIN_TOKEN` が設定されている間、トークンファイルは作成されません。既存のトークンファイルを他のユーザーが読める状態で、Gymbag がそれを `0600` に制限できない場合、Gymbag は起動を拒否します。`gymbag console` は、サーバーと同じ設定と環境で実行すればトークンを自動的に見つけます。それ以外の場合は `--token-file` を指定してください。トークンファイルを root とサービスしか読めないパッケージ版サービスでは、`sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token` を実行します。
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # または: cat ./certs/admin_token
@@ -35,7 +35,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
 ```
 
 ::: warning Admin API はループバックに限定してください
-Admin API は、静的ファイルのルート、アップストリーム、ルールを含む設定全体を置き換えたり、Minecraft コンソールを操作したりできます。`127.0.0.1:2019` で待ち受け、トークンファイルは非公開に保ってください。API は暗号化されていない HTTP で提供されるため、ループバック以外の `admin` アドレスへのネットワーク経路上にいる誰もがトークンを読み取れます。また、外部の `Host` および `Origin` ヘッダーは `403 Forbidden` で拒否され、DNS リバインディングとブラウザ CSRF を防ぎます。
+Admin API は、静的ファイルのルート、アップストリーム、ルールを含む設定全体を置き換えたり、Minecraft コンソールを操作したりできます。`127.0.0.1:2019` で待ち受け、トークンファイルは非公開に保ってください。API は暗号化されていない HTTP で提供されるため、ループバック以外の `admin` アドレスへのネットワーク経路上にいる誰もがトークンを読み取れます。また、`Host` が `localhost` や `admin` のホスト名以外の名前の場合（DNS リバインディング対策）や、`Origin` が `Host` と一致しない場合（ブラウザ CSRF 対策）は `403 Forbidden` で拒否されます。これらのチェックはトークンの代わりにはなりません。IP アドレスの `Host` は通過します。
 :::
 
 | メソッド | パス | 説明 |
