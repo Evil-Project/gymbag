@@ -249,6 +249,20 @@ func TestRestoreRedactedURLPassword(t *testing.T) {
 	}
 }
 
+// A copy_headers mapping onto a header the forwarder removes or overwrites could never reach the backend.
+func TestCopyHeadersRejectsReservedDestinations(t *testing.T) {
+	for _, entry := range []string{"Remote-User>X-Forwarded-For", "Remote-User>Connection", "Allowed>Host", "X-Real-Ip"} {
+		a := &ForwardAuthConfig{Provider: "forward_auth", URL: "http://auth:9000/verify", CopyHeaders: []string{entry}}
+		if err := a.Validate(); err == nil {
+			t.Errorf("copy_headers %q was accepted", entry)
+		}
+	}
+	ok := &ForwardAuthConfig{Provider: "forward_auth", URL: "http://auth:9000/verify", CopyHeaders: []string{"Remote-User", "Allowed-Uri>X-Original-Url"}}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("valid copy_headers rejected: %v", err)
+	}
+}
+
 // strip_prefix must remove the prefix from the same reading of the path that matched the route: "/api;x/v1/cart" is
 // "/api/v1/cart" to a servlet container, so on the prefix "/api/v1" it is forwarded as "/cart", not unstripped.
 func TestApplyStripPrefixIgnoresPathParametersInThePrefix(t *testing.T) {
