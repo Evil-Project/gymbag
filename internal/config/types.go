@@ -1052,9 +1052,16 @@ func RedactURLPassword(raw string) string {
 	if _, hasPassword := u.User.Password(); !hasPassword {
 		return raw
 	}
-	const placeholder = "GYMBAGREDACTEDPASSWORD"
-	u.User = url.UserPassword(u.User.Username(), placeholder)
-	return strings.Replace(u.String(), placeholder, RedactedValue, 1)
+	// Write the userinfo directly: url.UserPassword would percent-encode the '*' in RedactedValue, and substituting a
+	// placeholder afterwards could hit the username instead of the password.
+	userinfo := url.User(u.User.Username()).String() + ":" + RedactedValue
+	u.User = nil
+	rest := strings.TrimPrefix(strings.TrimPrefix(u.String(), u.Scheme+":"), "//")
+	prefix := ""
+	if u.Scheme != "" {
+		prefix = u.Scheme + ":"
+	}
+	return prefix + "//" + userinfo + "@" + rest
 }
 
 // IsRedactedURL reports whether raw is a URL whose password was masked by RedactURLPassword.

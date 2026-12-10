@@ -151,6 +151,23 @@ func TestCanonicalMatchPathDropsPathParameters(t *testing.T) {
 	}
 }
 
+// The password placeholder must only replace the password: a username that happens to look like an internal
+// placeholder stays as it is, and IsRedactedURL still recognizes the result.
+func TestRedactURLPasswordOnlyMasksThePassword(t *testing.T) {
+	for raw, want := range map[string]string{
+		"redis://:pw@host:6379/0":                       "redis://:***REDACTED***@host:6379/0",
+		"redis://GYMBAGREDACTEDPASSWORD:pw@host:6379/0": "redis://GYMBAGREDACTEDPASSWORD:***REDACTED***@host:6379/0",
+		"rediss://us%40er:p%40ss@host/1":                "rediss://us%40er:***REDACTED***@host/1",
+		"redis://user:pw@[::1]:6379":                    "redis://user:***REDACTED***@[::1]:6379",
+		"redis://user:pw@":                              "redis://user:***REDACTED***@",
+	} {
+		got := RedactURLPassword(raw)
+		if got != want || !IsRedactedURL(got) {
+			t.Errorf("RedactURLPassword(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 // Clients send the Admin API token in a header, which drops surrounding whitespace and can't carry control
 // characters, so such tokens are trimmed or rejected instead of locking every client out.
 func TestAdminTokenWhitespaceAndControlCharacters(t *testing.T) {
