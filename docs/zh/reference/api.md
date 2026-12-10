@@ -27,7 +27,7 @@
 
 通过 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019` 或 `GYMBAG_ADMIN=127.0.0.1:2019` 启用。
 
-每个请求都必须携带 `Authorization: Bearer <token>` 请求头；缺少该请求头或令牌错误时返回 `401 Unauthorized`。令牌取自 `admin_token`（Gymbagfile/JSON）或 `GYMBAG_ADMIN_TOKEN`（如已设置，至少 16 个字符）；否则使用 Gymbag 首次启动时在 `<cert_dir>/admin_token` 中随机生成的令牌（权限 `0600`；打包安装的服务为 `/var/lib/gymbag/certs/admin_token`）。设置了 `admin_token` 或 `GYMBAG_ADMIN_TOKEN` 时不会写入令牌文件。如果已有的令牌文件可被其他用户读取，而 Gymbag 无法将其权限收紧为 `0600`，Gymbag 会拒绝启动。`gymbag console` 在使用与服务端相同的配置和环境运行时会自动找到令牌；否则请传入 `--token-file`。打包安装的服务的令牌文件只有 root 和服务本身可读，请运行 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`。
+每个请求都必须携带 `Authorization: Bearer <token>` 请求头；缺少该请求头或令牌错误时返回 `401 Unauthorized`。令牌取自 `admin_token`（Gymbagfile/JSON）或 `GYMBAG_ADMIN_TOKEN`（如已设置，至少 16 个字符）；否则使用 Gymbag 首次启动时在 `<cert_dir>/admin_token` 中随机生成的令牌（权限 `0600`；打包安装的服务为 `/var/lib/gymbag/certs/admin_token`）。设置了 `admin_token` 或 `GYMBAG_ADMIN_TOKEN` 时，Gymbag 既不写入也不读取该文件，之前留下的文件会保持失效；请将其删除，否则移除该设置后它会重新生效。Gymbag 使用该文件时，如果其他用户可以读取它，Gymbag 会将其权限收紧为 `0600`，无法收紧则拒绝启动。`gymbag console` 在使用与服务端相同的配置、环境和工作目录运行时会自动找到令牌（相对路径的 `cert_dir` 基于工作目录解析）。否则请提供令牌：配置的令牌用 `GYMBAG_ADMIN_TOKEN=... gymbag console`，生成的令牌用 `--token-file`；打包安装的服务的令牌文件只有 root 和服务本身可读，应运行 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`。
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 或: cat ./certs/admin_token
@@ -47,7 +47,7 @@ Admin API 可以替换整份配置（包括静态文件根目录、上游与规�
 | `POST` | `/api/v1/intel/refresh` | 立即刷新全部威胁、VPN 与 AI 列表 |
 | `GET` | `/api/v1/rules/remote` | 远程规则 URL、已加载规则数、缓存状态及最近错误 |
 | `POST` | `/api/v1/rules/remote/refresh` | 拉取远程规则 URL 并原子重载 WAF 引擎 |
-| `GET` | `/api/v1/config` | 导出当前运行中配置（脱敏 `secret`、`admin_token`、`key_password`、`eab_hmac_key` 与 Redis 密码；`PUT` 时原样传回脱敏值会保留当前值） |
+| `GET` | `/api/v1/config` | 导出当前运行中配置（脱敏 `secret`、`admin_token`、`key_password`、`eab_hmac_key` 与 Redis 密码；`PUT` 时原样传回脱敏值会保留当前值；无法保留脱敏密码的 Redis URL 会使 `PUT` 返回 `422`） |
 | `PUT` | `/api/v1/config` | 校验并整份替换当前运行时配置 |
 | `GET` | `/api/v1/sites` | 列出已配置网站及其 WAF 策略 |
 | `POST` | `/api/v1/sites` | 运行时新增网站（`201 Created`） |
@@ -65,7 +65,7 @@ Admin API 可以替换整份配置（包括静态文件根目录、上游与规�
 ### 线上实时调整示例
 
 ```bash
-TOKEN=$(cat ./certs/admin_token)   # 或你配置的 admin_token；打包服务的路径见上文
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 打包安装的服务；否则使用 <cert_dir>/admin_token 或你配置的 admin_token
 
 # 将 app.example.com 收紧至 verify level 0，通行窗口设为 30 分钟
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
@@ -87,7 +87,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rule
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/intel/refresh
 
 # 接入或向托管的 Minecraft 服务端控制台发送指令（需启用 minecraft.console: true）
-curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console?stream=1
+curl -N -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:2019/api/v1/minecraft/console?stream=1"
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console \
   -H "Content-Type: application/json" \
   -d '{"command": "say Maintenance in 5 minutes"}'

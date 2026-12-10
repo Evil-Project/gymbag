@@ -27,7 +27,7 @@
 
 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019`、または `GYMBAG_ADMIN=127.0.0.1:2019` で有効になります。
 
-すべてのリクエストに `Authorization: Bearer <token>` ヘッダーが必要です。ヘッダーがない場合やトークンが誤っている場合は `401 Unauthorized` が返ります。トークンは、`admin_token`（Gymbagfile/JSON）または `GYMBAG_ADMIN_TOKEN` が設定されていればその値（16 文字以上）、設定されていなければ Gymbag が初回起動時に `<cert_dir>/admin_token` に生成するランダムなトークンです（モード `0600`。パッケージ版サービスでは `/var/lib/gymbag/certs/admin_token`）。`admin_token` または `GYMBAG_ADMIN_TOKEN` が設定されている間、トークンファイルは作成されません。既存のトークンファイルを他のユーザーが読める状態で、Gymbag がそれを `0600` に制限できない場合、Gymbag は起動を拒否します。`gymbag console` は、サーバーと同じ設定と環境で実行すればトークンを自動的に見つけます。それ以外の場合は `--token-file` を指定してください。トークンファイルを root とサービスしか読めないパッケージ版サービスでは、`sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token` を実行します。
+すべてのリクエストに `Authorization: Bearer <token>` ヘッダーが必要です。ヘッダーがない場合やトークンが誤っている場合は `401 Unauthorized` が返ります。トークンは、`admin_token`（Gymbagfile/JSON）または `GYMBAG_ADMIN_TOKEN` が設定されていればその値（16 文字以上）、設定されていなければ Gymbag が初回起動時に `<cert_dir>/admin_token` に生成するランダムなトークンです（モード `0600`。パッケージ版サービスでは `/var/lib/gymbag/certs/admin_token`）。`admin_token` または `GYMBAG_ADMIN_TOKEN` が設定されている間、Gymbag はこのファイルを書き込みも読み込みもせず、以前のファイルは無効のまま残ります。このファイルは削除してください。残しておくと、設定を外したときに再び有効になります。Gymbag がファイルを使う場合、他のユーザーが読めるファイルは `0600` に制限され、制限できなければ Gymbag は起動を拒否します。`gymbag console` は、サーバーと同じ設定・環境・作業ディレクトリで実行すればトークンを自動的に見つけます（相対パスの `cert_dir` は作業ディレクトリから解決されます）。それ以外の場合はトークンを渡してください。設定したトークンなら `GYMBAG_ADMIN_TOKEN=... gymbag console`、生成されたトークンなら `--token-file` を使います。トークンファイルを root とサービスしか読めないパッケージ版サービスでは `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token` です。
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # または: cat ./certs/admin_token
@@ -47,7 +47,7 @@ Admin API は、静的ファイルのルート、アップストリーム、ル�
 | `POST` | `/api/v1/intel/refresh` | すべての脅威・VPN・AI フィードを即時更新 |
 | `GET` | `/api/v1/rules/remote` | リモートルール URL、読み込み済みルール件数、キャッシュ状態、直近エラー |
 | `POST` | `/api/v1/rules/remote/refresh` | リモートルール URL を取得し WAF エンジンをアトミックにリロード |
-| `GET` | `/api/v1/config` | 現在のランタイム設定を出力（`secret`、`admin_token`、`key_password`、`eab_hmac_key`、Redis のパスワードはマスク。`PUT` でマスク済みの値を送り返すと現在の値を維持） |
+| `GET` | `/api/v1/config` | 現在のランタイム設定を出力（`secret`、`admin_token`、`key_password`、`eab_hmac_key`、Redis のパスワードはマスク。`PUT` でマスク済みの値を送り返すと現在の値を維持。マスクされたパスワードを保持できない Redis URL の `PUT` は `422`） |
 | `PUT` | `/api/v1/config` | 稼働中のランタイム設定を検証して置換 |
 | `GET` | `/api/v1/sites` | 設定済み Web サイトと WAF ポリシーを一覧取得 |
 | `POST` | `/api/v1/sites` | 実行時に Web サイトを追加（`201 Created`） |
@@ -65,7 +65,7 @@ Admin API は、静的ファイルのルート、アップストリーム、ル�
 ### ライブ緩和コマンド例
 
 ```bash
-TOKEN=$(cat ./certs/admin_token)   # または設定した admin_token。パッケージ版サービスのパスは上記を参照
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # パッケージ版サービス。それ以外は <cert_dir>/admin_token または設定した admin_token
 
 # app.example.com を検証レベル 0、クリアランス有効期間 30 分に引き締め
 curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
@@ -87,7 +87,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rule
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/intel/refresh
 
 # 管理対象 Minecraft サーバーコンソールに接続・コマンド送信（minecraft.console: true が必要）
-curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console?stream=1
+curl -N -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:2019/api/v1/minecraft/console?stream=1"
 curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console \
   -H "Content-Type: application/json" \
   -d '{"command": "say Maintenance in 5 minutes"}'

@@ -539,7 +539,7 @@ Precedence order is **config file -> `.env` / `GYMBAG_*` environment variables -
 
 **Local Admin API (`admin 127.0.0.1:2019` or `--admin`):**
 
-Every request needs `Authorization: Bearer <token>`: the token is `admin_token` / `GYMBAG_ADMIN_TOKEN`, or a random token Gymbag generates in `<cert_dir>/admin_token` (mode `0600`), which `gymbag console` reads automatically. Keep the Admin API on loopback (`127.0.0.1:2019`): it mutates live routing and firewall state over plain HTTP. Requests whose `Host` is a name other than `localhost` or the `admin` host, or whose `Origin` doesn't match `Host`, are rejected (`403 Forbidden`) to block DNS rebinding and browser CSRF.
+Every request needs `Authorization: Bearer <token>`: the token is `admin_token` / `GYMBAG_ADMIN_TOKEN`, or a random token Gymbag generates in `<cert_dir>/admin_token` (mode `0600`). `gymbag console` reads it automatically when it runs with the server's config; for the packaged service, use `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`. Keep the Admin API on loopback (`127.0.0.1:2019`): it mutates live routing and firewall state over plain HTTP. Requests whose `Host` is a name other than `localhost` or the `admin` host, or whose `Origin` doesn't match `Host`, are rejected (`403 Forbidden`) to block DNS rebinding and browser CSRF.
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
