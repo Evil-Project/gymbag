@@ -26,6 +26,10 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Show the Go toolchain
+        # go.mod's toolchain line makes the go command switch to that release, so this can differ from setup-go's.
+        run: go version
+
       - name: Vet
         run: go vet ./...
 
