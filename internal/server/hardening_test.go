@@ -497,6 +497,74 @@ func TestStaticRouteHidesDotfilesAndStaysInsideRoot(t *testing.T) {
 	}
 }
 
+// The dotfile rule must also hold for files a request reaches indirectly: through a symlink inside the root
+// ("config -> .env"), as a configured index or fallback file, or with '\' as the separator (Windows).
+func TestStaticRouteDotfileRuleCoversSymlinksIndexAndFallback(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{filepath.Join(root, ".git"), filepath.Join(root, "docs")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, body := range map[string]string{
+		filepath.Join(root, ".git", "config"):     "GIT-CONFIG",
+		filepath.Join(root, ".env"):               "DB_PASSWORD=hunter2",
+		filepath.Join(root, "docs", "index.html"): "DOCS",
+	} {
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{
+		"config":     ".env",
+		"gitdir":     ".git",
+		"chain":      "config",
+		"nested":     "docs/../.env",
+		"alias.html": "docs/index.html",
+	} {
+		if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+	}
+
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		defOff := false
+		c.Sites = []config.SiteConfig{{
+			Domain:  "files.example.com",
+			Protect: false,
+			WAF:     config.SiteWAFConfig{VerifyLevel: config.VerifyLevelAlways, DefaultRules: &defOff},
+			Routes: []config.RouteConfig{
+				{Path: "/spa/*", StripPrefix: "/spa", Root: root, Index: []string{".env"}, Fallback: "/.env"},
+				{Path: "/*", Root: root, Browse: true, Index: []string{".env", "index.html"}},
+			},
+		}}
+	})
+	get := func(p string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "https://files.example.com"+p, nil)
+		addBrowserHeaders(req)
+		return h.do(req)
+	}
+	for _, p := range []string{"/config", "/chain", "/nested", "/gitdir/config", "/gitdir/", "/spa/", "/spa/missing.html"} {
+		if rec := get(p); strings.Contains(rec.Body.String(), "hunter2") || strings.Contains(rec.Body.String(), "GIT-CONFIG") || rec.Code == http.StatusOK {
+			t.Fatalf("GET %s served a dotfile: %d %q", p, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := get("/"); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "config") || strings.Contains(rec.Body.String(), "gitdir") || strings.Contains(rec.Body.String(), "chain") {
+		t.Fatalf("directory listing shows links to dotfiles: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := get("/docs/"); rec.Code != http.StatusOK || rec.Body.String() != "DOCS" {
+		t.Fatalf("index.html after a hidden index candidate: %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := get("/alias.html"); rec.Code != http.StatusOK || rec.Body.String() != "DOCS" {
+		t.Fatalf("a symlink to a regular file must still be served: %d %q", rec.Code, rec.Body.String())
+	}
+	for _, p := range []string{"/assets\\.env", "assets\\.git\\config", "/a/.env", "\\.env"} {
+		if !hasHiddenSegment(p) {
+			t.Errorf("hasHiddenSegment(%q) = false", p)
+		}
+	}
+}
+
 // Dropping ";parameters" is only for matching: a strip_prefix proxy route still forwards them (e.g. jsessionid).
 func TestStripPrefixKeepsPathParametersForBackend(t *testing.T) {
 	h := newHardeningRuntime(t, func(c *config.Config) {
