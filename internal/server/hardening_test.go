@@ -1,14 +1,18 @@
 package server
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"gymbag/internal/config"
@@ -27,7 +31,7 @@ type hardeningRuntime struct {
 	authAllow     bool
 }
 
-func newHardeningRuntime(t *testing.T, mutate func(*config.Config)) *hardeningRuntime {
+func newHardeningRuntime(t *testing.T, mutate func(*config.Config), optFns ...func(*RuntimeOptions)) *hardeningRuntime {
 	t.Helper()
 	cfg := config.Default()
 	cfg.Secret = "hardening-test-secret-0123456789"
@@ -58,7 +62,7 @@ func newHardeningRuntime(t *testing.T, mutate func(*config.Config)) *hardeningRu
 			Body: io.NopCloser(strings.NewReader("")),
 		}, nil
 	})}
-	rt, err := BuildRuntime(context.Background(), cfg, RuntimeOptions{
+	opts := RuntimeOptions{
 		AuthHTTPClient: authClient,
 		HTTPTransport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			h.mu.Lock()
@@ -76,7 +80,11 @@ func newHardeningRuntime(t *testing.T, mutate func(*config.Config)) *hardeningRu
 				Body: io.NopCloser(strings.NewReader(body)),
 			}, nil
 		}),
-	})
+	}
+	for _, fn := range optFns {
+		fn(&opts)
+	}
+	rt, err := BuildRuntime(context.Background(), cfg, opts)
 	if err != nil {
 		t.Fatalf("BuildRuntime: %v", err)
 	}
@@ -142,6 +150,41 @@ func TestOptionsRequestsDoNotBypassProofOfWork(t *testing.T) {
 	}
 	if rec.Body.Len() != 0 {
 		t.Fatalf("uncleared CORS preflight leaked an upstream body: %q", rec.Body.String())
+	}
+}
+
+// A CORS "preflight" that also carries WebSocket upgrade headers used to go to the WebSocket tunnel, which always
+// sends GET upstream and relays a non-101 answer in full, so an uncleared client could read GET content via OPTIONS.
+func TestPreflightWithUpgradeHeadersCannotReadGETContent(t *testing.T) {
+	var wsDials atomic.Int32
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		c.Sites = []config.SiteConfig{protectedSite("ws.example.com")}
+	}, func(o *RuntimeOptions) {
+		o.WSDialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			wsDials.Add(1)
+			client, server := net.Pipe()
+			go func() {
+				defer server.Close()
+				if _, err := http.ReadRequest(bufio.NewReader(server)); err != nil {
+					return
+				}
+				const body = "SECRET-UPSTREAM-CONTENT"
+				_, _ = fmt.Fprintf(server, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+			}()
+			return client, nil
+		}
+	})
+	req := httptest.NewRequest(http.MethodOptions, "https://ws.example.com/private", nil)
+	addBrowserHeaders(req)
+	req.Header.Set("Origin", "https://app.example.com")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Sec-WebSocket-Key", "AAAAAAAAAAAAAAAAAAAAAA==")
+	req.Header.Set("Sec-WebSocket-Version", "13")
+	rec := h.do(req)
+	if strings.Contains(rec.Body.String(), "SECRET-UPSTREAM-CONTENT") || wsDials.Load() != 0 {
+		t.Fatalf("OPTIONS with upgrade headers read upstream content without proof of work (status %d, WebSocket dials %d, body %q)", rec.Code, wsDials.Load(), rec.Body.String())
 	}
 }
 
