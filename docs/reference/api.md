@@ -27,7 +27,7 @@ Served on `verify_port` (default `8443`), or on `https_port` (`443`) when `verif
 
 Enable with `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019`, or `GYMBAG_ADMIN=127.0.0.1:2019`.
 
-Every request needs an `Authorization: Bearer <token>` header; requests without it, or with a wrong token, get `401 Unauthorized`. The token is `admin_token` (Gymbagfile/JSON) or `GYMBAG_ADMIN_TOKEN` when set (at least 16 characters), otherwise a random token Gymbag generates on first start in `<cert_dir>/admin_token` (mode `0600`; `/var/lib/gymbag/certs/admin_token` for the packaged service). `gymbag console` finds the token on its own; pass `--token-file` if it runs with a different `cert_dir`.
+Every request needs an `Authorization: Bearer <token>` header; requests without it, or with a wrong token, get `401 Unauthorized`. The token is `admin_token` (Gymbagfile/JSON) or `GYMBAG_ADMIN_TOKEN` when set (at least 16 characters), otherwise a random token Gymbag generates on first start in `<cert_dir>/admin_token` (mode `0600`; `/var/lib/gymbag/certs/admin_token` for the packaged service). No token file is written while `admin_token` or `GYMBAG_ADMIN_TOKEN` is set. If other users can read an existing token file and Gymbag can't restrict it to `0600`, Gymbag refuses to start. `gymbag console` finds the token on its own; pass `--token-file` if it runs with a different `cert_dir`.
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # or: cat ./certs/admin_token

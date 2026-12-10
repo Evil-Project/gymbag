@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -214,17 +216,21 @@ func ResolveAdminToken(cfg config.Config, logger *slog.Logger) (string, error) {
 }
 
 // loadOrCreateSecretFile returns the trimmed contents of path, generating a random 256-bit value there (mode 0600)
-// when the file is missing or empty. A file readable by other users is tightened to 0600.
+// when the file is missing or empty. An existing file that other users can access is restricted to 0600, and if
+// that fails it is an error: those users may already know the secret.
 func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, error) {
-	if raw, err := os.ReadFile(path); err == nil {
+	raw, err := os.ReadFile(path)
+	switch {
+	case err == nil:
 		if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
-			if info, statErr := os.Stat(path); statErr == nil && info.Mode().Perm()&0o077 != 0 {
-				if chErr := os.Chmod(path, 0o600); chErr != nil && logger != nil {
-					logger.Warn("secret file is readable by other users; restrict it to mode 0600", "file", path, "error", chErr)
-				}
+			if err := restrictSecretFile(path); err != nil {
+				return "", fmt.Errorf("%s file %s: %w", what, path, err)
 			}
 			return trimmed, nil
 		}
+	case !errors.Is(err, fs.ErrNotExist):
+		// Don't replace a file that exists but can't be read: it may still be the secret other tools use.
+		return "", fmt.Errorf("failed to read %s from %s: %w", what, path, err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", fmt.Errorf("failed to create %s: %w", filepath.Dir(path), err)
@@ -242,6 +248,28 @@ func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, err
 		logger.Info("generated a new "+what, "file", path)
 	}
 	return generated, nil
+}
+
+// chmodSecretFile is os.Chmod; tests replace it to simulate a file Gymbag doesn't own.
+var chmodSecretFile = os.Chmod
+
+// restrictSecretFile makes sure only its owner can access the secret file at path, tightening it to 0600 when it
+// is group or world accessible. Windows has no POSIX permission bits; files there inherit the directory's ACL.
+func restrictSecretFile(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0o077 == 0 {
+		return nil
+	}
+	if err := chmodSecretFile(path, 0o600); err != nil {
+		return fmt.Errorf("other users can access it (mode %#o) and it could not be restricted to 0600 (%w); make it owned by the user Gymbag runs as, with mode 0600", info.Mode().Perm(), err)
+	}
+	return nil
 }
 
 func buildMascotState(cfg config.Config) (defaultR *waf.Renderer, siteR map[string]*waf.Renderer, customAssets map[string]waf.AssetEntry, globalSources waf.MascotSources, err error) {
@@ -720,6 +748,15 @@ func (rt *Runtime) ReplaceConfig(next config.Config) error {
 	if err != nil {
 		return err
 	}
+	// Resolve the Admin API token from next before changing anything: a reload that drops admin_token switches to
+	// <cert_dir>/admin_token instead of leaving the old token active, and a token that can't be loaded fails the
+	// reload. A runtime started without the Admin API keeps denying every request.
+	var nextAdminToken string
+	if cur := rt.adminToken.Load(); cur != nil && *cur != "" {
+		if nextAdminToken, err = ResolveAdminToken(next, rt.Logger); err != nil {
+			return err
+		}
+	}
 	acmeClient, err := tlsmanager.BuildACMEClientFromConfig(next, rt.acmeHTTP)
 	if err != nil {
 		return err
@@ -761,9 +798,8 @@ func (rt *Runtime) ReplaceConfig(next config.Config) error {
 	rt.ACMEClient = acmeClient
 	rt.Pages = nextPages
 	rt.mu.Unlock()
-	if next.AdminToken != "" {
-		tok := next.AdminToken
-		rt.adminToken.Store(&tok)
+	if nextAdminToken != "" {
+		rt.adminToken.Store(&nextAdminToken)
 	}
 
 	if rt.Assets != nil {
