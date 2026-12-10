@@ -99,6 +99,7 @@ https_log_ok() {
   awk '
     { line = tolower($0) }
     line ~ /^[[:space:]]*http\/[0-9.]+[[:space:]]+[0-9][0-9][0-9]/ { seen = 1 }
+    line ~ /^--[0-9-]+ [0-9:]+--  / { seen = 1; if (line !~ /^--[0-9-]+ [0-9:]+--  https:\/\//) bad = 1 }
     line ~ /^requesting / { seen = 1; if (line !~ /^requesting https:\/\//) bad = 1 }
     line ~ /^[[:space:]]*location:[[:space:]]*[a-z][a-z0-9+.-]*:/ && line !~ /^[[:space:]]*location:[[:space:]]*https:/ { bad = 1 }
     line ~ /^[0-9]+ redirect to [a-z][a-z0-9+.-]*:/ && line !~ /^[0-9]+ redirect to https:/ { bad = 1 }
@@ -106,28 +107,28 @@ https_log_ok() {
   ' "$1"
 }
 
-# checked_download runs a wget or fetch download (the remaining arguments; it writes to $2) and, for HTTPS release
-# URLs, rejects it afterwards if any redirect left HTTPS. GNU and BusyBox wget and FreeBSD fetch can't refuse such
-# redirects themselves, unlike curl --proto-redir (implied by --proto) and Wget2 --https-only.
-checked_download() {
-  cd_url="$1"
-  cd_dest="$2"
-  shift 2
-  if [ "${HTTPS_ONLY:-0}" -ne 1 ]; then
-    "$@" >/dev/null 2>&1
-    return
-  fi
-  cd_log="$(mktemp 2>/dev/null || mktemp -t gymbag-dl)" || return 1
-  if ! "$@" >/dev/null 2>"$cd_log"; then
-    rm -f "$cd_log"
+# logged_download URL DEST CHECK CMD... runs a wget or fetch download (CMD writes to DEST) in the C locale, with
+# its output in a log that is printed if the download fails. With CHECK=log-check and an HTTPS release URL, it also
+# rejects the download afterwards if the log shows a redirect away from HTTPS: GNU and BusyBox wget and FreeBSD
+# fetch can't refuse such redirects themselves, unlike curl --proto-redir (implied by --proto) and Wget2
+# --https-only. The C locale keeps wget's own messages ("Location: ... [following]") in English for the check.
+logged_download() {
+  ld_url="$1"
+  ld_dest="$2"
+  ld_check="$3"
+  shift 3
+  ld_log="$(mktemp 2>/dev/null || mktemp -t gymbag-dl)" || return 1
+  if ! LC_ALL=C "$@" >"$ld_log" 2>&1; then
+    cat "$ld_log" >&2
+    rm -f "$ld_log"
     return 1
   fi
-  if ! https_log_ok "$cd_log"; then
-    rm -f "$cd_log" "$cd_dest"
-    warn "Refusing ${cd_url}: the download was redirected away from HTTPS, or its redirects could not be checked. Install curl, or use a release URL that stays on HTTPS."
+  if [ "$ld_check" = log-check ] && [ "${HTTPS_ONLY:-0}" -eq 1 ] && ! https_log_ok "$ld_log"; then
+    rm -f "$ld_log" "$ld_dest"
+    warn "Refusing ${ld_url}: the download was redirected away from HTTPS, or its redirects could not be checked. Install curl, or use a release URL that stays on HTTPS."
     return 1
   fi
-  rm -f "$cd_log"
+  rm -f "$ld_log"
 }
 
 is_wget2() {
@@ -143,14 +144,18 @@ download_file() {
       ;;
     wget)
       if [ "${HTTPS_ONLY:-0}" -eq 1 ] && is_wget2; then
-        # Wget2 refuses non-HTTPS redirects itself, but still exits 0, so check that a file arrived.
-        wget --https-only -qO "$dl_dest" "$dl_url" && [ -s "$dl_dest" ]
+        # Wget2 refuses redirects away from HTTPS itself, but then exits 0 without a file, so check that one arrived.
+        logged_download "$dl_url" "$dl_dest" no-log-check wget --https-only -O "$dl_dest" "$dl_url" || return 1
+        if [ ! -s "$dl_dest" ]; then
+          warn "Refusing ${dl_url}: the download was redirected away from HTTPS."
+          return 1
+        fi
       else
-        checked_download "$dl_url" "$dl_dest" wget -S -O "$dl_dest" "$dl_url"
+        logged_download "$dl_url" "$dl_dest" log-check wget -S -O "$dl_dest" "$dl_url"
       fi
       ;;
     fetch)
-      checked_download "$dl_url" "$dl_dest" fetch -v -o "$dl_dest" "$dl_url"
+      logged_download "$dl_url" "$dl_dest" log-check fetch -v -o "$dl_dest" "$dl_url"
       ;;
   esac
 }
