@@ -441,6 +441,43 @@ func TestAbsoluteFormRequestCannotSpoofScheme(t *testing.T) {
 	}
 }
 
+// A copy_headers destination may be a header the forwarder drops from clients (X-Original-Url). The value forward
+// auth vouched for must still reach the backend, and the client's own copy must not.
+func TestCopyHeadersIntoSpoofableHeaderNamesReachBackend(t *testing.T) {
+	var sendAllowedURI atomic.Bool
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		site := authSite("auth.example.com")
+		site.Auth.CopyHeaders = []string{"Remote-User", "Allowed-Uri>X-Original-Url"}
+		c.Sites = []config.SiteConfig{site}
+	}, func(o *RuntimeOptions) {
+		o.AuthHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			hdr := http.Header{"Remote-User": []string{"alice"}}
+			if sendAllowedURI.Load() {
+				hdr.Set("Allowed-Uri", "/verified/path")
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: hdr, Body: io.NopCloser(strings.NewReader(""))}, nil
+		})}
+	})
+	send := func() http.Header {
+		req := httptest.NewRequest(http.MethodGet, "https://auth.example.com/dashboard", nil)
+		addBrowserHeaders(req)
+		req.Header.Set("X-Original-Url", "/spoofed/by-client")
+		if rec := h.do(req); rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+		_, hdrs, _ := h.snapshot()
+		return hdrs
+	}
+	sendAllowedURI.Store(true)
+	if got := send().Values("X-Original-Url"); len(got) != 1 || got[0] != "/verified/path" {
+		t.Fatalf("backend got X-Original-Url %q, want only the verified value", got)
+	}
+	sendAllowedURI.Store(false)
+	if got := send().Values("X-Original-Url"); len(got) != 0 {
+		t.Fatalf("backend got the client's X-Original-Url %q", got)
+	}
+}
+
 // Static roots must not serve dotfiles (.git, .env, .htpasswd) or follow symlinks out of the root.
 func TestStaticRouteHidesDotfilesAndStaysInsideRoot(t *testing.T) {
 	parent := t.TempDir()

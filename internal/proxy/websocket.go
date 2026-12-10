@@ -115,7 +115,7 @@ func (ws *WebSocketProxy) ForwardUpstream(w http.ResponseWriter, r *http.Request
 		targetURI += "?" + wsURL.RawQuery
 	}
 
-	fwdHeaders := WebSocketForwardHeaders(r.Header, r.Host, clientIP, scheme)
+	fwdHeaders := webSocketForwardHeaders(r.Header, r.Host, clientIP, scheme, verifiedHeaders(r.Context()))
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "http://"+wsURL.Host+targetURI, nil)
 	if err != nil {
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
