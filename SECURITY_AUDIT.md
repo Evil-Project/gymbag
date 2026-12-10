@@ -99,12 +99,13 @@ Servlet containers strip `;parameters` from every path segment before routing, s
 - An auth exception (`AppliesToRequestPath`) or WAF `allow` rule only applies when it covers both readings. Auth, `block` and `verify` rules, and exploit-probe paths apply when they cover either.
 - A request whose two readings select differently configured routes gets 400, since Gymbag can't know which one the backend acts on.
 - `..;` segments are rejected as traversal (GB-26).
+- `strip_prefix` removes the prefix from the reading that matched the route: it compares the prefix segment by segment without their parameters, so `/api;x/v1/cart` on the prefix `/api/v1` is forwarded as `/cart`, not unstripped.
 
-Forwarding still uses the original path, so `;jsessionid=` still reaches the backend.
+Forwarding otherwise uses the original path, so `;jsessionid=` still reaches the backend.
 
-The first version of this fix used only the servlet reading. Review found that it let `/public;x/secret` use a `/public/*` auth exception, although a backend that keeps parameters serves that path from outside `/public/`. A strip-prefix route could also forward a different path than the one it matched. The dual check closes both.
+The first version of this fix used only the servlet reading. Review found that it let `/public;x/secret` use a `/public/*` auth exception, although a backend that keeps parameters serves that path from outside `/public/`. The dual check closes that. Review also found that a strip-prefix route could forward a different path than the one it matched. Rejecting `..;` and refusing disagreeing routes covered most cases, but not a route such as `/api*` whose pattern matches both readings; the segment-wise `strip_prefix` covers it.
 
-**Tests:** `TestPathParametersCannotDodgeRouteAuth` (reproduced the auth bypass, and the exception bypass of the first version), `TestPathParametersThatChangeTheRouteAreRefused`, `TestCustomRulesHoldWithAndWithoutPathParameters`, `TestSuspiciousPathsMatchWithAndWithoutPathParameters`, `TestCanonicalMatchPathDropsPathParameters`, `TestStripPrefixKeepsPathParametersForBackend`.
+**Tests:** `TestPathParametersCannotDodgeRouteAuth` (reproduced the auth bypass, and the exception bypass of the first version), `TestPathParametersThatChangeTheRouteAreRefused`, `TestStripPrefixRemovesParameterBearingPrefixSegments`, `TestApplyStripPrefixIgnoresPathParametersInThePrefix`, `TestCustomRulesHoldWithAndWithoutPathParameters`, `TestSuspiciousPathsMatchWithAndWithoutPathParameters`, `TestCanonicalMatchPathDropsPathParameters`, `TestStripPrefixKeepsPathParametersForBackend`.
 
 ### GB-04: Underscore header names spoof identity and client IP
 
