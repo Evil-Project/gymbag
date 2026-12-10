@@ -2,7 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/netip"
 	"os"
@@ -281,23 +283,83 @@ func collapseLeadingSlashes(p string) string {
 	return "/" + trimmed
 }
 
-func resolveSafePath(absRoot, urlPath string) (string, string, bool) {
+// staticPath cleans a request path for a static file route and returns its root-relative form ("." for the root)
+// and the cleaned URL path. Paths with NUL bytes are rejected.
+func staticPath(urlPath string) (rel, cleaned string, ok bool) {
 	if strings.ContainsRune(urlPath, 0) {
 		return "", "", false
 	}
-	cleaned := pathpkg.Clean("/" + urlPath)
-	rel := strings.TrimPrefix(cleaned, "/")
-	full := filepath.Join(absRoot, filepath.FromSlash(rel))
-	if full != absRoot && !strings.HasPrefix(full, absRoot+string(filepath.Separator)) {
-		return "", "", false
+	cleaned = pathpkg.Clean("/" + urlPath)
+	rel = strings.TrimPrefix(cleaned, "/")
+	if rel == "" {
+		rel = "."
 	}
-	return full, cleaned, true
+	return rel, cleaned, true
 }
 
+// isHiddenName reports whether a path segment names a dotfile or dot-directory (.git, .env, .htpasswd) that static
+// routes never serve. /.well-known stays reachable for security.txt and similar files.
+func isHiddenName(name string) bool {
+	return len(name) > 1 && name[0] == '.' && name != ".." && name != ".well-known"
+}
+
+func hasHiddenSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if isHiddenName(seg) {
+			return true
+		}
+	}
+	return false
+}
+
+// hiddenFilterFS hides dotfiles from a directory tree served by http.FileServerFS, both from direct requests and
+// from directory listings.
+type hiddenFilterFS struct{ fs.FS }
+
+func (h hiddenFilterFS) Open(name string) (fs.File, error) {
+	if hasHiddenSegment(name) {
+		return nil, fs.ErrNotExist
+	}
+	f, err := h.FS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if info, statErr := f.Stat(); statErr == nil && info.IsDir() {
+		if dir, ok := f.(fs.ReadDirFile); ok {
+			return hiddenFilterDir{dir}, nil
+		}
+	}
+	return f, nil
+}
+
+type hiddenFilterDir struct{ fs.ReadDirFile }
+
+func (d hiddenFilterDir) ReadDir(n int) ([]fs.DirEntry, error) {
+	entries, err := d.ReadDirFile.ReadDir(n)
+	visible := entries[:0]
+	for _, e := range entries {
+		if !isHiddenName(e.Name()) {
+			visible = append(visible, e)
+		}
+	}
+	return visible, err
+}
+
+// serveStaticRoute serves files below rc.Root. Every file is opened through an os.Root, so neither ".." nor a
+// symlink can reach outside the root, and dotfiles are never served or listed.
 func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteConfig, effPath string, siteHeaders map[string]string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	rel, cleanedURLPath, ok := staticPath(effPath)
+	if !ok {
+		http.Error(w, "invalid path", http.StatusBadRequest)
+		return
+	}
+	if hasHiddenSegment(cleanedURLPath) {
+		http.NotFound(w, r)
 		return
 	}
 	absRoot, err := filepath.Abs(rc.Root)
@@ -305,14 +367,15 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 		http.NotFound(w, r)
 		return
 	}
-	full, cleanedURLPath, ok := resolveSafePath(absRoot, effPath)
-	if !ok {
-		http.Error(w, "invalid path", http.StatusBadRequest)
+	root, err := os.OpenRoot(absRoot)
+	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
+	defer root.Close()
 
-	serveFile := func(filePath string) {
-		f, openErr := os.Open(filePath)
+	serveFile := func(name string) {
+		f, openErr := root.Open(name)
 		if openErr != nil {
 			http.NotFound(w, r)
 			return
@@ -330,9 +393,9 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 
 	serveFallbackOrNotFound := func() {
 		if rc.Fallback != "" {
-			if fbPath, _, fbOK := resolveSafePath(absRoot, rc.Fallback); fbOK {
-				if st, stErr := os.Stat(fbPath); stErr == nil && !st.IsDir() {
-					serveFile(fbPath)
+			if fbRel, _, fbOK := staticPath(rc.Fallback); fbOK {
+				if st, stErr := root.Stat(fbRel); stErr == nil && !st.IsDir() {
+					serveFile(fbRel)
 					return
 				}
 			}
@@ -340,9 +403,9 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 		http.NotFound(w, r)
 	}
 
-	info, statErr := os.Stat(full)
+	info, statErr := root.Stat(rel)
 	if statErr != nil {
-		if os.IsNotExist(statErr) {
+		if errors.Is(statErr, fs.ErrNotExist) {
 			serveFallbackOrNotFound()
 			return
 		}
@@ -356,8 +419,8 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 			indexes = []string{"index.html"}
 		}
 		for _, idx := range indexes {
-			cand := filepath.Join(full, idx)
-			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			cand := pathpkg.Join(rel, idx)
+			if st, err := root.Stat(cand); err == nil && !st.IsDir() {
 				serveFile(cand)
 				return
 			}
@@ -371,15 +434,16 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 			if !strings.HasSuffix(u.Path, "/") {
 				u.Path += "/"
 			}
+			u.RawPath = ""
 			cloneReq.URL = &u
-			http.FileServer(http.Dir(absRoot)).ServeHTTP(w, cloneReq)
+			http.FileServerFS(hiddenFilterFS{root.FS()}).ServeHTTP(w, cloneReq)
 			return
 		}
 		serveFallbackOrNotFound()
 		return
 	}
 
-	serveFile(full)
+	serveFile(rel)
 }
 
 func (g *GatewayHandler) serveWAFEndpoint(w http.ResponseWriter, r *http.Request, route *proxy.SiteRoute, path, hostName, clientIP string) {

@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -311,6 +313,62 @@ func TestClientIPHeadersFromTrustedProxiesAreKept(t *testing.T) {
 	_, hdrs, _ := h.snapshot()
 	if hdrs.Get("Cf-Connecting-Ip") != "203.0.113.9" || hdrs.Get("X-Forwarded-For") != "203.0.113.9" {
 		t.Fatalf("headers from a trusted proxy were dropped: %v", hdrs)
+	}
+}
+
+// Static roots must not serve dotfiles (.git, .env, .htpasswd) or follow symlinks out of the root.
+func TestStaticRouteHidesDotfilesAndStaysInsideRoot(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "public")
+	for _, dir := range []string{filepath.Join(root, ".git"), filepath.Join(root, ".well-known"), filepath.Join(root, "docs")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		filepath.Join(root, ".git", "config"):              "GIT-CONFIG",
+		filepath.Join(root, ".env"):                        "DB_PASSWORD=hunter2",
+		filepath.Join(root, ".well-known", "security.txt"): "Contact: security@example.com",
+		filepath.Join(root, "docs", "index.html"):          "DOCS",
+		filepath.Join(parent, "outside.txt"):               "OUTSIDE-ROOT",
+	}
+	for p, body := range files {
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(parent, "outside.txt"), filepath.Join(root, "escape.txt")); err != nil {
+		t.Skipf("symlinks unsupported: %v", err)
+	}
+
+	h := newHardeningRuntime(t, func(c *config.Config) {
+		defOff := false
+		c.Sites = []config.SiteConfig{{
+			Domain:  "files.example.com",
+			Protect: false,
+			WAF:     config.SiteWAFConfig{VerifyLevel: config.VerifyLevelAlways, DefaultRules: &defOff},
+			Routes:  []config.RouteConfig{{Path: "/*", Root: root, Browse: true}},
+		}}
+	})
+	get := func(p string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "https://files.example.com"+p, nil)
+		addBrowserHeaders(req)
+		return h.do(req)
+	}
+	for _, p := range []string{"/.git/config", "/.env", "/docs/../.env", "/escape.txt"} {
+		rec := get(p)
+		if rec.Code == http.StatusOK {
+			t.Fatalf("GET %s served %q", p, rec.Body.String())
+		}
+	}
+	if rec := get("/"); strings.Contains(rec.Body.String(), ".git") || strings.Contains(rec.Body.String(), ".env") {
+		t.Fatalf("directory listing exposes dotfiles: %s", rec.Body.String())
+	}
+	if rec := get("/.well-known/security.txt"); rec.Code != http.StatusOK {
+		t.Fatalf("/.well-known must stay reachable, got %d", rec.Code)
+	}
+	if rec := get("/docs/"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "DOCS") {
+		t.Fatalf("regular files must still be served, got %d %q", rec.Code, rec.Body.String())
 	}
 }
 
