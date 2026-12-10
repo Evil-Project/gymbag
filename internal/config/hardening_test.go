@@ -55,14 +55,14 @@ app.example.com {
 		t.Fatalf("admin_token not parsed: %q", cfg.AdminToken)
 	}
 
-	// The formatter keeps the admin token instead of silently dropping it on `gymbag config set`.
+	// The formatter keeps both secrets instead of silently dropping them on `gymbag config set`.
 	formatted := FormatConfig(cfg)
 	reparsed, err := ParseCaddyfile(formatted)
 	if err != nil {
 		t.Fatalf("re-parse formatted config: %v\n%s", err, formatted)
 	}
-	if reparsed.AdminToken != cfg.AdminToken {
-		t.Fatalf("formatter lost admin_token: %q\n%s", reparsed.AdminToken, formatted)
+	if reparsed.AdminToken != cfg.AdminToken || reparsed.Secret != cfg.Secret {
+		t.Fatalf("formatter lost secrets: admin_token=%q secret=%q\n%s", reparsed.AdminToken, reparsed.Secret, formatted)
 	}
 
 	env := map[string]string{"GYMBAG_ADMIN_TOKEN": "env-admin-token-0123456789", "GYMBAG_DOMAIN": "app.example.com", "GYMBAG_UPSTREAM": ":3000"}

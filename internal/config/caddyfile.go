@@ -2773,6 +2773,9 @@ func FormatConfig(cfg Config) string {
 	if cfg.RedisURL != "" {
 		globalLines = append(globalLines, fmt.Sprintf("    redis %s", cfg.RedisURL))
 	}
+	if cfg.Secret != "" {
+		globalLines = append(globalLines, fmt.Sprintf("    secret %s", quoteIfNeeded(cfg.Secret)))
+	}
 	if cfg.TLS.HSTS != nil {
 		globalLines = append(globalLines, fmt.Sprintf("    hsts %t", *cfg.TLS.HSTS))
 	}
