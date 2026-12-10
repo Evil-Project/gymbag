@@ -27,8 +27,15 @@
 
 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019`、または `GYMBAG_ADMIN=127.0.0.1:2019` で有効になります。
 
-::: warning ループバックまたはプライベートインターフェースにのみバインドしてください
-Admin API には認証トークンがなく、Gymbag を再起動せずに稼働中のルーティングやファイアウォール状態を変更できます。必ず `127.0.0.1:2019` かプライベートな管理インターフェースにバインドしてください。外部からの `Host` および `Origin` ヘッダーを含むリクエストは `403 Forbidden` で拒否され、DNS リバインディングおよびブラウザ CSRF 攻撃を防止します。
+すべてのリクエストに `Authorization: Bearer <token>` ヘッダーが必要です。ヘッダーがない場合やトークンが誤っている場合は `401 Unauthorized` が返ります。トークンは、`admin_token`（Gymbagfile/JSON）または `GYMBAG_ADMIN_TOKEN` が設定されていればその値（16 文字以上）、設定されていなければ Gymbag が初回起動時に `<cert_dir>/admin_token` に生成するランダムなトークンです（モード `0600`。パッケージ版サービスでは `/var/lib/gymbag/certs/admin_token`）。`admin_token` または `GYMBAG_ADMIN_TOKEN` が設定されている間、Gymbag はこのファイルを書き込みも読み込みもせず、以前のファイルは無効のまま残ります。このファイルは削除してください。残しておくと、設定を外したときに再び有効になります。Gymbag がファイルを使う場合、他のユーザーが読めるファイルは `0600` に制限され、制限できなければ Gymbag は起動を拒否します。`gymbag console` は、サーバーと同じ設定・環境・作業ディレクトリで実行すればトークンを自動的に見つけます（相対パスの `cert_dir` は作業ディレクトリから解決されます）。それ以外の場合はトークンを渡してください。設定したトークンなら `GYMBAG_ADMIN_TOKEN=... gymbag console`、生成されたトークンなら `--token-file` を使います。トークンファイルを root とサービスしか読めないパッケージ版サービスでは `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token` です。
+
+```bash
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # または: cat ./certs/admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
+```
+
+::: warning Admin API はループバックに限定してください
+Admin API は、静的ファイルのルート、アップストリーム、ルールを含む設定全体を置き換えたり、Minecraft コンソールを操作したりできます。`127.0.0.1:2019` で待ち受け、トークンファイルは非公開に保ってください。API は暗号化されていない HTTP で提供されるため、ループバック以外の `admin` アドレスへのネットワーク経路上にいる誰もがトークンを読み取れます。また、`Host` が `localhost` や `admin` のホスト名以外の名前の場合（DNS リバインディング対策）や、`Origin` が `Host` と一致しない場合（ブラウザ CSRF 対策）は `403 Forbidden` で拒否されます。これらのチェックはトークンの代わりにはなりません。IP アドレスの `Host` は通過します。
 :::
 
 | メソッド | パス | 説明 |
@@ -40,7 +47,7 @@ Admin API には認証トークンがなく、Gymbag を再起動せずに稼働
 | `POST` | `/api/v1/intel/refresh` | すべての脅威・VPN・AI フィードを即時更新 |
 | `GET` | `/api/v1/rules/remote` | リモートルール URL、読み込み済みルール件数、キャッシュ状態、直近エラー |
 | `POST` | `/api/v1/rules/remote/refresh` | リモートルール URL を取得し WAF エンジンをアトミックにリロード |
-| `GET` | `/api/v1/config` | 現在のランタイム設定を出力（`secret`、`key_password`、`eab_hmac_key` はマスク） |
+| `GET` | `/api/v1/config` | 現在のランタイム設定を出力（`secret`、`admin_token`、`key_password`、`eab_hmac_key`、Redis のパスワードはマスク。`PUT` でマスク済みの値を送り返すと現在の値を維持。マスクされたパスワードを保持できない Redis URL の `PUT` は `422`） |
 | `PUT` | `/api/v1/config` | 稼働中のランタイム設定を検証して置換 |
 | `GET` | `/api/v1/sites` | 設定済み Web サイトと WAF ポリシーを一覧取得 |
 | `POST` | `/api/v1/sites` | 実行時に Web サイトを追加（`201 Created`） |
@@ -58,28 +65,30 @@ Admin API には認証トークンがなく、Gymbag を再起動せずに稼働
 ### ライブ緩和コマンド例
 
 ```bash
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # パッケージ版サービス。それ以外は <cert_dir>/admin_token または設定した admin_token
+
 # app.example.com を検証レベル 0、クリアランス有効期間 30 分に引き締め
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"verify_level": 0, "difficulty": 5, "clearance_ttl": 1800}'
 
 # パスルート、レスポンスヘッダー、ローカルルールソースをライブで更新
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"routes": [{"path": "/static/*", "strip_prefix": "/static", "root": "./dist", "browse": true}], "headers": {"X-Served-By": "gymbag"}, "rule_sources": [{"source": "./rules.d", "dynamic": true}]}'
 
 # Gymbagfile を編集せずに攻撃元 CIDR をブロック
-curl -X POST http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
   -H "Content-Type: application/json" \
   -d '{"name": "drop-abusive-subnet", "action": "block", "ips": ["198.51.100.0/24"]}'
 
 # リモートルールと脅威・VPN・AI フィードを更新
-curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
-curl -X POST http://127.0.0.1:2019/api/v1/intel/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/intel/refresh
 
 # 管理対象 Minecraft サーバーコンソールに接続・コマンド送信（minecraft.console: true が必要）
-curl -N http://127.0.0.1:2019/api/v1/minecraft/console?stream=1
-curl -X POST http://127.0.0.1:2019/api/v1/minecraft/console \
+curl -N -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:2019/api/v1/minecraft/console?stream=1"
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/minecraft/console \
   -H "Content-Type: application/json" \
   -d '{"command": "say Maintenance in 5 minutes"}'
 ```

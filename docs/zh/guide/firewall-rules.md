@@ -84,14 +84,17 @@ gymbag
 ```
 
 ```bash [Admin REST API]
-curl http://127.0.0.1:2019/api/v1/rules/remote
-curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 打包安装的服务；否则使用 <cert_dir>/admin_token 或你配置的 admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
 
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"remote_rules": ["https://rules.example.com/emergency.rules"]}'
 ```
 :::
+
+Admin API 示例读取打包安装的服务的令牌；其他环境请使用 `<cert_dir>/admin_token`，或你设置的 `admin_token` / `GYMBAG_ADMIN_TOKEN`。此时 Gymbag 会忽略令牌文件，但之前留下的文件在移除该设置后会重新生效，请将其删除。详见 [REST API 参考](/zh/reference/api#本地管理-rest-api)。
 
 ### 支持的远程规则格式
 

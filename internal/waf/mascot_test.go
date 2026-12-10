@@ -2,6 +2,8 @@ package waf
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -179,5 +181,25 @@ func TestResolveMascotLocalFileDirectoryRemoteAndCSP(t *testing.T) {
 	// 3. Missing local mascot path returns clear error
 	if _, _, err := ResolveMascot(&config.MascotConfig{Default: filepath.Join(dir, "does-not-exist.png")}, nil, ""); err == nil {
 		t.Fatal("expected error for missing local mascot file")
+	}
+}
+
+// Asset URLs must differ from the ones served before assets got their sandboxing headers, or a browser could reuse
+// a cached pre-upgrade response (without the CSP) for a direct navigation to an SVG mascot.
+func TestMascotAssetNamesDifferFromUnsandboxedReleases(t *testing.T) {
+	dir := t.TempDir()
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.domain)</script></svg>`)
+	file := filepath.Join(dir, "mascot.svg")
+	if err := os.WriteFile(file, svg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sources, _, err := ResolveMascot(nil, &config.MascotConfig{Default: file}, "")
+	if err != nil {
+		t.Fatalf("ResolveMascot: %v", err)
+	}
+	sum := sha256.Sum256(svg)
+	oldURL := "/.waf/assets/custom-mascot-" + hex.EncodeToString(sum[:12]) + ".svg"
+	if sources.PensiveURL == oldURL || !strings.HasPrefix(sources.PensiveURL, "/.waf/assets/custom-mascot-") {
+		t.Fatalf("mascot URL %q reuses the pre-sandboxing name %q", sources.PensiveURL, oldURL)
 	}
 }

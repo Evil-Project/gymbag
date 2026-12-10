@@ -75,8 +75,9 @@
 | `verify_port` | SSH/Minecraft 验证门户共享 HTTPS 端口 | `8443` |
 | `verify_server { ... }` | 可选块，支持 `url`、`port` 和 `tls <cert> <key>` | — |
 | `admin` | 本地 Admin REST API 监听地址（如 `127.0.0.1:2019` 或 `off`） | 关闭 |
+| `admin_token` | Admin REST API 的 Bearer 令牌（至少 16 个字符） | `<cert_dir>/admin_token`（自动生成） |
 | `redis` / `redis_url` | Redis 连接地址（`redis://` 或 `rediss://`） | 内存存储 |
-| `secret` | `waf_clearance` Cookie 的 HMAC 密钥 | `<cert_dir>/secret` |
+| `secret` | `waf_clearance` Cookie 的 HMAC 密钥（至少 16 个字符；建议使用自动生成的默认值） | `<cert_dir>/secret` |
 | `trusted_proxies` | 解析 `X-Forwarded-For` 时信任的下游代理 IP/CIDR | — |
 | `mascot` | 自定义吉祥物文件、目录、`http(s)://` URL 或 `mascot { default / pensive / happy / reject }` 块（也接受 `mascot_pensive`、`mascot_happy`、`mascot_reject`） | 内置默认 |
 | `ip_security` | 启用威胁情报 CIDR 列表（`on`/`off`） | `on` |
@@ -218,7 +219,7 @@ minecraft {
 - `ssh`：`{enabled, port, upstream, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`。
 - `minecraft`：`{enabled, port, upstream, server_properties, server_jar, java_path, jvm_args, server_args, work_dir, auto_restart, console, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`。
 - `verify`：`{url, port, cert_file, key_file}`。
-- `bind_host`、`http_port`、`https_port`、`direct_http`、`admin_addr`、`remote_rules_refresh`、`rules_watch_interval`、`redis_url`、`secret`、`trusted_proxies`、`mascot`。
+- `bind_host`、`http_port`、`https_port`、`direct_http`、`admin_addr`、`admin_token`、`remote_rules_refresh`、`rules_watch_interval`、`redis_url`、`secret`、`trusted_proxies`、`mascot`。
 - `tls`：`{mode, auto_ssl, provider, cert_file, key_file, acme_sh_path, key_password, account_key_file, eab_kid, eab_hmac_key, auto_hosts, cert_dir, acme_email, acme_directory, renew_interval, renew_within_days, hsts}`。
 - `intel`：`{ip_security, ip_security_action, live_reputation, ai_ip_list, vpn_detection, refresh_interval, threat_feeds, ai_ip_feeds, vpn_feeds}`。
 - `defaults`：全局共享的基础 `waf` 对象。

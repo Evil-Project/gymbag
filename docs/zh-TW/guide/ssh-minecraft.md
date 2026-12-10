@@ -62,7 +62,8 @@ sudo ./gymbag init -t ssh --ssh-upstream 127.0.0.1:2222
 # 在前景執行 Gymbag，直接查看 Minecraft stdout/stderr 並由 stdin 輸入指令
 ./gymbag
 
-# 或以背景服務執行 Gymbag，從另一個終端機透過 Admin API 連線操作：
+# 或以背景服務執行 Gymbag，從另一個終端機透過 Admin API 連線操作
+# （管理 API Token 讀取自 <cert_dir>/admin_token、GYMBAG_ADMIN_TOKEN 或 --token-file）：
 ./gymbag console                           # 即時互動式主控台串流 + 指令提示列
 ./gymbag console --cmd "whitelist add Alice"
 ./gymbag console --no-stream --tail 100
@@ -194,3 +195,9 @@ SSH 與 Minecraft 預設共用埠號 `8443` 上的 HTTPS 監聽器（`verify_por
 - `ssh` 與 `minecraft` 的預設 `rate_limit` 為每 `60` 秒 `60` 次嘗試（網站預設為每 `60` 秒 `240` 次）。
 - 寫在 `{ ... }` 內的全域自訂規則在 SSH 與 Minecraft 上同樣會優先於個別服務規則執行（比對 IP/CIDR，並將用戶端 Banner/玩家名稱比對 `user_agent` 規則）。
 - 設定 `redis` / `GYMBAG_REDIS_URL` 後，驗證票證（`gymbag:ticket:<token>`）與已放行 IP（`gymbag:clearance:<service>:<ip>`）會儲存於 Redis，即使服務重啟或跨多個實例也能保留通行狀態。
+
+## 安全注意事項
+
+- **後端看到的是 Gymbag 的位址，而不是用戶端的位址。** Gymbag 以一般 TCP 中繼 SSH 與 Minecraft，因此 `sshd` 與 Minecraft 伺服器看到的所有連線都來自 Gymbag：常見的 Loopback 上游為 `127.0.0.1`，IPv6 Loopback 上游為 `::1`，遠端上游則為 Gymbag 主機的位址。上線前請檢查 sshd 的 `Match Address` 區塊、`AllowUsers user@host`、`authorized_keys` 的 `from=` 選項、fail2ban/sshguard 的 jail 以及 Minecraft 的 `ban-ip`：它們都看不到真實的用戶端位址。請改以名稱或 UUID 封鎖 Minecraft 玩家。`gymbag init` 也會輸出這些警告。
+- **請讓 SSH 後端只監聽 Loopback。** `gymbag init -t ssh` 會寫入 `ListenAddress 127.0.0.1` 與新的後端 `Port`，並將其他頂層 `ListenAddress` 行註解掉，因此即使 `nft`、`iptables` 或 `ipfw` 的防火牆規則在重新開機後遺失，sshd 也無法從網路連線。但它不會修改透過 `Include` 載入的設定片段（例如 `/etc/ssh/sshd_config.d/*.conf`），這些片段仍可能讓 sshd 監聽其他位址。當 `sshd -T` 顯示此類監聽時，`gymbag init` 會發出警告。請刪除相應的 `ListenAddress` 與 `Port` 行，執行 `sshd -t`，重新載入 sshd（例如 `systemctl reload sshd`），再用 `ss -tlnp | grep sshd` 確認執行中的常駐程式只監聽 `127.0.0.1`。
+- **舊版 Server List Ping 會逐位元組原樣轉送。** 舊版（`0xFE`）ping 只有在屬於真實用戶端傳送的三種格式之一時才會轉送，且只回傳後端的回應，因此連線無法接續進入略過驗證的 Login。

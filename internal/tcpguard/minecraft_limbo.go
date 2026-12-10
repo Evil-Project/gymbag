@@ -1630,6 +1630,7 @@ func (p *MinecraftProxy) serveLimbo(
 	closedCh := make(chan struct{})
 	go func() {
 		defer close(closedCh)
+		defer recoverConnPanic(p.logger, "minecraft-limbo", conn)
 		for {
 			pid, payload, _, err := ReadMCPacket(br, 65536)
 			if err != nil {

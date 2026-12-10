@@ -105,11 +105,14 @@ GYMBAG_CLEARANCE_TTL=3600 gymbag
 ```
 
 ```bash [即時 Admin API]
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 套件安裝的服務；否則使用 <cert_dir>/admin_token 或您設定的 admin_token
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/staging.example.com \
   -H "Content-Type: application/json" \
   -d '{"clearance_ttl": 1800}'
 ```
 :::
+
+管理 API 範例讀取套件安裝服務的 Token；其他環境請使用 `<cert_dir>/admin_token`，或您設定的 `admin_token` / `GYMBAG_ADMIN_TOKEN`。此時 Gymbag 會忽略 Token 檔案，但先前留下的檔案在移除該設定後會重新生效，請將其刪除。詳見 [REST API 參考](/zh-TW/reference/api#本機管理-rest-api)。
 
 - `Gymbagfile` 支援的指令別名：`verify_timeout`、`verified_timeout`、`clearance_timeout`、`clearance_ttl`。
 - 支援的環境變數別名：`GYMBAG_CLEARANCE_TTL`、`GYMBAG_VERIFY_TIMEOUT`、`GYMBAG_VERIFIED_TIMEOUT`。

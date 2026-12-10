@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -167,6 +168,7 @@ func (p *SSHProxy) Serve(ctx context.Context, ln net.Listener) error {
 // or sends an SSH_MSG_DISCONNECT prompt containing the HTTPS verification link.
 func (p *SSHProxy) HandleConn(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
+	defer recoverConnPanic(p.logger, "ssh", conn)
 
 	p.mu.RLock()
 	cfg := p.cfg
@@ -321,6 +323,23 @@ func readSSHBanner(conn net.Conn, timeout time.Duration) (banner string, raw []b
 		return "", nil
 	}
 	return strings.TrimRight(string(buf), "\r\n"), buf
+}
+
+// recoverConnPanic stops a panic while handling one raw TCP connection from crashing the whole process (and with
+// it every HTTP site). net/http recovers handler panics itself; the SSH and Minecraft goroutines must do it here.
+func recoverConnPanic(logger *slog.Logger, service string, conn net.Conn) {
+	rec := recover()
+	if rec == nil {
+		return
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	remote := ""
+	if conn != nil && conn.RemoteAddr() != nil {
+		remote = conn.RemoteAddr().String()
+	}
+	logger.Error("recovered from a panic while handling a connection", "service", service, "client", remote, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 }
 
 func relayTCP(ctx context.Context, a, b net.Conn) {

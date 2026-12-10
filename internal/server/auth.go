@@ -128,7 +128,7 @@ func (fa *ForwardAuthenticator) Authenticate(
 	auth *proxy.CompiledAuth,
 	hostName, clientIP, scheme string,
 ) (*http.Request, bool) {
-	if fa == nil || auth == nil || !auth.AppliesTo(config.CanonicalMatchPath(r.URL.Path)) {
+	if fa == nil || auth == nil || !auth.AppliesToRequestPath(r.URL.Path) {
 		return r, true
 	}
 
@@ -139,6 +139,11 @@ func (fa *ForwardAuthenticator) Authenticate(
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
+	if auth.EndpointURL == "" {
+		fa.logger.Warn("forward-auth endpoint is invalid; denying request", "site", hostName)
+		http.Error(w, "authentication service unavailable", http.StatusBadGateway)
+		return nil, false
+	}
 	subReq, err := http.NewRequestWithContext(ctx, http.MethodGet, auth.EndpointURL, nil)
 	if err != nil {
 		fa.logger.Warn("failed to construct forward-auth request", "url", auth.EndpointURL, "error", err)
@@ -249,12 +254,19 @@ func (fa *ForwardAuthenticator) Authenticate(
 		for _, dst := range auth.StripDst {
 			outReq.Header.Del(dst)
 		}
+		// "Remote_User" reaches Rack/CGI/WSGI/PHP backends as the same HTTP_REMOTE_USER as "Remote-User".
+		proxy.DeleteUnderscoreVariants(outReq.Header, auth.StripDst...)
+		var injected []string
 		for _, pair := range auth.CopyPairs {
 			if vals := resp.Header.Values(pair.Src); len(vals) > 0 {
 				outReq.Header[pair.Dst] = slices.Clone(vals)
+				injected = append(injected, pair.Dst)
 			}
 		}
-		return &outReq, true
+		protectInjectedHeaders(outReq.Header, stripSet)
+		// The forwarder drops headers clients use to override the request (X-Original-Url, ...); values that forward
+		// auth vouched for under such a name must still reach the backend.
+		return outReq.WithContext(proxy.WithVerifiedHeaders(outReq.Context(), injected...)), true
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized &&
@@ -290,6 +302,39 @@ func (fa *ForwardAuthenticator) Authenticate(
 		_, _ = io.Copy(w, io.LimitReader(resp.Body, 1<<20))
 	}
 	return nil, false
+}
+
+// protectInjectedHeaders removes the names of injected identity headers from the client's Connection header.
+// Headers listed there are hop-by-hop and get stripped before forwarding, which would let a client send
+// "Connection: Remote-Groups" to make the backend see a request without the groups forward auth vouched for.
+func protectInjectedHeaders(h http.Header, injected map[string]struct{}) {
+	vals := h["Connection"]
+	if len(vals) == 0 || len(injected) == 0 {
+		return
+	}
+	kept := make([]string, 0, len(vals))
+	changed := false
+	for _, raw := range vals {
+		for _, part := range strings.Split(raw, ",") {
+			tok := strings.TrimSpace(part)
+			if tok == "" {
+				continue
+			}
+			if _, isInjected := injected[http.CanonicalHeaderKey(tok)]; isInjected {
+				changed = true
+				continue
+			}
+			kept = append(kept, tok)
+		}
+	}
+	if !changed {
+		return
+	}
+	if len(kept) == 0 {
+		delete(h, "Connection")
+		return
+	}
+	h["Connection"] = []string{strings.Join(kept, ", ")}
 }
 
 func authConnectionOptions(h http.Header) map[string]struct{} {

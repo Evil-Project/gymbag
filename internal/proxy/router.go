@@ -50,7 +50,20 @@ type CompiledAuth struct {
 	exceptPaths []func(string) bool
 }
 
-// AppliesTo reports whether forward authentication applies to reqPath.
+// AppliesToRequestPath reports whether forward authentication applies to the request path rawPath. The path is
+// matched both without ";parameters" (as servlet containers resolve it) and with them (as other backends do), and
+// auth applies when either form needs it: a "/public/*" exception must not exempt "/public;x/secret", which a
+// non-servlet backend serves from outside "/public/".
+func (ca *CompiledAuth) AppliesToRequestPath(rawPath string) bool {
+	matchPath := config.CanonicalMatchPath(rawPath)
+	if ca.AppliesTo(matchPath) {
+		return true
+	}
+	literal := config.CanonicalPath(rawPath)
+	return literal != matchPath && ca.AppliesTo(literal)
+}
+
+// AppliesTo reports whether forward authentication applies to the canonical path reqPath.
 func (ca *CompiledAuth) AppliesTo(reqPath string) bool {
 	if ca == nil {
 		return false
@@ -78,7 +91,8 @@ func compileAuth(raw *config.ForwardAuthConfig) *CompiledAuth {
 	cloned := raw.Clone()
 	endpoint, err := cloned.EndpointURL()
 	if err != nil {
-		return nil
+		// Fail closed: an empty endpoint makes every auth subrequest fail with 502 instead of dropping auth.
+		endpoint = ""
 	}
 	pairs := make([]HeaderCopyPair, 0, len(cloned.CopyHeaders))
 	stripSeen := make(map[string]struct{}, len(cloned.CopyHeaders))

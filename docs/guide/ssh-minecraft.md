@@ -62,7 +62,8 @@ When Gymbag launches the server via `server_jar`, running Gymbag on an interacti
 # Run Gymbag in the foreground with raw Minecraft console stdout/stderr + stdin command input
 ./gymbag
 
-# Or run Gymbag as a daemon and attach from another shell via Admin API:
+# Or run Gymbag as a daemon and attach from another shell via Admin API
+# (reads the Admin API token from <cert_dir>/admin_token, GYMBAG_ADMIN_TOKEN, or --token-file):
 ./gymbag console                           # Live interactive console stream + command prompt
 ./gymbag console --cmd "whitelist add Alice"
 ./gymbag console --no-stream --tail 100
@@ -194,3 +195,9 @@ By default, SSH and Minecraft share an HTTPS listener on port `8443` (`verify_po
 - Default `rate_limit` for SSH and Minecraft is `60` attempts per `60` seconds (sites default to `240` per `60`s).
 - Global custom rules defined inside `{ ... }` also run before per-service rules on SSH and Minecraft (matching IP/CIDR and client banner/username against `user_agent`).
 - When `redis` / `GYMBAG_REDIS_URL` is configured, verification tickets (`gymbag:ticket:<token>`) and cleared IPs (`gymbag:clearance:<service>:<ip>`) are stored in Redis so clearances survive restarts and work across instances.
+
+## Security Notes
+
+- **Backends see Gymbag's address, not the client's.** Gymbag relays SSH and Minecraft as plain TCP, so `sshd` and the Minecraft server see every connection as coming from Gymbag: `127.0.0.1` with the usual loopback upstream, `::1` with an IPv6 loopback upstream, and the Gymbag host's address with a remote one. Review sshd `Match Address` blocks, `AllowUsers user@host`, `authorized_keys` `from=` options, fail2ban/sshguard jails, and Minecraft `ban-ip` before going live; they no longer see real client addresses. Ban Minecraft players by name or UUID instead. `gymbag init` prints these warnings too.
+- **Keep the SSH backend on loopback.** `gymbag init -t ssh` writes `ListenAddress 127.0.0.1` with the new backend `Port` and comments out other top-level `ListenAddress` lines, so sshd stays unreachable from the network even when firewall rules from `nft`, `iptables`, or `ipfw` are lost on reboot. It does not edit `Include`d drop-ins such as `/etc/ssh/sshd_config.d/*.conf`, which can still make sshd listen on other addresses. `gymbag init` warns when `sshd -T` shows such a listener. Remove those `ListenAddress` and `Port` lines, run `sshd -t`, reload sshd (for example `systemctl reload sshd`), and check with `ss -tlnp | grep sshd` that the running daemon only listens on `127.0.0.1`.
+- **Legacy Server List Pings are forwarded byte-exact.** A legacy (`0xFE`) ping is only forwarded when it is one of the three formats real clients send, and only the backend's answer is relayed back, so the connection cannot continue into a Login that skips verification.

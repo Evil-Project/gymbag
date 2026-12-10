@@ -105,11 +105,14 @@ GYMBAG_CLEARANCE_TTL=3600 gymbag
 ```
 
 ```bash [실시간 Admin API]
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 패키지 서비스. 그 외에는 <cert_dir>/admin_token 또는 설정한 admin_token
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/staging.example.com \
   -H "Content-Type: application/json" \
   -d '{"clearance_ttl": 1800}'
 ```
 :::
+
+Admin API 예시는 패키지 서비스의 토큰을 읽습니다. 그 밖의 환경에서는 `<cert_dir>/admin_token` 또는 직접 설정한 `admin_token` / `GYMBAG_ADMIN_TOKEN`을 사용하세요. 후자의 경우 Gymbag은 토큰 파일을 무시하지만, 이전 파일은 설정을 제거하면 다시 유효해지므로 삭제하세요. 자세한 내용은 [REST API 레퍼런스](/ko/reference/api)를 참고하세요.
 
 - `Gymbagfile` 지시어 별칭: `verify_timeout`, `verified_timeout`, `clearance_timeout`, `clearance_ttl`.
 - 환경 변수 별칭: `GYMBAG_CLEARANCE_TTL`, `GYMBAG_VERIFY_TIMEOUT`, `GYMBAG_VERIFIED_TIMEOUT`.

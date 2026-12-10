@@ -105,11 +105,14 @@ GYMBAG_CLEARANCE_TTL=3600 gymbag
 ```
 
 ```bash [Admin API en vivo]
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/staging.example.com \
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # servicio empaquetado; si no, <cert_dir>/admin_token o tu admin_token
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/staging.example.com \
   -H "Content-Type: application/json" \
   -d '{"clearance_ttl": 1800}'
 ```
 :::
+
+Los ejemplos de la Admin API leen el token del servicio empaquetado. En otros casos, usa `<cert_dir>/admin_token`, o el `admin_token` / `GYMBAG_ADMIN_TOKEN` que hayas definido. Gymbag ignora entonces el archivo de token, pero un archivo anterior vuelve a ser válido si quitas el ajuste, así que bórralo. Consulta la [referencia de la REST API](/es/reference/api#admin-rest-api-local).
 
 - Alias admitidos en `Gymbagfile`: `verify_timeout`, `verified_timeout`, `clearance_timeout`, `clearance_ttl`.
 - Alias admitidos en variables de entorno: `GYMBAG_CLEARANCE_TTL`, `GYMBAG_VERIFY_TIMEOUT`, `GYMBAG_VERIFIED_TIMEOUT`.

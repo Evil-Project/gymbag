@@ -84,14 +84,17 @@ gymbag
 ```
 
 ```bash [Admin REST API]
-curl http://127.0.0.1:2019/api/v1/rules/remote
-curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 패키지 서비스. 그 외에는 <cert_dir>/admin_token 또는 설정한 admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
 
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"remote_rules": ["https://rules.example.com/emergency.rules"]}'
 ```
 :::
+
+Admin API 예시는 패키지 서비스의 토큰을 읽습니다. 그 밖의 환경에서는 `<cert_dir>/admin_token` 또는 직접 설정한 `admin_token` / `GYMBAG_ADMIN_TOKEN`을 사용하세요. 후자의 경우 Gymbag은 토큰 파일을 무시하지만, 이전 파일은 설정을 제거하면 다시 유효해지므로 삭제하세요. 자세한 내용은 [REST API 레퍼런스](/ko/reference/api)를 참고하세요.
 
 ### 지원하는 원격 규칙 형식
 

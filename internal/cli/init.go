@@ -599,6 +599,9 @@ func runInitCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		summaries = append(summaries, fmt.Sprintf("minecraft :%d -> %s (%s%s)", cfg.Minecraft.Port, cfg.Minecraft.Upstream, mode, jarNote))
 	}
 	_, _ = fmt.Fprintf(stdout, "Generated %s (%s)\n", outputPath, strings.Join(summaries, "; "))
+	for _, warning := range initSecurityWarnings(cfg) {
+		_, _ = fmt.Fprintf(stderr, "WARN gymbag init: %s\n", warning)
+	}
 	if cfg.NeedsVerifyServer() {
 		vURL := cfg.Verify.URL
 		if vURL == "" {
@@ -1110,4 +1113,35 @@ Flags:
       --system                 Register system-wide service
       --start                  Start registered service immediately
 `)
+}
+
+// initSecurityWarnings lists security caveats of a freshly generated configuration.
+func initSecurityWarnings(cfg config.Config) []string {
+	var warnings []string
+	var secrets []string
+	if cfg.TLS.EABHMACKey != "" {
+		secrets = append(secrets, "eab_hmac_key (use GYMBAG_EAB_HMAC_KEY)")
+	}
+	if config.IsRedactedURL(config.RedactURLPassword(cfg.RedisURL)) {
+		secrets = append(secrets, "the Redis password (use GYMBAG_REDIS_URL)")
+	}
+	if cfg.AdminToken != "" {
+		secrets = append(secrets, "admin_token (use GYMBAG_ADMIN_TOKEN)")
+	}
+	if cfg.Secret != "" {
+		secrets = append(secrets, "secret (use GYMBAG_SECRET)")
+	}
+	if len(secrets) > 0 {
+		warnings = append(warnings, "the config file is world-readable (mode 0644) and contains "+strings.Join(secrets, ", ")+
+			"; keep secrets in an environment file only root can read, such as /etc/gymbag/.env (mode 0600), instead")
+	}
+	if cfg.SSHEnabled() {
+		warnings = append(warnings, "sshd sees every client as 127.0.0.1 behind Gymbag, so sshd_config `Match Address`, `AllowUsers user@host`, "+
+			"authorized_keys `from=` restrictions, and fail2ban/sshguard no longer see real client addresses; review them before going live")
+	}
+	if cfg.MinecraftEnabled() {
+		warnings = append(warnings, "the Minecraft server sees every player as 127.0.0.1 behind Gymbag, so `ban-ip` and IP-based plugins do not work; "+
+			"ban by player name or UUID instead")
+	}
+	return warnings
 }

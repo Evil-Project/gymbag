@@ -251,11 +251,27 @@ func CompilePathMatcher(pattern string) (func(string) bool, error) {
 }
 
 // CanonicalMatchPath returns the form of a request path that route, auth, and WAF rule matching use: '\' counts
-// as '/', runs of '/' are merged, and "." and ".." segments are resolved, the way nginx (merge_slashes), Apache,
-// Tomcat, Rails, and IIS resolve a path before routing it. A trailing slash is kept. Requests are still forwarded
-// with their original path; this only stops "//admin/users" or "/./admin/users" from slipping past an "/admin/*"
-// matcher while the backend serves them as "/admin/users".
+// as '/', ";parameters" are dropped from each segment, runs of '/' are merged, and "." and ".." segments are
+// resolved, the way nginx (merge_slashes), Apache, Tomcat, Jetty, Spring, Rails, and IIS resolve a path before
+// routing it. A trailing slash is kept. Requests are still forwarded with their original path; this only stops
+// "//admin/users", "/./admin/users", or "/admin;x/users" from slipping past an "/admin/*" matcher while the
+// backend serves them as "/admin/users".
+//
+// Only servlet containers (Tomcat, Jetty, Spring) drop ";parameters"; other backends resolve "/public;x/secret"
+// to a path that is not under "/public/". Gymbag can't tell which kind of backend it fronts, so when a path has
+// parameters, access decisions also consider CanonicalPath: an auth exception or WAF allow rule only applies when
+// it covers both forms, and a protection applies when it covers either.
 func CanonicalMatchPath(p string) string {
+	if strings.HasPrefix(p, "/") && strings.IndexByte(p, ';') >= 0 {
+		p = stripPathParameters(strings.ReplaceAll(p, "\\", "/"))
+	}
+	return CanonicalPath(p)
+}
+
+// CanonicalPath is CanonicalMatchPath without dropping ";parameters". It is the form a request is forwarded with
+// after strip_prefix, so parameters such as ";jsessionid=..." still reach the backend, which resolves the path to
+// the same one the route matched.
+func CanonicalPath(p string) string {
 	if !strings.HasPrefix(p, "/") || !needsCanonicalPath(p) {
 		return p
 	}
@@ -273,6 +289,26 @@ func needsCanonicalPath(p string) bool {
 		strings.ContainsRune(p, '\\') || strings.HasSuffix(p, "/.") || strings.HasSuffix(p, "/..")
 }
 
+// stripPathParameters removes ";parameters" from every path segment ("/a;x=1/b;y" -> "/a/b"), as servlet
+// containers do before mapping a request ("..;" becomes "..").
+func stripPathParameters(p string) string {
+	var b strings.Builder
+	b.Grow(len(p))
+	for i := 0; i < len(p); {
+		if p[i] != ';' {
+			b.WriteByte(p[i])
+			i++
+			continue
+		}
+		next := strings.IndexByte(p[i:], '/')
+		if next < 0 {
+			break
+		}
+		i += next
+	}
+	return b.String()
+}
+
 // ApplyStripPrefix removes prefix from path. The result always starts with "/".
 func ApplyStripPrefix(path, prefix string) string {
 	if prefix == "" {
@@ -283,11 +319,43 @@ func ApplyStripPrefix(path, prefix string) string {
 		path = rest
 	} else if rest, ok := cutPrefixFold(path, strings.TrimRight(prefix, "/")); ok {
 		path = rest
+	} else if rest, ok := cutSegmentsIgnoringParameters(path, prefix); ok {
+		path = rest
 	}
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
 	return path
+}
+
+// cutSegmentsIgnoringParameters removes prefix from path segment by segment, comparing each segment without its
+// ";parameters", which is how the route matched it: "/api;x/v1/cart" on the prefix "/api/v1" becomes "/cart", the
+// path a servlet container would also see after the prefix. Otherwise a route such as "/api*" would forward
+// "/api;x/v1/cart" unstripped, and the backend would serve "/api/v1/cart" instead of "/cart". Parameters on the
+// remaining segments are kept.
+func cutSegmentsIgnoringParameters(path, prefix string) (string, bool) {
+	if strings.IndexByte(path, ';') < 0 {
+		return path, false
+	}
+	want := strings.FieldsFunc(prefix, func(r rune) bool { return r == '/' })
+	if len(want) == 0 {
+		return path, false
+	}
+	rest := strings.TrimPrefix(path, "/")
+	for i, w := range want {
+		seg, after, more := strings.Cut(rest, "/")
+		if name, _, _ := strings.Cut(seg, ";"); !strings.EqualFold(name, w) {
+			return path, false
+		}
+		if !more {
+			if i != len(want)-1 {
+				return path, false
+			}
+			return "/", true
+		}
+		rest = after
+	}
+	return "/" + rest, true
 }
 
 func cutPrefixFold(s, prefix string) (string, bool) {

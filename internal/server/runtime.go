@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,6 +95,7 @@ type Runtime struct {
 	Hosts             *localpki.HostsManager
 	HSTS              atomic.Bool
 	directHTTP        atomic.Bool
+	adminToken        atomic.Pointer[string]
 
 	HTTPSHandler      http.Handler
 	HTTPDirectHandler http.Handler
@@ -192,29 +195,107 @@ func ResolveSecret(cfg config.Config, logger *slog.Logger) ([]byte, error) {
 	if cfg.Secret != "" {
 		return []byte(cfg.Secret), nil
 	}
-	secretPath := filepath.Join(cfg.TLS.CertDir, "secret")
-	if raw, err := os.ReadFile(secretPath); err == nil {
-		trimmed := strings.TrimSpace(string(raw))
-		if trimmed != "" {
-			return []byte(trimmed), nil
-		}
+	secret, err := loadOrCreateSecretFile(filepath.Join(cfg.TLS.CertDir, "secret"), "clearance secret", logger)
+	if err != nil {
+		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(secretPath), 0o755); err != nil {
-		return nil, fmt.Errorf("failed to create cert_dir %s: %w", cfg.TLS.CertDir, err)
+	return []byte(secret), nil
+}
+
+// AdminTokenPath returns where Gymbag stores the generated Admin API token for cfg.
+func AdminTokenPath(cfg config.Config) string {
+	return filepath.Join(cfg.TLS.CertDir, "admin_token")
+}
+
+// ResolveAdminToken returns the configured Admin API bearer token or loads/generates <cert_dir>/admin_token (0600).
+func ResolveAdminToken(cfg config.Config, logger *slog.Logger) (string, error) {
+	if cfg.AdminToken != "" {
+		return cfg.AdminToken, nil
+	}
+	return loadOrCreateSecretFile(AdminTokenPath(cfg), "Admin API token", logger)
+}
+
+// loadOrCreateSecretFile returns the trimmed contents of path, generating a random 256-bit value there (mode 0600)
+// when the file is missing or empty. An existing file that other users can access is restricted to 0600 before it
+// is used or replaced, and if that fails it is an error: those users may already know the secret. A value shorter
+// than config.MinSecretLength is refused, since Gymbag never generates one; it could be the remains of a failed
+// write and easy to guess.
+func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, error) {
+	raw, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		if err := restrictSecretFile(path); err != nil {
+			return "", fmt.Errorf("%s file %s: %w", what, path, err)
+		}
+		if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
+			if len(trimmed) < config.MinSecretLength {
+				return "", fmt.Errorf("%s file %s holds fewer than %d characters; delete it to let Gymbag generate a new value", what, path, config.MinSecretLength)
+			}
+			return trimmed, nil
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		// Don't replace a file that exists but can't be read: it may still be the secret other tools use.
+		return "", fmt.Errorf("failed to read %s from %s: %w", what, path, err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("failed to create %s: %w", dir, err)
 	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
-		return nil, err
+		return "", err
 	}
 	generated := base64.RawURLEncoding.EncodeToString(buf)
-	if err := os.WriteFile(secretPath, []byte(generated+"\n"), 0o600); err != nil {
-		return nil, fmt.Errorf("failed to persist clearance secret: %w", err)
+	// Write a new private file (CreateTemp uses mode 0600) and rename it into place, so path only ever holds a
+	// complete value in a file owned by Gymbag: a failed write leaves at most a stray temporary file, never a
+	// truncated secret, and nothing is written into a file someone else created.
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("failed to persist %s: %w", what, err)
 	}
-	_ = os.Chmod(secretPath, 0o600)
+	_, werr := tmp.WriteString(generated + "\n")
+	if serr := tmp.Sync(); werr == nil {
+		werr = serr
+	}
+	if cerr := tmp.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(tmp.Name(), path)
+	}
+	if werr != nil {
+		_ = os.Remove(tmp.Name())
+		return "", fmt.Errorf("failed to persist %s: %w", what, werr)
+	}
+	if err := restrictSecretFile(path); err != nil {
+		return "", fmt.Errorf("%s file %s: %w", what, path, err)
+	}
 	if logger != nil {
-		logger.Info("generated a new clearance secret")
+		logger.Info("generated a new "+what, "file", path)
 	}
-	return []byte(generated), nil
+	return generated, nil
+}
+
+// chmodSecretFile is os.Chmod; tests replace it to simulate a file Gymbag doesn't own.
+var chmodSecretFile = os.Chmod
+
+// restrictSecretFile makes sure only its owner can access the secret file at path, tightening it to 0600 when it
+// is group or world accessible. Windows has no POSIX permission bits; files there inherit the directory's ACL.
+func restrictSecretFile(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0o077 == 0 {
+		return nil
+	}
+	if err := chmodSecretFile(path, 0o600); err != nil {
+		return fmt.Errorf("other users can access it (mode %#o) and it could not be restricted to 0600 (%w); make it owned by the user Gymbag runs as, with mode 0600", info.Mode().Perm(), err)
+	}
+	return nil
 }
 
 func buildMascotState(cfg config.Config) (defaultR *waf.Renderer, siteR map[string]*waf.Renderer, customAssets map[string]waf.AssetEntry, globalSources waf.MascotSources, err error) {
@@ -278,6 +359,13 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 	if err != nil {
 		_ = st.Close()
 		return nil, err
+	}
+	var adminToken string
+	if cfg.AdminAddr != "" {
+		if adminToken, err = ResolveAdminToken(cfg, logger); err != nil {
+			_ = st.Close()
+			return nil, err
+		}
 	}
 
 	intelMgr := opts.Intel
@@ -488,6 +576,7 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 	}
 	rt.defaultRenderer.Store(pages)
 	rt.siteRenderers.Store(&siteRMap)
+	rt.adminToken.Store(&adminToken)
 	if cfg.HTTPSEnabled() && cfg.TLS.HSTS != nil {
 		rt.HSTS.Store(*cfg.TLS.HSTS)
 	}
@@ -574,7 +663,7 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 			renderer.WriteChallenge(w, chalID, diff)
 			return
 		default:
-			gateway.ServeRouted(w, r, route, hostName, clientIP, false)
+			gateway.ServeRouted(responseWriterFor(decision, w), r, route, hostName, clientIP, false)
 		}
 	})
 
@@ -685,6 +774,15 @@ func (rt *Runtime) ReplaceConfig(next config.Config) error {
 	if err != nil {
 		return err
 	}
+	// Resolve the Admin API token from next before changing anything: a reload that drops admin_token switches to
+	// <cert_dir>/admin_token instead of leaving the old token active, and a token that can't be loaded fails the
+	// reload. A runtime started without the Admin API keeps denying every request.
+	var nextAdminToken string
+	if cur := rt.adminToken.Load(); cur != nil && *cur != "" {
+		if nextAdminToken, err = ResolveAdminToken(next, rt.Logger); err != nil {
+			return err
+		}
+	}
 	acmeClient, err := tlsmanager.BuildACMEClientFromConfig(next, rt.acmeHTTP)
 	if err != nil {
 		return err
@@ -725,6 +823,10 @@ func (rt *Runtime) ReplaceConfig(next config.Config) error {
 	rt.cfg = next
 	rt.ACMEClient = acmeClient
 	rt.Pages = nextPages
+	// Under the same lock as the config, so concurrent reloads can't leave one reload's token with another's config.
+	if nextAdminToken != "" {
+		rt.adminToken.Store(&nextAdminToken)
+	}
 	rt.mu.Unlock()
 
 	if rt.Assets != nil {
@@ -1234,10 +1336,18 @@ func (rt *Runtime) Serve(ctx context.Context) error {
 			return fmt.Errorf("failed to bind Admin REST API on %s: %w", cfg.AdminAddr, adminErr)
 		}
 		adminSrv = &http.Server{
-			Handler:           AdminHostGuard(cfg.AdminAddr, rt.AdminHandler),
+			Handler:           AdminHostGuard(cfg.AdminAddr, AdminTokenAuth(rt.AdminToken, rt.AdminHandler)),
 			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
 		}
-		rt.Logger.Info("Admin REST API listening", "addr", cfg.AdminAddr)
+		tokenSource := "admin_token"
+		if cfg.AdminToken == "" {
+			tokenSource = AdminTokenPath(cfg)
+		}
+		rt.Logger.Info("Admin REST API listening", "addr", cfg.AdminAddr, "token", tokenSource)
+		if !isLoopbackListenAddr(cfg.AdminAddr) {
+			rt.Logger.Warn("the Admin REST API listens beyond loopback over plain HTTP; anyone on the network path can read its bearer token, so prefer 127.0.0.1 or an encrypted tunnel", "addr", cfg.AdminAddr)
+		}
 		go func() {
 			if serveErr := adminSrv.Serve(adminLn); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("Admin REST server failed: %w", serveErr)
@@ -1379,4 +1489,25 @@ func (rt *Runtime) renewalLoop(ctx context.Context, intervalSeconds, withinDays 
 			}
 		}
 	}
+}
+
+// AdminToken returns the bearer token the Admin REST API currently requires ("" denies every request).
+func (rt *Runtime) AdminToken() string {
+	if p := rt.adminToken.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// isLoopbackListenAddr reports whether addr ("host:port") only listens on a loopback interface.
+func isLoopbackListenAddr(addr string) bool {
+	h, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(strings.Trim(h, "[]"))
+	return err == nil && ip.Unmap().IsLoopback()
 }

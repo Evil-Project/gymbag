@@ -63,3 +63,38 @@ func TestAdminHostGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminTokenAuth(t *testing.T) {
+	const token = "admin-token-0123456789abcdef"
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	cases := []struct {
+		name   string
+		token  string
+		header string
+		want   int
+	}{
+		{"valid bearer token", token, "Bearer " + token, http.StatusNoContent},
+		{"scheme is case-insensitive", token, "bearer " + token, http.StatusNoContent},
+		{"missing header", token, "", http.StatusUnauthorized},
+		{"wrong token", token, "Bearer " + token + "x", http.StatusUnauthorized},
+		{"token prefix", token, "Bearer " + token[:10], http.StatusUnauthorized},
+		{"basic scheme", token, "Basic " + token, http.StatusUnauthorized},
+		{"empty configured token denies all", "", "Bearer ", http.StatusUnauthorized},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:2019/api/v1/config", nil)
+			if tc.header != "" {
+				r.Header.Set("Authorization", tc.header)
+			}
+			rec := httptest.NewRecorder()
+			AdminTokenAuth(func() string { return tc.token }, next).ServeHTTP(rec, r)
+			if rec.Code != tc.want {
+				t.Fatalf("status %d, want %d", rec.Code, tc.want)
+			}
+			if tc.want == http.StatusUnauthorized && rec.Header().Get("WWW-Authenticate") == "" {
+				t.Fatal("401 without WWW-Authenticate")
+			}
+		})
+	}
+}

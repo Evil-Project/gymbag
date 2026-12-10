@@ -27,8 +27,15 @@ Servidos en `verify_port` (por defecto `8443`), o en `https_port` (`443`) cuando
 
 Se habilita con `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019` o `GYMBAG_ADMIN=127.0.0.1:2019`.
 
-::: warning Enlaza solo a loopback o interfaces privadas
-La Admin API no solicita token de autenticación y modifica el enrutamiento en vivo y el estado del firewall sin reiniciar Gymbag. Enlázala siempre a `127.0.0.1:2019` o a una interfaz privada de gestión. Las cabeceras `Host` y `Origin` ajenas se rechazan con `403 Forbidden` para evitar ataques de DNS rebinding y CSRF desde el navegador.
+Cada solicitud necesita una cabecera `Authorization: Bearer <token>`; sin ella, o con un token incorrecto, la respuesta es `401 Unauthorized`. El token es `admin_token` (Gymbagfile/JSON) o `GYMBAG_ADMIN_TOKEN` si están definidos (al menos 16 caracteres); si no, es un token aleatorio que Gymbag genera en el primer arranque en `<cert_dir>/admin_token` (modo `0600`; `/var/lib/gymbag/certs/admin_token` para el servicio empaquetado). Mientras `admin_token` o `GYMBAG_ADMIN_TOKEN` estén definidos, Gymbag no escribe ni lee ese archivo, y un archivo anterior queda inactivo; bórralo, o volverá a ser válido si quitas el ajuste. Cuando Gymbag sí usa el archivo y otros usuarios pueden leerlo, Gymbag lo restringe a `0600` o se niega a arrancar. `gymbag console` encuentra el token por sí solo cuando se ejecuta con la configuración, el entorno y el directorio de trabajo del servidor (un `cert_dir` relativo se resuelve desde él). Si no, pásale el token: `GYMBAG_ADMIN_TOKEN=... gymbag console` para un token configurado o `--token-file` para uno generado; para el servicio empaquetado, cuyo archivo de token solo pueden leer root y el servicio, eso es `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`.
+
+```bash
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # o bien: cat ./certs/admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/health
+```
+
+::: warning Mantén la Admin API en loopback
+La Admin API puede reemplazar toda la configuración, incluidas las raíces de archivos estáticos, los upstreams y las reglas, y manejar la consola de Minecraft. Mantenla en `127.0.0.1:2019` y guarda el archivo de token en privado: la API se sirve por HTTP sin cifrar, así que cualquiera en la ruta de red hacia una dirección `admin` que no sea loopback puede leer el token. Además, las solicitudes se rechazan con `403 Forbidden` si su `Host` es un nombre distinto de `localhost` o del host de `admin` (contra el DNS rebinding) o si su `Origin` no coincide con `Host` (contra el CSRF desde el navegador). Estas comprobaciones no sustituyen al token: un `Host` con una dirección IP las supera.
 :::
 
 | Método | Ruta | Descripción |
@@ -40,7 +47,7 @@ La Admin API no solicita token de autenticación y modifica el enrutamiento en v
 | `POST` | `/api/v1/intel/refresh` | Refresca de inmediato todos los feeds de amenazas, VPN e IA |
 | `GET` | `/api/v1/rules/remote` | URLs de reglas remotas, conteos de reglas cargadas, estado de caché y últimos errores |
 | `POST` | `/api/v1/rules/remote/refresh` | Descarga las URLs de reglas remotas y recarga el motor WAF atómicamente |
-| `GET` | `/api/v1/config` | Vuelca la configuración activa en ejecución (`secret`, `key_password` y `eab_hmac_key` ocultados) |
+| `GET` | `/api/v1/config` | Vuelca la configuración activa en ejecución (oculta `secret`, `admin_token`, `key_password`, `eab_hmac_key` y la contraseña de Redis; si un `PUT` envía de vuelta un valor oculto, se conserva el actual, y un `PUT` cuya URL de Redis no puede conservar la contraseña oculta recibe `422`) |
 | `PUT` | `/api/v1/config` | Valida y reemplaza la configuración activa en ejecución |
 | `GET` | `/api/v1/sites` | Lista sitios web configurados y políticas WAF |
 | `POST` | `/api/v1/sites` | Añade un sitio web en tiempo de ejecución (`201 Created`) |
@@ -58,24 +65,26 @@ La Admin API no solicita token de autenticación y modifica el enrutamiento en v
 ### Ejemplos de mitigación en vivo
 
 ```bash
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # servicio empaquetado; si no, <cert_dir>/admin_token o tu admin_token
+
 # Endurecer app.example.com a verify level 0 con una ventana de autorización de 30 minutos
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"verify_level": 0, "difficulty": 5, "clearance_ttl": 1800}'
 
 # Parchear rutas por path, cabeceras de respuesta y fuentes de reglas locales en vivo
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"routes": [{"path": "/static/*", "strip_prefix": "/static", "root": "./dist", "browse": true}], "headers": {"X-Served-By": "gymbag"}, "rule_sources": [{"source": "./rules.d", "dynamic": true}]}'
 
 # Bloquear un CIDR abusivo sin editar Gymbagfile
-curl -X POST http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com/rules \
   -H "Content-Type: application/json" \
   -d '{"name": "drop-abusive-subnet", "action": "block", "ips": ["198.51.100.0/24"]}'
 
 # Refrescar reglas remotas y feeds de amenazas/VPN/IA
-curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
-curl -X POST http://127.0.0.1:2019/api/v1/intel/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/intel/refresh
 ```
 
 ## Estado compartido en Redis

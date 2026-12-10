@@ -62,7 +62,8 @@ Cuando Gymbag arranca el servidor mediante `server_jar`, ejecutar Gymbag en una 
 # Ejecutar Gymbag en primer plano con stdout/stderr directo de Minecraft + entrada de comandos por stdin
 ./gymbag
 
-# O ejecutar Gymbag como demonio y conectarse desde otra terminal vía Admin API:
+# O ejecutar Gymbag como demonio y conectarse desde otra terminal vía Admin API
+# (lee el token de la Admin API de <cert_dir>/admin_token, GYMBAG_ADMIN_TOKEN o --token-file):
 ./gymbag console                           # Flujo interactivo en vivo + prompt de comandos
 ./gymbag console --cmd "whitelist add Alice"
 ./gymbag console --no-stream --tail 100
@@ -192,3 +193,9 @@ Por defecto, SSH y Minecraft comparten un listener HTTPS en el puerto `8443` (`v
 - El `rate_limit` por defecto para SSH y Minecraft es `60` intentos cada `60` segundos (los sitios usan `240` cada `60`s).
 - Las reglas personalizadas globales definidas dentro de `{ ... }` también se ejecutan antes que las reglas de cada servicio en SSH y Minecraft (comparando IP/CIDR y el banner del cliente o nombre de usuario contra `user_agent`).
 - Cuando `redis` / `GYMBAG_REDIS_URL` está configurado, los tickets de verificación (`gymbag:ticket:<token>`) y las IPs autorizadas (`gymbag:clearance:<service>:<ip>`) se almacenan en Redis para que las autorizaciones sobrevivan a reinicios y funcionen entre instancias.
+
+## Notas de seguridad
+
+- **Los backends ven la dirección de Gymbag, no la del cliente.** Gymbag retransmite SSH y Minecraft como TCP simple, así que `sshd` y el servidor de Minecraft ven todas las conexiones como procedentes de Gymbag: `127.0.0.1` con el upstream de loopback habitual, `::1` con un upstream de loopback IPv6 y la dirección del host de Gymbag con uno remoto. Antes de pasar a producción, revisa los bloques `Match Address` de sshd, `AllowUsers usuario@host`, las opciones `from=` de `authorized_keys`, las jails de fail2ban/sshguard y `ban-ip` de Minecraft: ya no ven las direcciones reales de los clientes. Banea a los jugadores de Minecraft por nombre o UUID. `gymbag init` también muestra estos avisos.
+- **Mantén el backend SSH en loopback.** `gymbag init -t ssh` escribe `ListenAddress 127.0.0.1` con el nuevo `Port` del backend y comenta las demás líneas `ListenAddress` de nivel superior, así que sshd sigue inaccesible desde la red aunque las reglas de firewall de `nft`, `iptables` o `ipfw` se pierdan al reiniciar. No edita los archivos que se cargan con `Include`, como `/etc/ssh/sshd_config.d/*.conf`, que todavía pueden hacer que sshd escuche en otras direcciones. `gymbag init` avisa cuando `sshd -T` muestra una escucha así. Elimina esas líneas `ListenAddress` y `Port`, ejecuta `sshd -t`, recarga sshd (por ejemplo `systemctl reload sshd`) y comprueba con `ss -tlnp | grep sshd` que el demonio en ejecución solo escucha en `127.0.0.1`.
+- **Los Server List Pings heredados se reenvían byte a byte.** Un ping heredado (`0xFE`) solo se reenvía si tiene uno de los tres formatos que envían los clientes reales, y solo se devuelve la respuesta del backend, así que la conexión no puede continuar con un Login que se salte la verificación.

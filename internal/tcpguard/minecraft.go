@@ -418,6 +418,7 @@ func (p *MinecraftProxy) Serve(ctx context.Context, ln net.Listener) error {
 // HandleConn inspects the Minecraft Java handshake and login packets before relaying to upstream.
 func (p *MinecraftProxy) HandleConn(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
+	defer recoverConnPanic(p.logger, "minecraft", conn)
 
 	p.mu.RLock()
 	cfg := p.cfg
@@ -444,14 +445,19 @@ func (p *MinecraftProxy) HandleConn(ctx context.Context, conn net.Conn) {
 		return
 	}
 
-	// Legacy Minecraft 1.6 Server List Ping (0xFE): passthrough unless hard-blocked.
+	// Legacy (pre-1.7) Server List Ping (0xFE): forward the exact ping unless hard-blocked. The connection is never
+	// relayed raw: vanilla's legacy ping handler hands anything that is not a well-formed legacy ping to the modern
+	// frame decoder, so "FE 00 <handshake>" would otherwise reach the backend as an unverified Login.
 	if peekByte[0] == 0xFE {
-		_ = conn.SetReadDeadline(time.Time{})
 		dec := eng.Evaluate(ctx, ConnInfo{Service: "minecraft", ClientIP: clientIP})
 		if dec.Action == waf.ActionDeny {
 			return
 		}
-		p.relayBuffered(ctx, conn, br, cfg.Upstream, nil)
+		ping, ok := readLegacyPing(conn, br)
+		if !ok {
+			return
+		}
+		p.relayLegacyPing(ctx, conn, cfg.Upstream, ping)
 		return
 	}
 
@@ -663,6 +669,108 @@ func (p *MinecraftProxy) relayUpstream(ctx context.Context, client net.Conn, ups
 		_ = up.SetWriteDeadline(time.Time{})
 	}
 	relayTCP(ctx, client, up)
+}
+
+const (
+	// legacyPingFollowUpWait is how long readLegacyPing waits for the next byte of a legacy ping before deciding
+	// the client sent the shorter "FE" (Beta 1.8–1.3) or "FE 01" (1.4–1.5) form.
+	legacyPingFollowUpWait = 500 * time.Millisecond
+	// legacyPingReadTimeout bounds reading the rest of a 1.6 "MC|PingHost" ping.
+	legacyPingReadTimeout = 2 * time.Second
+	// legacyPingRelayTimeout bounds the whole backend exchange of a forwarded legacy ping.
+	legacyPingRelayTimeout = 10 * time.Second
+	// maxLegacyPingResponse caps the backend's legacy kick-packet answer relayed to the client.
+	maxLegacyPingResponse = 64 * 1024
+	// maxLegacyPingHostUnits bounds the hostname (in UTF-16 code units) of a 1.6 ping.
+	maxLegacyPingHostUnits = 255
+)
+
+// legacyPingChannel is "MC|PingHost" in UTF-16BE, the plugin channel of a Minecraft 1.6 Server List Ping.
+var legacyPingChannel = []byte{
+	0x00, 'M', 0x00, 'C', 0x00, '|', 0x00, 'P', 0x00, 'i', 0x00, 'n', 0x00, 'g', 0x00, 'H', 0x00, 'o', 0x00, 's', 0x00, 't',
+}
+
+// readLegacyPing reads one complete pre-1.7 Server List Ping and returns its exact bytes. Only the three forms real
+// clients send are accepted: "FE" (Beta 1.8–1.3), "FE 01" (1.4–1.5), and "FE 01 FA" followed by an "MC|PingHost"
+// plugin message (1.6). Anything else, including data buffered after a 1.6 ping, is rejected.
+func readLegacyPing(conn net.Conn, br *bufio.Reader) ([]byte, bool) {
+	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
+
+	if b, err := br.ReadByte(); err != nil || b != 0xFE {
+		return nil, false
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(legacyPingFollowUpWait))
+	b, err := br.ReadByte()
+	if err != nil {
+		return []byte{0xFE}, true
+	}
+	if b != 0x01 {
+		return nil, false
+	}
+	b, err = br.ReadByte()
+	if err != nil {
+		return []byte{0xFE, 0x01}, true
+	}
+	if b != 0xFA {
+		return nil, false
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(legacyPingReadTimeout))
+	var head [2 + 22 + 2]byte
+	if _, err := io.ReadFull(br, head[:]); err != nil {
+		return nil, false
+	}
+	if binary.BigEndian.Uint16(head[0:2]) != uint16(len(legacyPingChannel)/2) || !bytes.Equal(head[2:24], legacyPingChannel) {
+		return nil, false
+	}
+	dataLen := int(binary.BigEndian.Uint16(head[24:26]))
+	if dataLen < 1+2+4 || dataLen > 1+2+2*maxLegacyPingHostUnits+4 {
+		return nil, false
+	}
+	data := make([]byte, dataLen)
+	if _, err := io.ReadFull(br, data); err != nil {
+		return nil, false
+	}
+	if hostUnits := int(binary.BigEndian.Uint16(data[1:3])); 1+2+2*hostUnits+4 != dataLen {
+		return nil, false
+	}
+	if br.Buffered() > 0 {
+		return nil, false
+	}
+
+	ping := make([]byte, 0, 3+len(head)+len(data))
+	ping = append(ping, 0xFE, 0x01, 0xFA)
+	ping = append(ping, head[:]...)
+	ping = append(ping, data...)
+	return ping, true
+}
+
+// relayLegacyPing sends exactly ping to the backend and relays only the backend's answer back to the client. No
+// further client bytes are forwarded, so the connection cannot continue into a Login after the ping.
+func (p *MinecraftProxy) relayLegacyPing(ctx context.Context, client net.Conn, upstream string, ping []byte) {
+	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	up, err := p.dialer(dialCtx, "tcp", upstream)
+	cancel()
+	if err != nil {
+		p.logger.Warn("Minecraft upstream dial failed", "upstream", upstream, "error", err)
+		return
+	}
+	defer up.Close()
+	// Like relayTCP, close both sockets when ctx ends (shutdown, reload), so a backend that withholds its answer
+	// can't hold the exchange open until the deadline.
+	stop := context.AfterFunc(ctx, func() {
+		_ = up.Close()
+		_ = client.Close()
+	})
+	defer stop()
+
+	deadline := time.Now().Add(legacyPingRelayTimeout)
+	_ = up.SetDeadline(deadline)
+	_ = client.SetWriteDeadline(deadline)
+	if _, err := up.Write(ping); err != nil {
+		return
+	}
+	_, _ = io.Copy(client, io.LimitReader(up, maxLegacyPingResponse))
 }
 
 func parseMCLoginStartUUID(protoVer int32, username string, rest []byte) [16]byte {

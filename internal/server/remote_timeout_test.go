@@ -25,7 +25,7 @@ verify path /remote-challenge*
 
 	cfg, err := config.ParseCaddyfile(`
 		{
-			secret test-secret
+			secret test-secret-0123456789
 			cert_dir ` + t.TempDir() + `
 			tls selfsigned
 			cookie_secure false

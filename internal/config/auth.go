@@ -73,6 +73,16 @@ func ParseCopyHeaderMapping(spec string) (src, dst string, err error) {
 	return http.CanonicalHeaderKey(src), http.CanonicalHeaderKey(dst), nil
 }
 
+// copyHeaderReservedDestinations are request headers the forwarder always drops (hop-by-hop, Host,
+// Content-Length) or overwrites with its own values (X-Forwarded-For/Host/Proto, X-Real-Ip). A copy_headers mapping
+// onto one of them could never reach the backend, so validation rejects it instead of dropping the value silently.
+var copyHeaderReservedDestinations = map[string]struct{}{
+	"Connection": {}, "Keep-Alive": {}, "Proxy-Authenticate": {}, "Proxy-Authorization": {},
+	"Te": {}, "Trailer": {}, "Trailers": {}, "Transfer-Encoding": {}, "Upgrade": {},
+	"Host": {}, "Content-Length": {},
+	"X-Forwarded-For": {}, "X-Forwarded-Host": {}, "X-Forwarded-Proto": {}, "X-Real-Ip": {},
+}
+
 // Validate normalizes and checks ForwardAuthConfig.
 func (a *ForwardAuthConfig) Validate() error {
 	if a == nil {
@@ -129,6 +139,9 @@ func (a *ForwardAuthConfig) Validate() error {
 			if mErr != nil {
 				return mErr
 			}
+			if _, reserved := copyHeaderReservedDestinations[dst]; reserved {
+				return fmt.Errorf("copy_headers %q: %s is a header Gymbag removes or sets itself on forwarded requests, so the copied value would never reach the backend; choose another header name", entry, dst)
+			}
 			if src == dst {
 				cleaned = append(cleaned, src)
 			} else {
@@ -180,6 +193,10 @@ func (a *ForwardAuthConfig) Validate() error {
 	}
 	if a.Timeout == 0 {
 		a.Timeout = DefaultAuthTimeout
+	}
+	// Resolve the endpoint now: an auth block whose endpoint cannot be built must fail validation rather than load.
+	if _, err := a.EndpointURL(); err != nil {
+		return fmt.Errorf("invalid auth endpoint: %w", err)
 	}
 	return nil
 }

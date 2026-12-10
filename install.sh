@@ -84,18 +84,78 @@ detect_downloader() {
   fi
 }
 
+# curl_get runs curl, refusing redirects to plain HTTP and TLS older than 1.2 when the release URL is HTTPS.
+curl_get() {
+  if [ "${HTTPS_ONLY:-0}" -eq 1 ]; then
+    curl --proto '=https' --tlsv1.2 "$@"
+  else
+    curl "$@"
+  fi
+}
+
+# https_log_ok checks the response log of `wget -S` or `fetch -v` (file $1) for an HTTPS download: it fails when a
+# redirect left HTTPS, or when the log shows no response at all, so a tool whose log can't be read fails closed.
+https_log_ok() {
+  awk '
+    { line = tolower($0) }
+    line ~ /^[[:space:]]*http\/[0-9.]+[[:space:]]+[0-9][0-9][0-9]/ { seen = 1 }
+    line ~ /^--[0-9-]+ [0-9:]+--  / { seen = 1; if (line !~ /^--[0-9-]+ [0-9:]+--  https:\/\//) bad = 1 }
+    line ~ /^requesting / { seen = 1; if (line !~ /^requesting https:\/\//) bad = 1 }
+    line ~ /^[[:space:]]*location:[[:space:]]*[a-z][a-z0-9+.-]*:/ && line !~ /^[[:space:]]*location:[[:space:]]*https:/ { bad = 1 }
+    line ~ /^[0-9]+ redirect to [a-z][a-z0-9+.-]*:/ && line !~ /^[0-9]+ redirect to https:/ { bad = 1 }
+    END { if (bad || !seen) exit 1; exit 0 }
+  ' "$1"
+}
+
+# logged_download URL DEST CHECK CMD... runs a wget or fetch download (CMD writes to DEST) in the C locale, with
+# its output in a log that is printed if the download fails. With CHECK=log-check and an HTTPS release URL, it also
+# rejects the download afterwards if the log shows a redirect away from HTTPS: GNU and BusyBox wget and FreeBSD
+# fetch can't refuse such redirects themselves, unlike curl --proto-redir (implied by --proto) and Wget2
+# --https-only. The C locale keeps wget's own messages ("Location: ... [following]") in English for the check.
+logged_download() {
+  ld_url="$1"
+  ld_dest="$2"
+  ld_check="$3"
+  shift 3
+  ld_log="$(mktemp 2>/dev/null || mktemp -t gymbag-dl)" || return 1
+  if ! LC_ALL=C "$@" >"$ld_log" 2>&1; then
+    cat "$ld_log" >&2
+    rm -f "$ld_log"
+    return 1
+  fi
+  if [ "$ld_check" = log-check ] && [ "${HTTPS_ONLY:-0}" -eq 1 ] && ! https_log_ok "$ld_log"; then
+    rm -f "$ld_log" "$ld_dest"
+    warn "Refusing ${ld_url}: the download was redirected away from HTTPS, or its redirects could not be checked. Install curl, or use a release URL that stays on HTTPS."
+    return 1
+  fi
+  rm -f "$ld_log"
+}
+
+is_wget2() {
+  wget --version 2>/dev/null | head -n 1 | grep -q 'Wget2'
+}
+
 download_file() {
   dl_url="$1"
   dl_dest="$2"
   case "$DOWNLOADER" in
     curl)
-      curl -fsSL --retry 3 --retry-delay 1 -o "$dl_dest" "$dl_url"
+      curl_get -fsSL --retry 3 --retry-delay 1 -o "$dl_dest" "$dl_url"
       ;;
     wget)
-      wget -qO "$dl_dest" "$dl_url"
+      if [ "${HTTPS_ONLY:-0}" -eq 1 ] && is_wget2; then
+        # Wget2 refuses redirects away from HTTPS itself, but then exits 0 without a file, so check that one arrived.
+        logged_download "$dl_url" "$dl_dest" no-log-check wget --https-only -O "$dl_dest" "$dl_url" || return 1
+        if [ ! -s "$dl_dest" ]; then
+          warn "Refusing ${dl_url}: the download was redirected away from HTTPS."
+          return 1
+        fi
+      else
+        logged_download "$dl_url" "$dl_dest" log-check wget -S -O "$dl_dest" "$dl_url"
+      fi
       ;;
     fetch)
-      fetch -qo "$dl_dest" "$dl_url"
+      logged_download "$dl_url" "$dl_dest" log-check fetch -v -o "$dl_dest" "$dl_url"
       ;;
   esac
 }
@@ -104,13 +164,19 @@ download_stdout() {
   dl_url="$1"
   case "$DOWNLOADER" in
     curl)
-      curl -fsSL --retry 3 --retry-delay 1 "$dl_url"
+      curl_get -fsSL --retry 3 --retry-delay 1 "$dl_url"
       ;;
-    wget)
-      wget -qO- "$dl_url"
-      ;;
-    fetch)
-      fetch -qo - "$dl_url"
+    *)
+      # Check the download before printing any of it.
+      ds_tmp="$(mktemp 2>/dev/null || mktemp -t gymbag-dl)" || return 1
+      if download_file "$dl_url" "$ds_tmp"; then
+        cat "$ds_tmp"
+        ds_rc=0
+      else
+        ds_rc=1
+      fi
+      rm -f "$ds_tmp"
+      return "$ds_rc"
       ;;
   esac
 }
@@ -208,7 +274,7 @@ resolve_latest_tag() {
 
   case "$DOWNLOADER" in
     curl)
-      effective_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)"
+      effective_url="$(curl_get -fsSL -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)"
       resolved_tag="$(extract_tag_from_url "$effective_url")"
       ;;
     wget)
@@ -512,6 +578,16 @@ main() {
     BASE_URL_OVERRIDDEN=0
     RELEASE_ROOT="https://github.com/${REPO}"
   fi
+
+  case "$RELEASE_ROOT" in
+    https://*)
+      HTTPS_ONLY=1
+      ;;
+    *)
+      HTTPS_ONLY=0
+      warn "Release URL ${RELEASE_ROOT} is not HTTPS; the download and its checksum can be tampered with in transit."
+      ;;
+  esac
 
   detect_downloader
   detect_os

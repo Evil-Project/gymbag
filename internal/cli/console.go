@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,6 +32,7 @@ func runConsoleCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	var (
 		cfgPath   string
 		adminAddr string
+		tokenFile string
 		cmdLine   string
 		tail      int
 		noStream  bool
@@ -38,6 +40,7 @@ func runConsoleCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	fs.StringVar(&cfgPath, "c", "", "Path to config file (used to look up admin_addr)")
 	fs.StringVar(&cfgPath, "config", "", "Path to config file (used to look up admin_addr)")
 	fs.StringVar(&adminAddr, "admin", "", "Admin API listen address or URL (defaults to config admin_addr or 127.0.0.1:2019)")
+	fs.StringVar(&tokenFile, "token-file", "", "File holding the Admin API token (defaults to GYMBAG_ADMIN_TOKEN, config admin_token, or <cert_dir>/admin_token)")
 	fs.StringVar(&cmdLine, "cmd", "", "Send a single console command to the managed Minecraft server and exit")
 	fs.IntVar(&tail, "tail", 200, "Number of buffered console lines to display on attach")
 	fs.BoolVar(&noStream, "no-stream", false, "Print buffered console output and exit without live streaming")
@@ -62,10 +65,16 @@ func runConsoleCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		_, _ = fmt.Fprintf(stderr, "ERROR gymbag console: %v\n", err)
 		return 1
 	}
+	token, err := resolveConsoleAdminToken(tokenFile, cfgPath)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "ERROR gymbag console: %v\n", err)
+		return 1
+	}
+	adminCtx := adminClientContext{baseURL: baseURL, token: token}
 
 	if strings.TrimSpace(cmdLine) != "" {
 		client := consoleHTTPClientFactory(10 * time.Second)
-		action, err := sendConsoleCommandHTTP(context.Background(), client, baseURL, cmdLine)
+		action, err := sendConsoleCommandHTTP(context.Background(), client, adminCtx, cmdLine)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "ERROR gymbag console: %v\n", err)
 			return 1
@@ -80,7 +89,7 @@ func runConsoleCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 
 	if noStream {
 		client := consoleHTTPClientFactory(10 * time.Second)
-		lines, err := fetchConsoleSnapshotHTTP(context.Background(), client, baseURL, tail)
+		lines, err := fetchConsoleSnapshotHTTP(context.Background(), client, adminCtx, tail)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "ERROR gymbag console: %v\n", err)
 			return 1
@@ -91,7 +100,62 @@ func runConsoleCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		return 0
 	}
 
-	return streamInteractiveConsole(baseURL, tail, stdin, stdout, stderr)
+	return streamInteractiveConsole(adminCtx, tail, stdin, stdout, stderr)
+}
+
+// adminClientContext addresses the Admin API: its base URL and the bearer token sent with every request.
+type adminClientContext struct {
+	baseURL string
+	token   string
+}
+
+func (a adminClientContext) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, a.baseURL+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if a.token != "" {
+		req.Header.Set("Authorization", "Bearer "+a.token)
+	}
+	return req, nil
+}
+
+// resolveConsoleAdminToken finds the Admin API token: --token-file, then GYMBAG_ADMIN_TOKEN, then the config's
+// admin_token, then the token file Gymbag generates in <cert_dir>/admin_token. An empty result is not an error; the
+// Admin API then answers 401 with a hint.
+func resolveConsoleAdminToken(tokenFile, cfgPath string) (string, error) {
+	if path := strings.TrimSpace(tokenFile); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("failed to read --token-file: %w", err)
+		}
+		return strings.TrimSpace(string(raw)), nil
+	}
+	if tok := strings.TrimSpace(os.Getenv("GYMBAG_ADMIN_TOKEN")); tok != "" {
+		return tok, nil
+	}
+	certDir := strings.TrimSpace(os.Getenv("GYMBAG_CERT_DIR"))
+	resolvedCfg := strings.TrimSpace(cfgPath)
+	if resolvedCfg == "" {
+		resolvedCfg = resolveWatchedPath("")
+	}
+	if resolvedCfg != "" {
+		if cfg, err := config.LoadWithEnv(config.LoadOptions{ConfigPath: resolvedCfg}, os.Getenv); err == nil {
+			if cfg.AdminToken != "" {
+				return cfg.AdminToken, nil
+			}
+			if cfg.TLS.CertDir != "" {
+				certDir = cfg.TLS.CertDir
+			}
+		}
+	}
+	if certDir == "" {
+		certDir = config.DefaultTLSConfig().CertDir
+	}
+	if raw, err := os.ReadFile(filepath.Join(certDir, "admin_token")); err == nil {
+		return strings.TrimSpace(string(raw)), nil
+	}
+	return "", nil
 }
 
 func resolveConsoleAdminBaseURL(adminFlag, cfgPath string) (string, error) {
@@ -125,6 +189,9 @@ func resolveConsoleAdminBaseURL(adminFlag, cfgPath string) (string, error) {
 }
 
 func decodeAdminAPIError(body []byte, statusCode int) string {
+	if statusCode == http.StatusUnauthorized {
+		return "the Admin API rejected the token; set GYMBAG_ADMIN_TOKEN or pass --token-file <cert_dir>/admin_token (HTTP 401)"
+	}
 	var parsed struct {
 		Error struct {
 			Code    string `json:"code"`
@@ -144,14 +211,14 @@ func decodeAdminAPIError(body []byte, statusCode int) string {
 	return fmt.Sprintf("HTTP %d", statusCode)
 }
 
-func fetchConsoleSnapshotHTTP(ctx context.Context, client *http.Client, baseURL string, limit int) ([]mcserver.ConsoleLine, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v1/minecraft/console?limit=%d", baseURL, limit), nil)
+func fetchConsoleSnapshotHTTP(ctx context.Context, client *http.Client, admin adminClientContext, limit int) ([]mcserver.ConsoleLine, error) {
+	req, err := admin.newRequest(ctx, http.MethodGet, fmt.Sprintf("/api/v1/minecraft/console?limit=%d", limit), nil)
 	if err != nil {
 		return nil, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to Admin API at %s (ensure Gymbag is running with admin_addr enabled): %w", baseURL, err)
+		return nil, fmt.Errorf("failed to connect to Admin API at %s (ensure Gymbag is running with admin_addr enabled): %w", admin.baseURL, err)
 	}
 	defer resp.Body.Close()
 
@@ -172,19 +239,19 @@ func fetchConsoleSnapshotHTTP(ctx context.Context, client *http.Client, baseURL 
 	return payload.Lines, nil
 }
 
-func sendConsoleCommandHTTP(ctx context.Context, client *http.Client, baseURL, cmd string) (string, error) {
+func sendConsoleCommandHTTP(ctx context.Context, client *http.Client, admin adminClientContext, cmd string) (string, error) {
 	bodyBytes, err := json.Marshal(map[string]string{"command": cmd})
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/v1/minecraft/console", bytes.NewReader(bodyBytes))
+	req, err := admin.newRequest(ctx, http.MethodPost, "/api/v1/minecraft/console", bytes.NewReader(bodyBytes))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("failed to connect to Admin API at %s: %w", baseURL, err)
+		return "", fmt.Errorf("failed to connect to Admin API at %s: %w", admin.baseURL, err)
 	}
 	defer resp.Body.Close()
 
@@ -202,17 +269,13 @@ func sendConsoleCommandHTTP(ctx context.Context, client *http.Client, baseURL, c
 	return ack.Action, nil
 }
 
-func streamInteractiveConsole(baseURL string, tail int, stdin io.Reader, stdout, stderr io.Writer) int {
+func streamInteractiveConsole(admin adminClientContext, tail int, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	baseURL := admin.baseURL
 
 	streamClient := consoleHTTPClientFactory(0)
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodGet,
-		fmt.Sprintf("%s/api/v1/minecraft/console?stream=1&limit=%d", baseURL, tail),
-		nil,
-	)
+	req, err := admin.newRequest(ctx, http.MethodGet, fmt.Sprintf("/api/v1/minecraft/console?stream=1&limit=%d", tail), nil)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "ERROR gymbag console: %v\n", err)
 		return 1
@@ -287,7 +350,7 @@ func streamInteractiveConsole(baseURL string, tail int, stdin io.Reader, stdout,
 					stop()
 					return
 				}
-				action, err := sendConsoleCommandHTTP(ctx, cmdClient, baseURL, line)
+				action, err := sendConsoleCommandHTTP(ctx, cmdClient, admin, line)
 				if err != nil {
 					if ctx.Err() != nil {
 						return
@@ -325,10 +388,12 @@ Examples:
   gymbag console -c gymbag.json                   # Use admin_addr from gymbag.json
   gymbag console --admin 127.0.0.1:2019 --cmd "say Hello from Gymbag"
   gymbag console --no-stream --tail 100           # Print last 100 buffered console lines and exit
+  sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token   # Packaged service
 
 Flags:
   -c, --config <path>   Path to config file (used to look up admin_addr)
       --admin <addr>    Admin API address or URL (defaults to config admin_addr or 127.0.0.1:2019)
+      --token-file <f>  Admin API token file (defaults to GYMBAG_ADMIN_TOKEN, config admin_token, or <cert_dir>/admin_token)
       --cmd <command>   Send a single Minecraft console command and exit
       --tail <n>        Number of buffered console lines to show on attach (default 200)
       --no-stream       Print buffered console lines and exit without live streaming

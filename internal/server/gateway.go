@@ -2,15 +2,20 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/netip"
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"gymbag/internal/clientip"
 	"gymbag/internal/config"
 	"gymbag/internal/host"
 	"gymbag/internal/proxy"
@@ -146,11 +151,24 @@ func (g *GatewayHandler) ServeRouted(
 		}
 	}
 
+	// Drop headers a client could use to override what the backend believes about the request (path, scheme,
+	// client IP) before they reach forward auth or the upstream.
+	proxy.SanitizeRequestHeaders(r.Header, clientip.IsTrusted(stripPort(r.RemoteAddr), g.trustedProxies))
+
 	scheme := RequestScheme(r)
 	// Match on the canonical path so "//admin" or "/./admin" cannot dodge a route (and its auth) that the
 	// backend would still resolve them to; the request itself is forwarded unchanged.
 	matchPath := config.CanonicalMatchPath(path)
 	matched := route.MatchRoute(matchPath)
+	// Backends other than servlet containers keep ";parameters", so they resolve the request to its literal path.
+	// If that path selects a differently configured route, Gymbag can't know which route's auth and handler the
+	// backend's view of the request deserves, so it refuses the request instead of guessing.
+	if literal := config.CanonicalPath(path); literal != matchPath {
+		if other := route.MatchRoute(literal); other != matched && !sameRouteHandling(matched, other) {
+			http.Error(w, "ambiguous path parameters", http.StatusBadRequest)
+			return
+		}
+	}
 
 	// 3. Forward authentication (Authelia / forward_auth)
 	effectiveAuth := route.Auth
@@ -167,7 +185,7 @@ func (g *GatewayHandler) ServeRouted(
 
 	// 4. Path-matched routes (proxy, static files, respond, redirect)
 	if matched != nil {
-		g.serveCompiledRoute(w, r, route, matched, path, matchPath, hostName, clientIP, scheme, isWS)
+		g.serveCompiledRoute(w, r, route, matched, path, hostName, clientIP, scheme, isWS)
 		return
 	}
 
@@ -188,19 +206,32 @@ func (g *GatewayHandler) ServeRouted(
 	g.httpProxy.Forward(w, r, route, clientIP, scheme)
 }
 
+// sameRouteHandling reports whether routes a and b handle a request identically: same handler, auth, headers, and
+// strip_prefix, differing at most in the path they match. A nil route (fall through to the site's upstreams) only
+// matches another nil route.
+func sameRouteHandling(a, b *proxy.CompiledRoute) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	ac, bc := a.Config, b.Config
+	ac.Path, bc.Path = "", ""
+	return reflect.DeepEqual(ac, bc)
+}
+
 func (g *GatewayHandler) serveCompiledRoute(
 	w http.ResponseWriter,
 	r *http.Request,
 	site *proxy.SiteRoute,
 	matched *proxy.CompiledRoute,
-	origPath, matchPath, hostName, clientIP, scheme string,
+	origPath, hostName, clientIP, scheme string,
 	isWS bool,
 ) {
 	rc := matched.Config
 	effPath := origPath
 	if rc.StripPrefix != "" {
-		// Strip from the canonical path the route matched, so "//api/x" behaves like "/api/x".
-		effPath = config.ApplyStripPrefix(matchPath, rc.StripPrefix)
+		// Strip from the canonical path, so "//api/x" behaves like "/api/x". Unlike the path used for route
+		// matching it keeps ";parameters" (e.g. ";jsessionid="), which the backend still needs.
+		effPath = config.ApplyStripPrefix(config.CanonicalPath(origPath), rc.StripPrefix)
 	}
 
 	switch rc.HandlerKind() {
@@ -275,23 +306,207 @@ func collapseLeadingSlashes(p string) string {
 	return "/" + trimmed
 }
 
-func resolveSafePath(absRoot, urlPath string) (string, string, bool) {
+// staticPath cleans a request path for a static file route and returns its root-relative form ("." for the root)
+// and the cleaned URL path. Paths with NUL bytes are rejected.
+func staticPath(urlPath string) (rel, cleaned string, ok bool) {
 	if strings.ContainsRune(urlPath, 0) {
 		return "", "", false
 	}
-	cleaned := pathpkg.Clean("/" + urlPath)
-	rel := strings.TrimPrefix(cleaned, "/")
-	full := filepath.Join(absRoot, filepath.FromSlash(rel))
-	if full != absRoot && !strings.HasPrefix(full, absRoot+string(filepath.Separator)) {
-		return "", "", false
+	cleaned = pathpkg.Clean("/" + urlPath)
+	rel = strings.TrimPrefix(cleaned, "/")
+	if rel == "" {
+		rel = "."
 	}
-	return full, cleaned, true
+	return rel, cleaned, true
 }
 
+// isHiddenName reports whether a path segment names a dotfile or dot-directory (.git, .env, .htpasswd) that static
+// routes never serve. /.well-known stays reachable for security.txt and similar files.
+func isHiddenName(name string) bool {
+	return len(name) > 1 && name[0] == '.' && name != ".." && name != ".well-known"
+}
+
+// hasHiddenSegment reports whether any segment of p is hidden. '\' separates segments too, because os.Root
+// treats it as a separator on Windows ("/assets\.env").
+func hasHiddenSegment(p string) bool {
+	for _, seg := range strings.FieldsFunc(p, isPathSeparator) {
+		if isHiddenName(seg) {
+			return true
+		}
+	}
+	return false
+}
+
+func isPathSeparator(r rune) bool { return r == '/' || r == '\\' }
+
+// isOSPathSeparator reports whether r separates path elements for os.Root on this platform: '/' everywhere, and
+// '\\' as well on Windows.
+func isOSPathSeparator(r rune) bool { return r < utf8.RuneSelf && os.IsPathSeparator(uint8(r)) }
+
+// maxStaticSymlinks bounds symlink resolution in openVisible, like the kernel's ELOOP limit.
+const maxStaticSymlinks = 40
+
+var (
+	// errHiddenFile means a static route refused a path because it is, or leads through a symlink to, a dotfile.
+	errHiddenFile = errors.New("static routes do not serve dotfiles")
+	// errStaticPathChanged means a path component was replaced while openVisible was opening it.
+	errStaticPathChanged = errors.New("static file path changed while it was opened")
+	errStaticLinkLoop    = errors.New("too many symbolic links")
+	// errStaticNotServable means a path names something other than a regular file or directory (a FIFO, socket,
+	// or device), or uses a file as a directory. Such paths are never opened: opening a FIFO blocks.
+	errStaticNotServable = errors.New("not a regular file or directory")
+)
+
+// staticOpenHook, when a test sets it, runs between openVisible's check of a path component and its open, so the
+// test can replace the component in that window.
+var staticOpenHook func(name string)
+
+// openVisible opens name (relative to root) for a static route. It resolves symlinks itself, so the dotfile rule
+// applies to what is actually opened: every name on the way, including symlink targets, must be visible
+// ("config -> .env" is refused). Each directory is opened as its own os.Root and the final file is opened from it,
+// and both are compared with what Lstat saw, so replacing a symlink between the check and the open can't redirect
+// the open to a dotfile. Like os.Root, it refuses links that leave the root; ordinary links inside it still work.
+func openVisible(root *os.Root, name string) (*os.File, error) {
+	if hasHiddenSegment(name) {
+		return nil, errHiddenFile
+	}
+	dirs := []*os.Root{root}
+	defer func() {
+		for _, d := range dirs[1:] {
+			_ = d.Close()
+		}
+	}()
+	pending := strings.FieldsFunc(name, isOSPathSeparator)
+	links := 0
+	for len(pending) > 0 {
+		seg := pending[0]
+		pending = pending[1:]
+		switch seg {
+		case ".":
+			continue
+		case "..":
+			if len(dirs) == 1 {
+				return nil, fs.ErrNotExist // would leave the root
+			}
+			_ = dirs[len(dirs)-1].Close()
+			dirs = dirs[:len(dirs)-1]
+			continue
+		}
+		if isHiddenName(seg) {
+			return nil, errHiddenFile
+		}
+		dir := dirs[len(dirs)-1]
+		info, err := dir.Lstat(seg)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			if links++; links > maxStaticSymlinks {
+				return nil, errStaticLinkLoop
+			}
+			target, err := dir.Readlink(seg)
+			if err != nil {
+				return nil, err
+			}
+			if target == "" || filepath.IsAbs(target) || isOSPathSeparator(rune(target[0])) {
+				return nil, fs.ErrNotExist // os.Root refuses absolute links as well
+			}
+			pending = append(strings.FieldsFunc(target, isOSPathSeparator), pending...)
+			continue
+		}
+		if staticOpenHook != nil {
+			staticOpenHook(seg)
+		}
+		if len(pending) == 0 {
+			if !info.Mode().IsRegular() && !info.IsDir() {
+				return nil, errStaticNotServable
+			}
+			f, err := dir.Open(seg)
+			if err != nil {
+				return nil, err
+			}
+			if st, err := f.Stat(); err != nil || !os.SameFile(st, info) {
+				_ = f.Close()
+				return nil, errStaticPathChanged
+			}
+			return f, nil
+		}
+		if !info.IsDir() {
+			return nil, errStaticNotServable
+		}
+		sub, err := dir.OpenRoot(seg)
+		if err != nil {
+			return nil, err
+		}
+		if st, err := sub.Stat("."); err != nil || !os.SameFile(st, info) {
+			_ = sub.Close()
+			return nil, errStaticPathChanged
+		}
+		dirs = append(dirs, sub)
+	}
+	return dirs[len(dirs)-1].Open(".")
+}
+
+// hiddenFilterFS serves a directory tree to http.FileServerFS through openVisible, so neither direct requests nor
+// directory listings expose dotfiles or symlinks that lead to them.
+type hiddenFilterFS struct{ root *os.Root }
+
+func (h hiddenFilterFS) Open(name string) (fs.File, error) {
+	f, err := openVisible(h.root, name)
+	if err != nil {
+		if errors.Is(err, errHiddenFile) || errors.Is(err, errStaticPathChanged) {
+			return nil, fs.ErrNotExist
+		}
+		return nil, err
+	}
+	if info, statErr := f.Stat(); statErr == nil && info.IsDir() {
+		return hiddenFilterDir{File: f, root: h.root, dir: name}, nil
+	}
+	return f, nil
+}
+
+type hiddenFilterDir struct {
+	*os.File
+	root *os.Root
+	dir  string
+}
+
+func (d hiddenFilterDir) ReadDir(n int) ([]fs.DirEntry, error) {
+	entries, err := d.File.ReadDir(n)
+	visible := entries[:0]
+	for _, e := range entries {
+		if isHiddenName(e.Name()) {
+			continue
+		}
+		if e.Type()&fs.ModeSymlink != 0 {
+			f, openErr := openVisible(d.root, pathpkg.Join(d.dir, e.Name()))
+			if openErr == nil {
+				_ = f.Close()
+			} else if errors.Is(openErr, errHiddenFile) {
+				continue
+			}
+		}
+		visible = append(visible, e)
+	}
+	return visible, err
+}
+
+// serveStaticRoute serves files below rc.Root. Every file is opened through openVisible, so neither ".." nor a
+// symlink can reach outside the root, and dotfiles are never served or listed: not by URL, as an index or fallback
+// file, or through a symlink.
 func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteConfig, effPath string, siteHeaders map[string]string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	rel, cleanedURLPath, ok := staticPath(effPath)
+	if !ok {
+		http.Error(w, "invalid path", http.StatusBadRequest)
+		return
+	}
+	if hasHiddenSegment(cleanedURLPath) {
+		http.NotFound(w, r)
 		return
 	}
 	absRoot, err := filepath.Abs(rc.Root)
@@ -299,47 +514,55 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 		http.NotFound(w, r)
 		return
 	}
-	full, cleanedURLPath, ok := resolveSafePath(absRoot, effPath)
-	if !ok {
-		http.Error(w, "invalid path", http.StatusBadRequest)
+	root, err := os.OpenRoot(absRoot)
+	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
+	defer root.Close()
 
-	serveFile := func(filePath string) {
-		f, openErr := os.Open(filePath)
-		if openErr != nil {
-			http.NotFound(w, r)
-			return
-		}
-		defer f.Close()
-		st, stErr := f.Stat()
-		if stErr != nil || st.IsDir() {
-			http.NotFound(w, r)
-			return
-		}
+	// serveOpened serves f, which was opened for name. The MIME type comes from name, not from the file a symlink
+	// leads to, so "app.js -> build/app.txt" is still served as JavaScript.
+	serveOpened := func(f *os.File, st fs.FileInfo, name string) {
 		proxy.ApplyResponseHeaders(w.Header(), siteHeaders)
 		proxy.ApplyResponseHeaders(w.Header(), rc.Headers)
-		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+		http.ServeContent(w, r, pathpkg.Base(name), st.ModTime(), f)
 	}
-
+	// serveRegular serves name if it is a visible regular file and reports whether it did.
+	serveRegular := func(name string) bool {
+		f, err := openVisible(root, name)
+		if err != nil {
+			return false
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil || st.IsDir() {
+			return false
+		}
+		serveOpened(f, st, name)
+		return true
+	}
 	serveFallbackOrNotFound := func() {
 		if rc.Fallback != "" {
-			if fbPath, _, fbOK := resolveSafePath(absRoot, rc.Fallback); fbOK {
-				if st, stErr := os.Stat(fbPath); stErr == nil && !st.IsDir() {
-					serveFile(fbPath)
-					return
-				}
+			if fbRel, _, fbOK := staticPath(rc.Fallback); fbOK && serveRegular(fbRel) {
+				return
 			}
 		}
 		http.NotFound(w, r)
 	}
 
-	info, statErr := os.Stat(full)
-	if statErr != nil {
-		if os.IsNotExist(statErr) {
+	f, err := openVisible(root, rel)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			serveFallbackOrNotFound()
 			return
 		}
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -350,9 +573,7 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 			indexes = []string{"index.html"}
 		}
 		for _, idx := range indexes {
-			cand := filepath.Join(full, idx)
-			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-				serveFile(cand)
+			if serveRegular(pathpkg.Join(rel, idx)) {
 				return
 			}
 		}
@@ -365,15 +586,16 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 			if !strings.HasSuffix(u.Path, "/") {
 				u.Path += "/"
 			}
+			u.RawPath = ""
 			cloneReq.URL = &u
-			http.FileServer(http.Dir(absRoot)).ServeHTTP(w, cloneReq)
+			http.FileServerFS(hiddenFilterFS{root: root}).ServeHTTP(w, cloneReq)
 			return
 		}
 		serveFallbackOrNotFound()
 		return
 	}
 
-	serveFile(full)
+	serveOpened(f, info, rel)
 }
 
 func (g *GatewayHandler) serveWAFEndpoint(w http.ResponseWriter, r *http.Request, route *proxy.SiteRoute, path, hostName, clientIP string) {
@@ -426,6 +648,7 @@ func (g *GatewayHandler) serveAsset(w http.ResponseWriter, r *http.Request, name
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	w.Header().Set("ETag", etag)
+	waf.SetAssetSecurityHeaders(w.Header())
 	if inm := r.Header.Get("If-None-Match"); inm != "" && inm == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return

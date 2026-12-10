@@ -23,7 +23,7 @@ gymbag run --config Gymbagfile --watch
 gymbag service <install|start|stop|restart|status|uninstall|render> [flags]
 
 # 管理対象 Minecraft サーバーコンソールに対話接続またはコマンドを送信
-gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--cmd "..."] [--tail 200] [--no-stream]
+gymbag console [--config gymbag.json] [--admin 127.0.0.1:2019] [--token-file <path>] [--cmd "..."] [--tail 200] [--no-stream]
 
 # サイト、ルート、グローバル設定、設定変換を管理
 gymbag config <list|show|add|update|remove|site|route|set|unset|convert> [flags]
@@ -160,4 +160,5 @@ gymbag ruleset rule add --file ./rules/custom.rules --action block --name bad-bo
 | `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | グローバル Authelia フォワード認証 URL とログインポータルリダイレクト URL（`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`） |
 | `GYMBAG_REDIS_URL` | Redis URL（`redis://` または `rediss://`） |
 | `GYMBAG_MASCOT` | グローバルマスコット画像のパス、ディレクトリ、または `http(s)://` URL（状態別の上書きには `GYMBAG_MASCOT_PENSIVE`、`GYMBAG_MASCOT_HAPPY`、`GYMBAG_MASCOT_REJECT`） |
-| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC クリアランスシークレットと Admin REST API 待受アドレス（`127.0.0.1:2019` または `off`） |
+| `GYMBAG_SECRET` / `GYMBAG_ADMIN` | HMAC クリアランスシークレット（16 文字以上）と Admin REST API 待受アドレス（`127.0.0.1:2019` または `off`） |
+| `GYMBAG_ADMIN_TOKEN` | Admin REST API が要求する Bearer トークン（16 文字以上。デフォルトは `<cert_dir>/admin_token` に生成）。`gymbag console` もこの値を読み取ります |

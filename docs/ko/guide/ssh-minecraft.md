@@ -62,7 +62,8 @@ Gymbag이 `server_jar`로 서버를 실행할 때 대화형 터미널(TTY)에서
 # 원시 Minecraft 콘솔 stdout/stderr + stdin 명령 입력과 함께 포그라운드에서 Gymbag 실행
 ./gymbag
 
-# 또는 데몬으로 실행한 뒤 다른 셸에서 Admin API로 연결:
+# 또는 데몬으로 실행한 뒤 다른 셸에서 Admin API로 연결
+# (Admin API 토큰은 <cert_dir>/admin_token, GYMBAG_ADMIN_TOKEN 또는 --token-file에서 읽음):
 ./gymbag console                           # 실시간 대화형 콘솔 스트림 + 명령 프롬프트
 ./gymbag console --cmd "whitelist add Alice"
 ./gymbag console --no-stream --tail 100
@@ -192,3 +193,9 @@ minecraft {
 - `ssh`와 `minecraft`의 기본 `rate_limit`은 `60`초당 `60`회 시도입니다(웹사이트 기본값은 `60`초당 `240`회).
 - `{ ... }` 안에 정의한 전역 사용자 지정 규칙은 SSH와 Minecraft 서비스에서도 서비스별 규칙보다 먼저 평가됩니다(IP/CIDR 및 클라이언트 배너/사용자 이름을 `user_agent`로 매칭).
 - `redis` / `GYMBAG_REDIS_URL`이 설정되면 인증 티켓(`gymbag:ticket:<token>`)과 인증된 IP(`gymbag:clearance:<service>:<ip>`)가 Redis에 저장되므로 재시작 후에도 유지되고 여러 인스턴스에서 공유됩니다.
+
+## 보안 참고 사항
+
+- **백엔드에는 클라이언트가 아니라 Gymbag의 주소가 보입니다.** Gymbag은 SSH와 Minecraft를 일반 TCP로 중계하므로 `sshd`와 Minecraft 서버에는 모든 연결이 Gymbag에서 온 것으로 보입니다. 일반적인 루프백 업스트림에서는 `127.0.0.1`, IPv6 루프백 업스트림에서는 `::1`, 원격 업스트림에서는 Gymbag 호스트의 주소입니다. 운영 전에 sshd `Match Address` 블록, `AllowUsers user@host`, `authorized_keys`의 `from=` 옵션, fail2ban/sshguard jail, Minecraft `ban-ip`를 검토하세요. 이들은 더 이상 실제 클라이언트 주소를 보지 못합니다. Minecraft 플레이어는 이름이나 UUID로 차단하세요. `gymbag init`도 이 경고를 출력합니다.
+- **SSH 백엔드는 루프백에만 두세요.** `gymbag init -t ssh`는 새 백엔드 `Port`와 함께 `ListenAddress 127.0.0.1`을 쓰고 최상위의 다른 `ListenAddress` 줄을 주석 처리하므로, `nft`, `iptables`, `ipfw` 방화벽 규칙이 재부팅으로 사라져도 sshd에 네트워크에서 접근할 수 없습니다. 다만 `/etc/ssh/sshd_config.d/*.conf`처럼 `Include`로 읽는 드롭인 파일은 수정하지 않으므로, 이 파일들 때문에 sshd가 여전히 다른 주소에서 수신할 수 있습니다. `sshd -T`에 그런 수신 주소가 보이면 `gymbag init`이 경고합니다. 해당 `ListenAddress`와 `Port` 줄을 지우고 `sshd -t`를 실행한 뒤 sshd를 다시 로드하고(예: `systemctl reload sshd`), `ss -tlnp | grep sshd`로 실행 중인 데몬이 `127.0.0.1`에서만 수신하는지 확인하세요.
+- **레거시 Server List Ping은 바이트 그대로 전달됩니다.** 레거시(`0xFE`) ping은 실제 클라이언트가 보내는 세 가지 형식 중 하나일 때만 전달되고 백엔드의 응답만 되돌려 보내므로, 연결이 검증을 건너뛴 Login으로 이어질 수 없습니다.

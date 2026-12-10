@@ -62,7 +62,8 @@ Gymbag 自身に Minecraft プロセスを監視・起動させたい場合は�
 # フォアグラウンドで起動し、Minecraft コンソールの stdout/stderr 表示と stdin コマンド入力を利用
 ./gymbag
 
-# またはデーモンとして起動し、別シェルから Admin API 経由で接続:
+# またはデーモンとして起動し、別シェルから Admin API 経由で接続
+# （Admin API トークンは <cert_dir>/admin_token、GYMBAG_ADMIN_TOKEN、または --token-file から読み取ります）:
 ./gymbag console                           # ライブコンソールストリーム + コマンドプロンプト
 ./gymbag console --cmd "whitelist add Alice"
 ./gymbag console --no-stream --tail 100
@@ -192,3 +193,9 @@ minecraft {
 - SSH と Minecraft のデフォルト `rate_limit` は `60` 秒あたり `60` 回です（Web サイトのデフォルトは `60` 秒あたり `240` 回）。
 - `{ ... }` 内に定義したグローバルカスタムルールは、`ssh` と `minecraft` でも各サービス固有ルールより先に評価されます（IP/CIDR と、クライアントバナー・ユーザー名に対する `user_agent` マッチングに対応）。
 - `redis` / `GYMBAG_REDIS_URL` を設定すると、検証チケット（`gymbag:ticket:<token>`）とクリア済み IP（`gymbag:clearance:<service>:<ip>`）が Redis に保存され、再起動や複数インスタンス間でもクリア状態が維持されます。
+
+## セキュリティに関する注意
+
+- **バックエンドに見えるのはクライアントではなく Gymbag のアドレスです。** Gymbag は SSH と Minecraft を単純な TCP として中継するため、`sshd` と Minecraft サーバーからはすべての接続が Gymbag から来たように見えます。通常のループバックのアップストリームでは `127.0.0.1`、IPv6 ループバックのアップストリームでは `::1`、リモートのアップストリームでは Gymbag ホストのアドレスです。本番運用の前に、sshd の `Match Address` ブロック、`AllowUsers user@host`、`authorized_keys` の `from=` オプション、fail2ban/sshguard の jail、Minecraft の `ban-ip` を見直してください。これらは実際のクライアントアドレスを参照できなくなります。Minecraft プレイヤーは名前か UUID で BAN してください。`gymbag init` もこれらの警告を表示します。
+- **SSH バックエンドはループバックに限定してください。** `gymbag init -t ssh` は新しいバックエンドの `Port` とともに `ListenAddress 127.0.0.1` を書き込み、トップレベルにある他の `ListenAddress` 行をコメントアウトします。そのため、`nft`、`iptables`、`ipfw` のファイアウォールルールが再起動で失われても、sshd はネットワークから到達できません。ただし `/etc/ssh/sshd_config.d/*.conf` のように `Include` で読み込まれるドロップインは編集しないため、sshd がそこで指定された他のアドレスで待ち受けることがあります。`sshd -T` にそのような待受が表示されると `gymbag init` が警告します。該当する `ListenAddress` と `Port` の行を削除して `sshd -t` を実行し、sshd をリロードしたうえで（例: `systemctl reload sshd`）、`ss -tlnp | grep sshd` で稼働中のデーモンが `127.0.0.1` だけで待ち受けていることを確認してください。
+- **レガシー Server List Ping はバイト単位でそのまま転送されます。** レガシー（`0xFE`）ping は、実際のクライアントが送る 3 つの形式のいずれかである場合にのみ転送され、返送されるのはバックエンドの応答だけです。そのため、接続が検証を経ない Login へ続くことはありません。

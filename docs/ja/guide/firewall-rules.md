@@ -84,14 +84,17 @@ gymbag
 ```
 
 ```bash [Admin REST API]
-curl http://127.0.0.1:2019/api/v1/rules/remote
-curl -X POST http://127.0.0.1:2019/api/v1/rules/remote/refresh
+TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # パッケージ版サービス。それ以外は <cert_dir>/admin_token または設定した admin_token
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/rules/remote/refresh
 
-curl -X PATCH http://127.0.0.1:2019/api/v1/sites/app.example.com \
+curl -X PATCH -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2019/api/v1/sites/app.example.com \
   -H "Content-Type: application/json" \
   -d '{"remote_rules": ["https://rules.example.com/emergency.rules"]}'
 ```
 :::
+
+Admin API の例はパッケージ版サービスのトークンを読み取ります。それ以外の環境では `<cert_dir>/admin_token`、または設定した `admin_token` / `GYMBAG_ADMIN_TOKEN` を使ってください。後者の場合、Gymbag はトークンファイルを無視しますが、以前のファイルは設定を外すと再び有効になるため削除してください。詳しくは [REST API リファレンス](/ja/reference/api#ローカル-admin-rest-api) を参照してください。
 
 ### サポートされるリモートルール形式
 
