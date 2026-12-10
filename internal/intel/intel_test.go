@@ -281,3 +281,35 @@ func TestVPNDetectionFeedsLiveCheckersCacheAndFailOpen(t *testing.T) {
 		t.Fatal("expected fail-open false when upstream VPN APIs return 503")
 	}
 }
+
+func TestSanitizeFeedPrefixesDropsBroadAndNonPublicEntries(t *testing.T) {
+	feed := []byte(strings.Join([]string{
+		"0.0.0.0/0",         // the whole internet
+		"1.0.0.0/7",         // broader than /8
+		"10.0.0.0/8",        // FireHOL-style bogons
+		"127.0.0.1",         //
+		"192.168.1.5",       //
+		"100.64.3.4",        // CGNAT / Tailscale
+		"::/0",              //
+		"::1",               //
+		"fd00::/8",          //
+		"::ffff:10.1.2.3",   // IPv4-mapped private
+		"45.33.32.156",      // kept
+		"185.220.101.0/24",  // kept
+		"2a06:e480::/29",    // kept
+		"::ffff:45.33.32.1", // kept (mapped public)
+		"23.0.0.0/8",        // kept: /8 is allowed
+	}, "\n"))
+	got := SanitizeFeedPrefixes(ParseFeedPayload(feed))
+	set := NewIPSet(got)
+	for _, ip := range []string{"8.8.8.8", "10.0.0.1", "127.0.0.1", "192.168.1.5", "100.64.3.4", "::1", "fd00::1"} {
+		if set.ContainsString(ip) {
+			t.Fatalf("sanitized feed still matches %s (%v)", ip, got)
+		}
+	}
+	for _, ip := range []string{"45.33.32.156", "185.220.101.9", "2a06:e480::1", "45.33.32.1", "23.1.2.3"} {
+		if !set.ContainsString(ip) {
+			t.Fatalf("sanitized feed lost legitimate entry %s (%v)", ip, got)
+		}
+	}
+}
