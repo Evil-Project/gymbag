@@ -699,3 +699,39 @@ func TestRateLimitCountsIPv6PerSlash64(t *testing.T) {
 		t.Fatalf("a different /64 shares the exhausted limit: %+v", *d)
 	}
 }
+
+// A verify rule used to return Allow for cleared clients, which skipped the rate limiter on every path it covered:
+// solving one cheap challenge bought an unlimited request rate. Cleared clients must still be rate-limited.
+func TestVerifyRuleDoesNotExemptClearedClientsFromRateLimit(t *testing.T) {
+	ctx := context.Background()
+	tokens := NewClearanceTokens([]byte("secret"), 60)
+	wafCfg := config.DefaultSiteWAFConfig()
+	wafCfg.RateLimit = 3
+	wafCfg.RateWindow = 60
+	wafCfg.Rules = []config.CustomRule{{Action: config.RuleActionVerify, Paths: []string{"/*"}}}
+	site := config.SiteConfig{Domain: "app.example.com", Upstreams: []string{"http://localhost:3000"}, Protect: true, WAF: wafCfg}
+	eng := BuildSiteEngine(site, store.NewMemoryStore(), tokens)
+	req := IncomingRequest{
+		Method:    "GET",
+		Host:      "app.example.com",
+		Path:      "/reports",
+		RawTarget: "/reports",
+		ClientIP:  "203.0.113.7",
+		Headers:   map[string]string{"user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0", "accept": "text/html"},
+		Cookies:   map[string]string{wafCfg.CookieName: tokens.Issue("app.example.com", "203.0.113.7", 60)},
+	}
+	allowed, denied := 0, 0
+	for i := 1; i <= 6; i++ {
+		switch d := eng.Decide(ctx, req); d.Action {
+		case ActionAllow:
+			allowed++
+		case ActionDeny:
+			denied++
+		default:
+			t.Fatalf("request %d from a cleared client got %+v, want allow or a rate-limit deny", i, d)
+		}
+	}
+	if allowed != 3 || denied != 3 {
+		t.Fatalf("6 cleared requests with rate_limit 3: %d allowed, %d denied, want 3 and 3", allowed, denied)
+	}
+}
