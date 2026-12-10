@@ -17,6 +17,14 @@ const maxMascotFileBytes = 16 * 1024 * 1024
 
 var mascotAllowedExts = []string{".png", ".webp", ".gif", ".jpg", ".jpeg", ".svg", ".avif", ".ico"}
 
+// SetAssetSecurityHeaders hardens a mascot asset response. Custom mascots may be SVGs served from every protected
+// site's origin; opened directly, an SVG is a document that could run script there. The sandboxing CSP and nosniff
+// keep assets inert while <img> loading is unaffected.
+func SetAssetSecurityHeaders(h http.Header) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
+}
+
 // AssetEntry holds the raw bytes, MIME Content-Type, and ETag of a served WAF asset.
 type AssetEntry struct {
 	Data        []byte

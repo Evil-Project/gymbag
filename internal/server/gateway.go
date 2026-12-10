@@ -496,6 +496,7 @@ func (g *GatewayHandler) serveAsset(w http.ResponseWriter, r *http.Request, name
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	w.Header().Set("ETag", etag)
+	waf.SetAssetSecurityHeaders(w.Header())
 	if inm := r.Header.Get("If-None-Match"); inm != "" && inm == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
