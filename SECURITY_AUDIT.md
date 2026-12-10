@@ -14,7 +14,7 @@ No audit can prove a program has no vulnerabilities left, and this report does n
 - Every issue found in this review is fixed, or listed under [Design limitations](#design-limitations-and-recommendations) with the reason it can't be fixed in code.
 - Each Go code fix has a regression test that failed before the fix and passes after it. The workflow (GB-11) and installer (GB-24) changes are checked with `actionlint`, `shellcheck`, and the install tests, including one that runs the installer with GNU Wget against an HTTPS server that redirects to plain HTTP.
 - The full suite passes with the race detector, and `govulncheck` reports no known vulnerabilities with Go 1.27.4 or 1.27.5. `go.mod` requires 1.27.4 and selects the 1.27.5 toolchain, whose security fixes aren't in the vulnerability database yet (GB-25). Gymbag has no third-party Go modules.
-- Two rounds of automated review of the fix PR (CodeRabbit, Codex) found gaps in nine of the first-round fixes (GB-02, GB-03, GB-06, GB-08, GB-09, GB-12, GB-21, GB-24, GB-25), and the follow-up turned up GB-26. Those are closed as well; each section below describes the final fix and lists its tests.
+- Three rounds of automated review of the fix PR (CodeRabbit, Codex) found gaps in nine of the first-round fixes (GB-02, GB-03, GB-06, GB-08, GB-09, GB-12, GB-21, GB-24, GB-25), and the follow-up turned up GB-26. Those are closed as well; each section below describes the final fix and lists its tests.
 
 Before a production launch it is still worth adding continuous fuzzing of the Minecraft/SSH/HTTP parsers and an independent penetration test of a staging deployment. Then keep watching Go security releases. The new `CI` workflow runs `govulncheck` on every pull request.
 
@@ -81,11 +81,11 @@ The Admin API had no authentication. The only protection was a `Host`/`Origin` c
 
 Review of the first version found three gaps, now closed:
 
-- An existing token or secret file that other users could read was only tightened to `0600` when possible. If that failed (for example a root-owned `0644` file on a mounted volume), Gymbag logged a warning and used the token anyway. It now refuses to start (`restrictSecretFile`). An existing empty file is restricted the same way before a new token is written into it, and a new file is created exclusively, because writing into an existing file keeps its mode. A file that exists but can't be read is reported instead of being replaced.
-- A config reload that removed `admin_token` kept the removed token valid. Reloads now resolve the token again before applying anything, switch to `<cert_dir>/admin_token`, and fail if the token can't be loaded.
+- An existing token or secret file that other users could read was only tightened to `0600` when possible. If that failed (for example a root-owned `0644` file on a mounted volume), Gymbag logged a warning and used the token anyway. It now refuses to start (`restrictSecretFile`). An existing empty file is restricted the same way. A new value is written to a private temporary file and renamed into place, so a failed write never leaves a truncated token behind, and a file holding fewer than 16 characters is refused. A file that exists but can't be read is reported instead of being replaced.
+- A config reload that removed `admin_token` kept the removed token valid. Reloads now resolve the token again before applying anything, switch to `<cert_dir>/admin_token`, and fail if the token can't be loaded. The new token is stored under the same lock as the config, so concurrent reloads can't pair one reload's token with another's config.
 - A configured token with surrounding whitespace could never match, because the `Authorization` header loses it. Validation trims it and rejects control characters.
 
-**Tests:** `TestAdminTokenAuth`, `TestSecretFileOthersCanReadIsRejectedWhenItCannotBeRestricted`, `TestEmptyTokenFileOthersCanReadIsNotFilled`, `TestUnreadableTokenFileIsNotReplaced`, `TestReloadWithoutAdminTokenSwitchesToTheTokenFile`, `TestAdminTokenWhitespaceAndControlCharacters`. `TestRuntimeSSHOnlyAndAdminHealth` and `TestRuntimeMinecraftAutoStartWithServerJar` check the live listener: no token, a wrong token, and the `Basic` scheme get 401, the generated file is `0600`, and the right token works. `TestCLIMinecraftConsoleConfigAndCommand` covers the CLI sending the token and showing a hint on 401.
+**Tests:** `TestAdminTokenAuth`, `TestSecretFileOthersCanReadIsRejectedWhenItCannotBeRestricted`, `TestEmptyTokenFileOthersCanReadIsNotFilled`, `TestShortSecretFileIsRefused`, `TestUnreadableTokenFileIsNotReplaced`, `TestReloadWithoutAdminTokenSwitchesToTheTokenFile`, `TestAdminTokenWhitespaceAndControlCharacters`. `TestRuntimeSSHOnlyAndAdminHealth` and `TestRuntimeMinecraftAutoStartWithServerJar` check the live listener: no token, a wrong token, and the `Basic` scheme get 401, the generated file is `0600`, and the right token works. `TestCLIMinecraftConsoleConfigAndCommand` covers the CLI sending the token and showing a hint on 401.
 
 ### GB-03: Path parameters bypass route and forward-auth matching
 
@@ -127,7 +127,7 @@ CGI, WSGI, Rack, and PHP turn both `Remote-User` and `Remote_User` into `HTTP_RE
 
 **Fix:**
 - The managed sshd block now also sets `ListenAddress 127.0.0.1` (`ssh.go:107`) and comments out other top-level `ListenAddress` lines, so the backend stays unreachable regardless of firewall state. This mirrors what the Minecraft setup already did with `server-ip`.
-- Gymbag doesn't edit files that `sshd_config` includes (such as `/etc/ssh/sshd_config.d/*.conf`), and a `ListenAddress` there still makes sshd listen beyond loopback. After `sshd -t`, Gymbag runs `sshd -T` and warns about such listeners (`nonLoopbackSSHDListeners`). Operators must remove them and check with `sshd -T | grep -i listenaddress`, as the SSH/Minecraft guide now says.
+- Gymbag doesn't edit files that `sshd_config` includes (such as `/etc/ssh/sshd_config.d/*.conf`), and a `ListenAddress` there still makes sshd listen beyond loopback. After `sshd -t`, Gymbag runs `sshd -T` and warns about such listeners (`nonLoopbackSSHDListeners`). Operators must remove them, reload sshd, and check the running daemon's listeners (`ss -tlnp | grep sshd`), as the SSH/Minecraft guide now says.
 - firewalld now gets an IPv6 rule as well.
 
 **Tests:** `TestRewriteSSHDConfigBindsBackendToLoopback`, `TestNonLoopbackSSHDListeners`, `TestFirewalldBlocksBackendOverIPv4AndIPv6`.
@@ -172,9 +172,9 @@ Gymbag overwrote `X-Forwarded-For/Host/Proto` and `X-Real-IP`, but passed throug
 
 **Fix:** `SanitizeRequestHeaders` (`headers.go:108`) runs before forward auth and forwarding. It always drops the spoofable headers. It drops client-IP headers unless the TCP peer is a configured trusted proxy, so CDN setups keep working. `ForwardRequestHeaders` and `WebSocketForwardHeaders` also skip the spoofable headers as defense in depth.
 
-Review found that the forwarder also dropped values forward auth injects under such a name (`copy_headers Allowed-Uri>X-Original-Url`). Forward auth now marks the headers it sets, and only those keep their values; client-supplied copies are still removed.
+Review found that the forwarder also dropped values forward auth injects under such a name (`copy_headers Allowed-Uri>X-Original-Url`). Forward auth now marks the headers it sets, and only those keep their values; client-supplied copies are still removed. A `copy_headers` mapping onto a header the forwarder removes or sets itself (hop-by-hop headers, `Host`, `X-Forwarded-For`, ...) fails validation instead of being dropped silently.
 
-**Tests:** `TestSpoofableForwardingHeadersAreNotForwarded`, `TestClientIPHeadersFromTrustedProxiesAreKept`, `TestCopyHeadersIntoSpoofableHeaderNamesReachBackend`.
+**Tests:** `TestSpoofableForwardingHeadersAreNotForwarded`, `TestClientIPHeadersFromTrustedProxiesAreKept`, `TestCopyHeadersIntoSpoofableHeaderNamesReachBackend`, `TestCopyHeadersRejectsReservedDestinations`.
 
 ### GB-09: Static routes serve dotfiles and follow symlinks out of the root
 
@@ -185,9 +185,9 @@ Static routes served any file under `root`, including `.git/config`, `.env`, and
 
 **Fix:** Files are opened through `os.Root` (Go 1.24+), so neither `..` nor a symlink can leave the root. Dotfiles and dot-directories return 404 and are hidden from listings (`hiddenFilterFS`). `/.well-known` stays reachable.
 
-Review found that the first version only checked the request URL. The rule now also covers configured `index` and `fallback` files, symlinks inside the root that lead to a dotfile (`config -> .env`), listing entries for such links, and `\` as a separator (`/assets\.env` on Windows). `openVisible` resolves symlinks itself (`Root.Lstat`, `Root.Readlink`) and opens each directory as its own `os.Root`. It then checks that every directory and the final file it opens are the ones it inspected (`os.SameFile`). Someone who can write to the static root therefore can't swap a symlink between the check and the open; a second review found that gap in an intermediate version.
+Review found that the first version only checked the request URL. The rule now also covers configured `index` and `fallback` files, symlinks inside the root that lead to a dotfile (`config -> .env`), listing entries for such links, and `\` as a separator (`/assets\.env` on Windows). `openVisible` resolves symlinks itself (`Root.Lstat`, `Root.Readlink`) and opens each directory as its own `os.Root`. It then checks that every directory and the final file it opens are the ones it inspected (`os.SameFile`). Someone who can write to the static root therefore can't swap a symlink between the check and the open; a second review found that gap in an intermediate version. FIFOs, sockets, and devices are never opened (opening a FIFO blocks), and a symlinked file is served with the MIME type of the requested name.
 
-**Tests:** `TestStaticRouteHidesDotfilesAndStaysInsideRoot`, `TestStaticRouteDotfileRuleCoversSymlinksIndexAndFallback`, `TestStaticRouteDotfileCheckSurvivesSymlinkSwaps` (the existing `TestRuntimeRoutesExecution` still passes).
+**Tests:** `TestStaticRouteHidesDotfilesAndStaysInsideRoot`, `TestStaticRouteDotfileRuleCoversSymlinksIndexAndFallback`, `TestStaticRouteDotfileCheckSurvivesSymlinkSwaps`, `TestStaticRouteSkipsSpecialFilesAndKeepsRequestedMIMEType` (the existing `TestRuntimeRoutesExecution` still passes).
 
 ### GB-10: Forward auth fails open on an invalid endpoint
 
@@ -227,9 +227,9 @@ All workflows pass `actionlint`.
 
 - The redacted Redis URL is built directly, so a username that happens to match the internal placeholder can't be masked instead of the password.
 - A `redis_url` that `net/url` can't parse (`redis://:p%zz@host`) was returned unmasked, and the store logged its parse error, which quotes the whole URL. Such URLs are now masked textually, and the error no longer contains the URL.
-- A `PUT` that changed the host of a redacted URL got the whole old URL back. Only the password is restored now.
+- A `PUT` that changed the host of a redacted URL got the whole old URL back. Only the password is restored now, also when the client percent-encoded the marker, and an edit that can't keep the password gets `422` instead of being dropped.
 
-**Tests:** `TestRedactedMasksAdminTokenAndRedisPassword`, `TestRedactURLPasswordOnlyMasksThePassword`, `TestRedactURLPasswordMasksUnparseableURLs`, `TestRestoreRedactedURLPassword`, `TestConfigPutKeepsEditsToARedactedRedisURL`, `TestUnparseableRedisURLErrorHidesThePassword`.
+**Tests:** `TestRedactedMasksAdminTokenAndRedisPassword`, `TestRedactURLPasswordOnlyMasksThePassword`, `TestRedactURLPasswordMasksUnparseableURLs`, `TestRestoreRedactedURLPassword`, `TestConfigPutKeepsEditsToARedactedRedisURL`, `TestConfigPutHandlesReencodedAndUnrestorableRedisURLs`, `TestUnparseableRedisURLErrorHidesThePassword`.
 
 ### GB-13: No minimum length for the clearance secret
 
@@ -450,9 +450,10 @@ These fixes change behavior. Release notes should mention them:
 5. **Static routes no longer serve dotfiles** (except `/.well-known`) or follow symlinks that leave `root`.
 6. **WebSocket clients must send a valid `Sec-WebSocket-Key`.** All RFC 6455 clients already do.
 7. **Path parameters count both ways.** `/admin;x/users` now matches `/admin/*` routes and rules, while `/public;x/secret` no longer gets a `/public/*` auth exception. Requests whose two readings select differently configured routes get `400`, and `..;` segments are rejected with `403`.
-8. **`gymbag init -t ssh` binds sshd to `127.0.0.1`.** sshd is then only reachable through Gymbag. Keep a second session open while changing it (as already advised); the original config is backed up as `sshd_config.gymbag.bak`. Remove any `ListenAddress` that an included drop-in adds; `gymbag init` warns about them.
+8. **`gymbag init -t ssh` binds sshd to `127.0.0.1`.** sshd is then only reachable through Gymbag. Keep a second session open while changing it (as already advised); the original config is backed up as `sshd_config.gymbag.bak`. Remove any `ListenAddress` that an included drop-in adds and reload sshd; `gymbag init` warns about them.
 9. **Client-supplied `Forwarded`, `X-Original-URL`, `X-Forwarded-Ssl/Port/Prefix/...`, and underscore variants of protected headers are dropped.** Client-IP headers such as `CF-Connecting-IP` are kept only from `trusted_proxies`.
 10. **Building from source needs Go 1.27.4 or newer** (GB-25); with the default `GOTOOLCHAIN=auto`, the go command fetches and uses Go 1.27.5. Release binaries built before this change used Go 1.27.0 and should be replaced by a new release.
 11. **Secret and token files must be private.** If other users can access `<cert_dir>/secret` or `<cert_dir>/admin_token` and Gymbag can't restrict the file to `0600` (for example a root-owned `0644` file), Gymbag refuses to start. Make the file owned by the user Gymbag runs as, with mode `0600`.
 12. **WebSocket upgrades must use GET.** Other methods with upgrade headers are handled as ordinary requests.
 13. **Without curl, the installer checks where wget and fetch were redirected.** An HTTPS download that ends up on plain HTTP fails.
+14. **`copy_headers` can't map onto headers the forwarder removes or sets itself** (hop-by-hop headers, `Host`, `Content-Length`, `X-Forwarded-For/Host/Proto`, `X-Real-Ip`). Such a mapping never reached the backend and is now a config error.
