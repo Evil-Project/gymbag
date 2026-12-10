@@ -565,6 +565,66 @@ func TestStaticRouteDotfileRuleCoversSymlinksIndexAndFallback(t *testing.T) {
 	}
 }
 
+// The dotfile check must hold for the file that is actually opened. Someone who can write to the static root could
+// otherwise swap a checked directory or file for a symlink to a dotfile right after the check.
+func TestStaticRouteDotfileCheckSurvivesSymlinkSwaps(t *testing.T) {
+	for _, tc := range []struct {
+		name, request, swap, target string
+	}{
+		{"directory", "docs/page.html", "docs", ".git"},
+		{"file", "docs/page.html", "page.html", ".secret"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for p, body := range map[string]string{
+				"docs/page.html": "PUBLIC", "docs/.secret": "SECRET", ".git/page.html": "SECRET",
+			} {
+				full := filepath.Join(root, filepath.FromSlash(p))
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r, err := os.OpenRoot(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+
+			swapped := false
+			staticOpenHook = func(name string) {
+				if name != tc.swap || swapped {
+					return
+				}
+				swapped = true
+				dir := root
+				if tc.swap == "page.html" {
+					dir = filepath.Join(root, "docs")
+				}
+				if err := os.Rename(filepath.Join(dir, tc.swap), filepath.Join(dir, tc.swap+".orig")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(tc.target, filepath.Join(dir, tc.swap)); err != nil {
+					t.Skipf("symlinks unsupported: %v", err)
+				}
+			}
+			t.Cleanup(func() { staticOpenHook = nil })
+
+			f, err := openVisible(r, tc.request)
+			if !swapped {
+				t.Fatal("the hook never ran")
+			}
+			if err == nil {
+				body, _ := io.ReadAll(f)
+				_ = f.Close()
+				t.Fatalf("opened %q after the swap, read %q", tc.request, body)
+			}
+		})
+	}
+}
+
 // Dropping ";parameters" is only for matching: a strip_prefix proxy route still forwards them (e.g. jsessionid).
 func TestStripPrefixKeepsPathParametersForBackend(t *testing.T) {
 	h := newHardeningRuntime(t, func(c *config.Config) {

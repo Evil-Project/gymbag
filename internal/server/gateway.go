@@ -343,17 +343,36 @@ func isPathSeparator(r rune) bool { return r == '/' || r == '\\' }
 // '\\' as well on Windows.
 func isOSPathSeparator(r rune) bool { return r < utf8.RuneSelf && os.IsPathSeparator(uint8(r)) }
 
-// maxStaticSymlinks bounds symlink resolution in visibleInRoot, like the kernel's ELOOP limit.
+// maxStaticSymlinks bounds symlink resolution in openVisible, like the kernel's ELOOP limit.
 const maxStaticSymlinks = 40
 
-// visibleInRoot reports whether static routes may serve name (relative to root): neither name nor the path its
-// symlinks lead to may contain a hidden segment, so a link such as "config -> .env" doesn't expose the dotfile.
-// os.Root itself keeps every link inside the root.
-func visibleInRoot(root *os.Root, name string) bool {
+var (
+	// errHiddenFile means a static route refused a path because it is, or leads through a symlink to, a dotfile.
+	errHiddenFile = errors.New("static routes do not serve dotfiles")
+	// errStaticPathChanged means a path component was replaced while openVisible was opening it.
+	errStaticPathChanged = errors.New("static file path changed while it was opened")
+	errStaticLinkLoop    = errors.New("too many symbolic links")
+)
+
+// staticOpenHook, when a test sets it, runs between openVisible's check of a path component and its open, so the
+// test can replace the component in that window.
+var staticOpenHook func(name string)
+
+// openVisible opens name (relative to root) for a static route. It resolves symlinks itself, so the dotfile rule
+// applies to what is actually opened: every name on the way, including symlink targets, must be visible
+// ("config -> .env" is refused). Each directory is opened as its own os.Root and the final file is opened from it,
+// and both are compared with what Lstat saw, so replacing a symlink between the check and the open can't redirect
+// the open to a dotfile. Like os.Root, it refuses links that leave the root; ordinary links inside it still work.
+func openVisible(root *os.Root, name string) (*os.File, error) {
 	if hasHiddenSegment(name) {
-		return false
+		return nil, errHiddenFile
 	}
-	var resolved []string
+	dirs := []*os.Root{root}
+	defer func() {
+		for _, d := range dirs[1:] {
+			_ = d.Close()
+		}
+	}()
 	pending := strings.FieldsFunc(name, isOSPathSeparator)
 	links := 0
 	for len(pending) > 0 {
@@ -363,81 +382,107 @@ func visibleInRoot(root *os.Root, name string) bool {
 		case ".":
 			continue
 		case "..":
-			if len(resolved) > 0 {
-				resolved = resolved[:len(resolved)-1]
+			if len(dirs) == 1 {
+				return nil, fs.ErrNotExist // would leave the root
 			}
+			_ = dirs[len(dirs)-1].Close()
+			dirs = dirs[:len(dirs)-1]
 			continue
 		}
 		if isHiddenName(seg) {
-			return false
+			return nil, errHiddenFile
 		}
-		cur := pathpkg.Join(append(resolved[:len(resolved):len(resolved)], seg)...)
-		info, err := root.Lstat(cur)
+		dir := dirs[len(dirs)-1]
+		info, err := dir.Lstat(seg)
 		if err != nil {
-			// Missing paths are served as 404 (or the fallback) by the caller.
-			return errors.Is(err, fs.ErrNotExist)
+			return nil, err
 		}
-		if info.Mode()&fs.ModeSymlink == 0 {
-			resolved = append(resolved, seg)
+		if info.Mode()&fs.ModeSymlink != 0 {
+			if links++; links > maxStaticSymlinks {
+				return nil, errStaticLinkLoop
+			}
+			target, err := dir.Readlink(seg)
+			if err != nil {
+				return nil, err
+			}
+			if target == "" || filepath.IsAbs(target) || isOSPathSeparator(rune(target[0])) {
+				return nil, fs.ErrNotExist // os.Root refuses absolute links as well
+			}
+			pending = append(strings.FieldsFunc(target, isOSPathSeparator), pending...)
 			continue
 		}
-		if links++; links > maxStaticSymlinks {
-			return false
+		if staticOpenHook != nil {
+			staticOpenHook(seg)
 		}
-		target, err := root.Readlink(cur)
-		if err != nil || target == "" || filepath.IsAbs(target) || isOSPathSeparator(rune(target[0])) {
-			return false
+		if len(pending) == 0 {
+			f, err := dir.Open(seg)
+			if err != nil {
+				return nil, err
+			}
+			if st, err := f.Stat(); err != nil || !os.SameFile(st, info) {
+				_ = f.Close()
+				return nil, errStaticPathChanged
+			}
+			return f, nil
 		}
-		pending = append(strings.FieldsFunc(target, isOSPathSeparator), pending...)
+		sub, err := dir.OpenRoot(seg)
+		if err != nil {
+			return nil, err
+		}
+		if st, err := sub.Stat("."); err != nil || !os.SameFile(st, info) {
+			_ = sub.Close()
+			return nil, errStaticPathChanged
+		}
+		dirs = append(dirs, sub)
 	}
-	return true
+	return dirs[len(dirs)-1].Open(".")
 }
 
-// hiddenFilterFS hides dotfiles, and symlinks that lead to them, from a directory tree served by
-// http.FileServerFS, both from direct requests and from directory listings.
-type hiddenFilterFS struct {
-	fs.FS
-	root *os.Root
-}
+// hiddenFilterFS serves a directory tree to http.FileServerFS through openVisible, so neither direct requests nor
+// directory listings expose dotfiles or symlinks that lead to them.
+type hiddenFilterFS struct{ root *os.Root }
 
 func (h hiddenFilterFS) Open(name string) (fs.File, error) {
-	if !visibleInRoot(h.root, name) {
-		return nil, fs.ErrNotExist
-	}
-	f, err := h.FS.Open(name)
+	f, err := openVisible(h.root, name)
 	if err != nil {
+		if errors.Is(err, errHiddenFile) || errors.Is(err, errStaticPathChanged) {
+			return nil, fs.ErrNotExist
+		}
 		return nil, err
 	}
 	if info, statErr := f.Stat(); statErr == nil && info.IsDir() {
-		if dir, ok := f.(fs.ReadDirFile); ok {
-			return hiddenFilterDir{ReadDirFile: dir, root: h.root, dir: name}, nil
-		}
+		return hiddenFilterDir{File: f, root: h.root, dir: name}, nil
 	}
 	return f, nil
 }
 
 type hiddenFilterDir struct {
-	fs.ReadDirFile
+	*os.File
 	root *os.Root
 	dir  string
 }
 
 func (d hiddenFilterDir) ReadDir(n int) ([]fs.DirEntry, error) {
-	entries, err := d.ReadDirFile.ReadDir(n)
+	entries, err := d.File.ReadDir(n)
 	visible := entries[:0]
 	for _, e := range entries {
 		if isHiddenName(e.Name()) {
 			continue
 		}
-		if e.Type()&fs.ModeSymlink != 0 && !visibleInRoot(d.root, pathpkg.Join(d.dir, e.Name())) {
-			continue
+		if e.Type()&fs.ModeSymlink != 0 {
+			f, openErr := openVisible(d.root, pathpkg.Join(d.dir, e.Name()))
+			if openErr == nil {
+				_ = f.Close()
+			} else if errors.Is(openErr, errHiddenFile) {
+				continue
+			}
 		}
 		visible = append(visible, e)
 	}
 	return visible, err
 }
 
-// serveStaticRoute serves files below rc.Root. Every file is opened through an os.Root, so neither ".." nor a
+// serveStaticRoute serves files below rc.Root. Every file is opened through openVisible, so neither ".." nor a
 // symlink can reach outside the root, and dotfiles are never served or listed: not by URL, as an index or fallback
 // file, or through a symlink.
 func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteConfig, effPath string, siteHeaders map[string]string) {
@@ -467,45 +512,46 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 	}
 	defer root.Close()
 
-	serveFile := func(name string) {
-		if !visibleInRoot(root, name) {
-			http.NotFound(w, r)
-			return
-		}
-		f, openErr := root.Open(name)
-		if openErr != nil {
-			http.NotFound(w, r)
-			return
-		}
-		defer f.Close()
-		st, stErr := f.Stat()
-		if stErr != nil || st.IsDir() {
-			http.NotFound(w, r)
-			return
-		}
+	serveOpened := func(f *os.File, st fs.FileInfo) {
 		proxy.ApplyResponseHeaders(w.Header(), siteHeaders)
 		proxy.ApplyResponseHeaders(w.Header(), rc.Headers)
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 	}
-
+	// serveRegular serves name if it is a visible regular file and reports whether it did.
+	serveRegular := func(name string) bool {
+		f, err := openVisible(root, name)
+		if err != nil {
+			return false
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil || st.IsDir() {
+			return false
+		}
+		serveOpened(f, st)
+		return true
+	}
 	serveFallbackOrNotFound := func() {
 		if rc.Fallback != "" {
-			if fbRel, _, fbOK := staticPath(rc.Fallback); fbOK && visibleInRoot(root, fbRel) {
-				if st, stErr := root.Stat(fbRel); stErr == nil && !st.IsDir() {
-					serveFile(fbRel)
-					return
-				}
+			if fbRel, _, fbOK := staticPath(rc.Fallback); fbOK && serveRegular(fbRel) {
+				return
 			}
 		}
 		http.NotFound(w, r)
 	}
 
-	info, statErr := root.Stat(rel)
-	if statErr != nil {
-		if errors.Is(statErr, fs.ErrNotExist) {
+	f, err := openVisible(root, rel)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			serveFallbackOrNotFound()
 			return
 		}
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -516,12 +562,7 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 			indexes = []string{"index.html"}
 		}
 		for _, idx := range indexes {
-			cand := pathpkg.Join(rel, idx)
-			if !visibleInRoot(root, cand) {
-				continue
-			}
-			if st, err := root.Stat(cand); err == nil && !st.IsDir() {
-				serveFile(cand)
+			if serveRegular(pathpkg.Join(rel, idx)) {
 				return
 			}
 		}
@@ -536,14 +577,14 @@ func serveStaticRoute(w http.ResponseWriter, r *http.Request, rc config.RouteCon
 			}
 			u.RawPath = ""
 			cloneReq.URL = &u
-			http.FileServerFS(hiddenFilterFS{FS: root.FS(), root: root}).ServeHTTP(w, cloneReq)
+			http.FileServerFS(hiddenFilterFS{root: root}).ServeHTTP(w, cloneReq)
 			return
 		}
 		serveFallbackOrNotFound()
 		return
 	}
 
-	serveFile(rel)
+	serveOpened(f, info)
 }
 
 func (g *GatewayHandler) serveWAFEndpoint(w http.ResponseWriter, r *http.Request, route *proxy.SiteRoute, path, hostName, clientIP string) {
