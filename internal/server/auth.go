@@ -256,13 +256,17 @@ func (fa *ForwardAuthenticator) Authenticate(
 		}
 		// "Remote_User" reaches Rack/CGI/WSGI/PHP backends as the same HTTP_REMOTE_USER as "Remote-User".
 		proxy.DeleteUnderscoreVariants(outReq.Header, auth.StripDst...)
+		var injected []string
 		for _, pair := range auth.CopyPairs {
 			if vals := resp.Header.Values(pair.Src); len(vals) > 0 {
 				outReq.Header[pair.Dst] = slices.Clone(vals)
+				injected = append(injected, pair.Dst)
 			}
 		}
 		protectInjectedHeaders(outReq.Header, stripSet)
-		return &outReq, true
+		// The forwarder drops headers clients use to override the request (X-Original-Url, ...); values that forward
+		// auth vouched for under such a name must still reach the backend.
+		return outReq.WithContext(proxy.WithVerifiedHeaders(outReq.Context(), injected...)), true
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized &&

@@ -98,7 +98,7 @@ func (p *HTTPProxy) ForwardUpstream(
 		Proto:         "HTTP/1.1",
 		ProtoMajor:    1,
 		ProtoMinor:    1,
-		Header:        ForwardRequestHeaders(r.Header, r.Host, clientIP, scheme),
+		Header:        forwardRequestHeaders(r.Header, r.Host, clientIP, scheme, verifiedHeaders(r.Context())),
 		Host:          targetURL.Host,
 		Body:          body,
 		ContentLength: 0,

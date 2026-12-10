@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -143,12 +144,49 @@ func DeleteUnderscoreVariants(h http.Header, names ...string) {
 	}
 }
 
+// verifiedHeadersKey is the context key for the set of request headers whose values Gymbag set itself.
+type verifiedHeadersKey struct{}
+
+// WithVerifiedHeaders returns a context recording that the request headers names (canonical form) hold values
+// Gymbag set itself, such as forward-auth copy_headers destinations. The forwarding filters keep these even when
+// they are headers a client may not send (X-Original-Url, Forwarded, ...): the gateway has already removed the
+// client's own copies before forward auth runs.
+func WithVerifiedHeaders(ctx context.Context, names ...string) context.Context {
+	if len(names) == 0 {
+		return ctx
+	}
+	set := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		set[http.CanonicalHeaderKey(n)] = struct{}{}
+	}
+	return context.WithValue(ctx, verifiedHeadersKey{}, set)
+}
+
+func verifiedHeaders(ctx context.Context) map[string]struct{} {
+	set, _ := ctx.Value(verifiedHeadersKey{}).(map[string]struct{})
+	return set
+}
+
+// dropSpoofable reports whether a forwarded request must not carry header k: a header clients use to override what
+// the backend believes about the request, unless Gymbag set its value itself.
+func dropSpoofable(k string, verified map[string]struct{}) bool {
+	if !isSpoofableCanonical(k) {
+		return false
+	}
+	_, ok := verified[k]
+	return !ok
+}
+
 // ForwardRequestHeaders builds sanitized upstream request headers with X-Forwarded-* metadata.
 func ForwardRequestHeaders(src http.Header, rawHost, clientIP, scheme string) http.Header {
+	return forwardRequestHeaders(src, rawHost, clientIP, scheme, nil)
+}
+
+func forwardRequestHeaders(src http.Header, rawHost, clientIP, scheme string, verified map[string]struct{}) http.Header {
 	connOpts := connectionOptions(src)
 	dst := make(http.Header, len(src)+4)
 	for k, vals := range src {
-		if isHopByHopCanonical(k) || k == "Host" || k == "Content-Length" || isSpoofableCanonical(k) {
+		if isHopByHopCanonical(k) || k == "Host" || k == "Content-Length" || dropSpoofable(k, verified) {
 			continue
 		}
 		if len(connOpts) > 0 {
@@ -396,11 +434,15 @@ func IsWebSocketUpgrade(r *http.Request) bool {
 
 // WebSocketForwardHeaders prepares headers for an upstream HTTP/1.1 WebSocket upgrade request.
 func WebSocketForwardHeaders(src http.Header, rawHost, clientIP, scheme string) http.Header {
+	return webSocketForwardHeaders(src, rawHost, clientIP, scheme, nil)
+}
+
+func webSocketForwardHeaders(src http.Header, rawHost, clientIP, scheme string, verified map[string]struct{}) http.Header {
 	connOpts := connectionOptions(src)
 	dst := make(http.Header, len(src)+6)
 	for k, vals := range src {
 		lower := strings.ToLower(k)
-		if lower == "host" || lower == "content-length" || isSpoofableCanonical(http.CanonicalHeaderKey(k)) {
+		if lower == "host" || lower == "content-length" || dropSpoofable(http.CanonicalHeaderKey(k), verified) {
 			continue
 		}
 		// Strip hop-by-hop headers except Upgrade/Connection needed for WebSocket handshake
