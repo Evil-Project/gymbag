@@ -221,15 +221,31 @@ func TestRedactURLPasswordMasksUnparseableURLs(t *testing.T) {
 	}
 }
 
-// Sending back a URL from GET /api/v1/config with an edited host must keep the edit and the current password.
+// Sending back a URL from GET /api/v1/config with an edited host must keep the edit and the current password, also
+// when the client re-encoded the marker; an edit whose password can't be carried over is an error, not dropped.
 func TestRestoreRedactedURLPassword(t *testing.T) {
 	current := "redis://default:hunter2%40x@old-redis:6379/0"
-	submitted := "redis://default:***REDACTED***@new-redis:6379/1"
-	if got := RestoreRedactedURLPassword(submitted, current); got != "redis://default:hunter2%40x@new-redis:6379/1" {
-		t.Fatalf("RestoreRedactedURLPassword = %q", got)
+	for _, submitted := range []string{
+		"redis://default:***REDACTED***@new-redis:6379/1",
+		"redis://default:%2A%2A%2AREDACTED%2A%2A%2A@new-redis:6379/1",
+	} {
+		if !IsRedactedURL(submitted) {
+			t.Fatalf("IsRedactedURL(%q) = false", submitted)
+		}
+		got, err := RestoreRedactedURLPassword(submitted, current)
+		if err != nil || got != "redis://default:hunter2%40x@new-redis:6379/1" {
+			t.Fatalf("RestoreRedactedURLPassword(%q) = %q, %v", submitted, got, err)
+		}
 	}
-	if got := RestoreRedactedURLPassword(submitted, "redis://:p%zz@old-redis"); got != "redis://:p%zz@old-redis" {
-		t.Fatalf("an unparseable current URL must be kept, got %q", got)
+	unparseable := "redis://:p%zz@old-redis"
+	if got, err := RestoreRedactedURLPassword(RedactURLPassword(unparseable), unparseable); err != nil || got != unparseable {
+		t.Fatalf("an unchanged masked URL must keep the current one, got %q, %v", got, err)
+	}
+	if got, err := RestoreRedactedURLPassword("redis://:***REDACTED***@new-redis", unparseable); err == nil {
+		t.Fatalf("an edit that can't keep the password must fail, got %q", got)
+	}
+	if IsRedactedURL("redis://user:other@host") || IsRedactedURL("redis://host") {
+		t.Fatal("IsRedactedURL matched a URL without the marker")
 	}
 }
 

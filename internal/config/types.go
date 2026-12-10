@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -1083,26 +1084,40 @@ func redactUnparsedURLPassword(raw string) string {
 
 // RestoreRedactedURLPassword returns submitted with its masked password replaced by the password in current, so a
 // client that edits a URL taken from GET /api/v1/config (for example its host) keeps the edit without ever seeing
-// the password. If either URL can't be parsed or current has no password, it returns current.
-func RestoreRedactedURLPassword(submitted, current string) string {
+// the password. An unchanged masked URL gives back current. If the password can't be carried over into an edited
+// URL (one of the URLs doesn't parse, or current has no password), it returns an error rather than silently
+// dropping the edit.
+func RestoreRedactedURLPassword(submitted, current string) (string, error) {
+	if submitted == RedactURLPassword(current) {
+		return current, nil
+	}
+	errKeep := errors.New("redis_url: the masked password can't be carried over into this URL; send the full URL including its password")
 	s, err := url.Parse(submitted)
 	if err != nil || s.User == nil {
-		return current
+		return "", errKeep
 	}
 	c, err := url.Parse(current)
 	if err != nil || c.User == nil {
-		return current
+		return "", errKeep
 	}
 	password, ok := c.User.Password()
 	if !ok {
-		return current
+		return "", errKeep
 	}
 	s.User = url.UserPassword(s.User.Username(), password)
-	return s.String()
+	return s.String(), nil
 }
 
-// IsRedactedURL reports whether raw is a URL whose password was masked by RedactURLPassword.
+// IsRedactedURL reports whether raw is a URL whose password is the RedactedValue marker that RedactURLPassword puts
+// there, written literally or percent-encoded (as net/url serializes it when a client edits the URL).
 func IsRedactedURL(raw string) bool {
+	if u, err := url.Parse(raw); err == nil {
+		if u.User == nil {
+			return false
+		}
+		password, ok := u.User.Password()
+		return ok && password == RedactedValue
+	}
 	return strings.Contains(raw, ":"+RedactedValue+"@")
 }
 

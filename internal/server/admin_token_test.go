@@ -233,3 +233,36 @@ func TestShortSecretFileIsRefused(t *testing.T) {
 		t.Fatal("ResolveSecret accepted a 15-character secret file")
 	}
 }
+
+// A client may re-encode the masked password ("%2A%2A%2AREDACTED...") when it edits the URL. That must still keep the
+// current password, and an edit whose password can't be kept must fail instead of being dropped.
+func TestConfigPutHandlesReencodedAndUnrestorableRedisURLs(t *testing.T) {
+	put := func(ctrl *recordingConfigController, redisURL string) *httptest.ResponseRecorder {
+		next := ctrl.cur
+		next.RedisURL = redisURL
+		body, _ := json.Marshal(next)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/config", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		NewAdminHandler(ctrl).ServeHTTP(rec, req)
+		return rec
+	}
+	cur := config.Default()
+	cur.RedisURL = "redis://default:hunter2@old-redis:6379/0"
+	ctrl := &recordingConfigController{mockConsoleController: &mockConsoleController{}, cur: cur}
+	if rec := put(ctrl, "redis://default:%2A%2A%2AREDACTED%2A%2A%2A@new-redis:6379/1"); rec.Code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", rec.Code, rec.Body.String())
+	}
+	if ctrl.cur.RedisURL != "redis://default:hunter2@new-redis:6379/1" {
+		t.Fatalf("stored redis_url = %q, want the new host with the current password", ctrl.cur.RedisURL)
+	}
+
+	cur.RedisURL = "redis://:p%zz@old-redis"
+	ctrl = &recordingConfigController{mockConsoleController: &mockConsoleController{}, cur: cur}
+	if rec := put(ctrl, "redis://:***REDACTED***@new-redis"); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("PUT with an unrestorable edit = %d, want 422", rec.Code)
+	}
+	if ctrl.cur.RedisURL != "redis://:p%zz@old-redis" {
+		t.Fatalf("a rejected PUT changed redis_url to %q", ctrl.cur.RedisURL)
+	}
+}
