@@ -198,4 +198,5 @@ By default, SSH and Minecraft share an HTTPS listener on port `8443` (`verify_po
 
 ## Security Notes
 
+- **The SSH backend only listens on loopback.** `gymbag init -t ssh` writes `ListenAddress 127.0.0.1` with the new backend `Port` (and comments out other top-level `ListenAddress` lines), so sshd stays unreachable from the network even when firewall rules from `nft`, `iptables`, or `ipfw` are lost on reboot. It warns when an `Include`d drop-in still makes sshd listen elsewhere.
 - **Legacy Server List Pings are forwarded byte-exact.** A legacy (`0xFE`) ping is only forwarded when it is one of the three formats real clients send, and only the backend's answer is relayed back, so the connection cannot continue into a Login that skips verification.
