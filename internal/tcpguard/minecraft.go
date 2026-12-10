@@ -756,6 +756,13 @@ func (p *MinecraftProxy) relayLegacyPing(ctx context.Context, client net.Conn, u
 		return
 	}
 	defer up.Close()
+	// Like relayTCP, close both sockets when ctx ends (shutdown, reload), so a backend that withholds its answer
+	// can't hold the exchange open until the deadline.
+	stop := context.AfterFunc(ctx, func() {
+		_ = up.Close()
+		_ = client.Close()
+	})
+	defer stop()
 
 	deadline := time.Now().Add(legacyPingRelayTimeout)
 	_ = up.SetDeadline(deadline)
