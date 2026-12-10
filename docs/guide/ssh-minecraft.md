@@ -194,3 +194,7 @@ By default, SSH and Minecraft share an HTTPS listener on port `8443` (`verify_po
 - Default `rate_limit` for SSH and Minecraft is `60` attempts per `60` seconds (sites default to `240` per `60`s).
 - Global custom rules defined inside `{ ... }` also run before per-service rules on SSH and Minecraft (matching IP/CIDR and client banner/username against `user_agent`).
 - When `redis` / `GYMBAG_REDIS_URL` is configured, verification tickets (`gymbag:ticket:<token>`) and cleared IPs (`gymbag:clearance:<service>:<ip>`) are stored in Redis so clearances survive restarts and work across instances.
+
+## Security Notes
+
+- **Legacy Server List Pings are forwarded byte-exact.** A legacy (`0xFE`) ping is only forwarded when it is one of the three formats real clients send, and only the backend's answer is relayed back, so the connection cannot continue into a Login that skips verification.
