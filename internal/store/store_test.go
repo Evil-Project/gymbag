@@ -346,3 +346,11 @@ func TestRedisIncrementRepairsKeyWithoutExpiry(t *testing.T) {
 		t.Fatalf("expected the missing expiry to be repaired to 60s, got %d (set=%v)", ttl, ok)
 	}
 }
+
+// The error for a redis_url that doesn't parse is logged, so it must not quote the URL and its password.
+func TestUnparseableRedisURLErrorHidesThePassword(t *testing.T) {
+	_, err := NewRedisStore(context.Background(), "redis://:secret%zz@localhost:6379")
+	if err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("NewRedisStore error = %v, want one without the password", err)
+	}
+}

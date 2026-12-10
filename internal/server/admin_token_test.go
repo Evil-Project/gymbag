@@ -1,8 +1,12 @@
 package server
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -169,5 +173,44 @@ func TestEmptyTokenFileOthersCanReadIsNotFilled(t *testing.T) {
 	}
 	if info, err := os.Stat(tokenPath); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("token file mode = %v (%v), want 0600", info.Mode().Perm(), err)
+	}
+}
+
+// recordingConfigController is an Admin API controller whose config PUT stores the submitted config.
+type recordingConfigController struct {
+	*mockConsoleController
+	cur config.Config
+}
+
+func (c *recordingConfigController) Snapshot() config.Config { return c.cur }
+func (c *recordingConfigController) ReplaceConfig(next config.Config) error {
+	c.cur = next
+	return nil
+}
+
+// PUT /api/v1/config with the redacted Redis URL from GET must keep the other edits to that URL.
+func TestConfigPutKeepsEditsToARedactedRedisURL(t *testing.T) {
+	cur := config.Default()
+	cur.RedisURL = "redis://default:hunter2@old-redis:6379/0"
+	ctrl := &recordingConfigController{mockConsoleController: &mockConsoleController{}, cur: cur}
+	h := NewAdminHandler(ctrl)
+
+	get := httptest.NewRecorder()
+	h.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/v1/config", nil))
+	var got config.Config
+	if err := json.Unmarshal(get.Body.Bytes(), &got); err != nil || got.RedisURL != "redis://default:***REDACTED***@old-redis:6379/0" {
+		t.Fatalf("GET /api/v1/config redis_url = %q (%v)", got.RedisURL, err)
+	}
+	got.RedisURL = strings.Replace(got.RedisURL, "old-redis:6379/0", "new-redis:6379/1", 1)
+	body, _ := json.Marshal(got)
+	put := httptest.NewRecorder()
+	putReq := httptest.NewRequest(http.MethodPut, "/api/v1/config", bytes.NewReader(body))
+	putReq.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(put, putReq)
+	if put.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/config = %d %s", put.Code, put.Body.String())
+	}
+	if ctrl.cur.RedisURL != "redis://default:hunter2@new-redis:6379/1" {
+		t.Fatalf("stored redis_url = %q, want the new host with the current password", ctrl.cur.RedisURL)
 	}
 }
