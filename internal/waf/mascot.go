@@ -246,8 +246,7 @@ func loadLocalMascotAsset(rawPath, slot, baseDir string) (assetURL, assetName st
 	}
 
 	ext, contentType := detectMascotType(filePath, data)
-	sum := sha256.Sum256(data)
-	hashHex := hex.EncodeToString(sum[:12])
+	hashHex := mascotAssetHash(data)
 	assetName = "custom-mascot-" + hashHex + ext
 	assetURL = "/.waf/assets/" + assetName
 	entry = AssetEntry{
@@ -256,6 +255,19 @@ func loadLocalMascotAsset(rawPath, slot, baseDir string) (assetURL, assetName st
 		ETag:        `"` + hashHex + `"`,
 	}
 	return assetURL, assetName, entry, nil
+}
+
+// mascotAssetNameVersion is hashed together with the content into asset names. It changed when assets started to
+// carry SetAssetSecurityHeaders, so no new URL matches one a browser may have cached (max-age=86400) without the
+// sandboxing CSP and could still reuse for a direct navigation.
+const mascotAssetNameVersion = "gymbag mascot asset v2\n"
+
+// mascotAssetHash returns the hex hash that names a custom mascot asset and serves as its ETag.
+func mascotAssetHash(data []byte) string {
+	h := sha256.New()
+	h.Write([]byte(mascotAssetNameVersion))
+	h.Write(data)
+	return hex.EncodeToString(h.Sum(nil)[:12])
 }
 
 func findMascotFileInDir(dir, slot string) (string, error) {

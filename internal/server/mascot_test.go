@@ -231,7 +231,10 @@ func assertInertAssetHeaders(t *testing.T, h http.Header) {
 	if got := h.Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Fatalf("asset X-Content-Type-Options = %q, want nosniff", got)
 	}
-	if csp := h.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "sandbox") {
-		t.Fatalf("asset Content-Security-Policy = %q, want default-src 'none' and sandbox", csp)
+	// Compare the whole policy: a partial match would also accept "sandbox allow-scripts allow-same-origin" or a
+	// script-src that lets an SVG run script on the site's origin.
+	const want = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
+	if csp := h.Get("Content-Security-Policy"); csp != want {
+		t.Fatalf("asset Content-Security-Policy = %q, want %q", csp, want)
 	}
 }
