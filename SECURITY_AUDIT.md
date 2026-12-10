@@ -14,7 +14,7 @@ No audit can prove a program has no vulnerabilities left, and this report does n
 - Every issue found in this review is fixed, or listed under [Design limitations](#design-limitations-and-recommendations) with the reason it can't be fixed in code.
 - Each Go code fix has a regression test that failed before the fix and passes after it. The workflow (GB-11) and installer (GB-24) changes are checked with `actionlint`, `shellcheck`, and the install tests, including one that runs the installer with GNU Wget against an HTTPS server that redirects to plain HTTP.
 - The full suite passes with the race detector, and `govulncheck` reports no known vulnerabilities with Go 1.27.4 or 1.27.5. `go.mod` requires 1.27.4 and selects the 1.27.5 toolchain, whose security fixes aren't in the vulnerability database yet (GB-25). Gymbag has no third-party Go modules.
-- Automated review of the fix PR (CodeRabbit, Codex) found gaps in seven of the first-round fixes (GB-02, GB-03, GB-06, GB-09, GB-21, GB-24, GB-25), and the follow-up turned up GB-26. Those are closed as well; each section below describes the final fix and lists its tests.
+- Two rounds of automated review of the fix PR (CodeRabbit, Codex) found gaps in nine of the first-round fixes (GB-02, GB-03, GB-06, GB-08, GB-09, GB-12, GB-21, GB-24, GB-25), and the follow-up turned up GB-26. Those are closed as well; each section below describes the final fix and lists its tests.
 
 Before a production launch it is still worth adding continuous fuzzing of the Minecraft/SSH/HTTP parsers and an independent penetration test of a staging deployment. Then keep watching Go security releases. The new `CI` workflow runs `govulncheck` on every pull request.
 
@@ -81,11 +81,11 @@ The Admin API had no authentication. The only protection was a `Host`/`Origin` c
 
 Review of the first version found three gaps, now closed:
 
-- An existing token or secret file that other users could read was only tightened to `0600` when possible. If that failed (for example a root-owned `0644` file on a mounted volume), Gymbag logged a warning and used the token anyway. It now refuses to start (`restrictSecretFile`). A file that exists but can't be read is reported instead of being replaced.
+- An existing token or secret file that other users could read was only tightened to `0600` when possible. If that failed (for example a root-owned `0644` file on a mounted volume), Gymbag logged a warning and used the token anyway. It now refuses to start (`restrictSecretFile`). An existing empty file is restricted the same way before a new token is written into it, and a new file is created exclusively, because writing into an existing file keeps its mode. A file that exists but can't be read is reported instead of being replaced.
 - A config reload that removed `admin_token` kept the removed token valid. Reloads now resolve the token again before applying anything, switch to `<cert_dir>/admin_token`, and fail if the token can't be loaded.
 - A configured token with surrounding whitespace could never match, because the `Authorization` header loses it. Validation trims it and rejects control characters.
 
-**Tests:** `TestAdminTokenAuth`, `TestSecretFileOthersCanReadIsRejectedWhenItCannotBeRestricted`, `TestUnreadableTokenFileIsNotReplaced`, `TestReloadWithoutAdminTokenSwitchesToTheTokenFile`, `TestAdminTokenWhitespaceAndControlCharacters`. `TestRuntimeSSHOnlyAndAdminHealth` and `TestRuntimeMinecraftAutoStartWithServerJar` check the live listener: no token, a wrong token, and the `Basic` scheme get 401, the generated file is `0600`, and the right token works. `TestCLIMinecraftConsoleConfigAndCommand` covers the CLI sending the token and showing a hint on 401.
+**Tests:** `TestAdminTokenAuth`, `TestSecretFileOthersCanReadIsRejectedWhenItCannotBeRestricted`, `TestEmptyTokenFileOthersCanReadIsNotFilled`, `TestUnreadableTokenFileIsNotReplaced`, `TestReloadWithoutAdminTokenSwitchesToTheTokenFile`, `TestAdminTokenWhitespaceAndControlCharacters`. `TestRuntimeSSHOnlyAndAdminHealth` and `TestRuntimeMinecraftAutoStartWithServerJar` check the live listener: no token, a wrong token, and the `Basic` scheme get 401, the generated file is `0600`, and the right token works. `TestCLIMinecraftConsoleConfigAndCommand` covers the CLI sending the token and showing a hint on 401.
 
 ### GB-03: Path parameters bypass route and forward-auth matching
 
@@ -171,7 +171,9 @@ Gymbag overwrote `X-Forwarded-For/Host/Proto` and `X-Real-IP`, but passed throug
 
 **Fix:** `SanitizeRequestHeaders` (`headers.go:108`) runs before forward auth and forwarding. It always drops the spoofable headers. It drops client-IP headers unless the TCP peer is a configured trusted proxy, so CDN setups keep working. `ForwardRequestHeaders` and `WebSocketForwardHeaders` also skip the spoofable headers as defense in depth.
 
-**Tests:** `TestSpoofableForwardingHeadersAreNotForwarded`, `TestClientIPHeadersFromTrustedProxiesAreKept`.
+Review found that the forwarder also dropped values forward auth injects under such a name (`copy_headers Allowed-Uri>X-Original-Url`). Forward auth now marks the headers it sets, and only those keep their values; client-supplied copies are still removed.
+
+**Tests:** `TestSpoofableForwardingHeadersAreNotForwarded`, `TestClientIPHeadersFromTrustedProxiesAreKept`, `TestCopyHeadersIntoSpoofableHeaderNamesReachBackend`.
 
 ### GB-09: Static routes serve dotfiles and follow symlinks out of the root
 
@@ -182,9 +184,9 @@ Static routes served any file under `root`, including `.git/config`, `.env`, and
 
 **Fix:** Files are opened through `os.Root` (Go 1.24+), so neither `..` nor a symlink can leave the root. Dotfiles and dot-directories return 404 and are hidden from listings (`hiddenFilterFS`). `/.well-known` stays reachable.
 
-Review found that the first version only checked the request URL. The rule now also covers configured `index` and `fallback` files, symlinks inside the root that lead to a dotfile (`config -> .env`, resolved with `Root.Lstat` and `Root.Readlink` in `visibleInRoot`), listing entries for such links, and `\` as a separator (`/assets\.env` on Windows).
+Review found that the first version only checked the request URL. The rule now also covers configured `index` and `fallback` files, symlinks inside the root that lead to a dotfile (`config -> .env`), listing entries for such links, and `\` as a separator (`/assets\.env` on Windows). `openVisible` resolves symlinks itself (`Root.Lstat`, `Root.Readlink`) and opens each directory as its own `os.Root`. It then checks that every directory and the final file it opens are the ones it inspected (`os.SameFile`). Someone who can write to the static root therefore can't swap a symlink between the check and the open; a second review found that gap in an intermediate version.
 
-**Tests:** `TestStaticRouteHidesDotfilesAndStaysInsideRoot`, `TestStaticRouteDotfileRuleCoversSymlinksIndexAndFallback` (the existing `TestRuntimeRoutesExecution` still passes).
+**Tests:** `TestStaticRouteHidesDotfilesAndStaysInsideRoot`, `TestStaticRouteDotfileRuleCoversSymlinksIndexAndFallback`, `TestStaticRouteDotfileCheckSurvivesSymlinkSwaps` (the existing `TestRuntimeRoutesExecution` still passes).
 
 ### GB-10: Forward auth fails open on an invalid endpoint
 
@@ -220,9 +222,13 @@ All workflows pass `actionlint`.
 
 `Config.Redacted()` masked `secret`, `key_password`, and `eab_hmac_key`, but not the password in `redis_url`. It also wouldn't have masked the new `admin_token`.
 
-**Fix:** Both are redacted. Sending a redacted value back in `PUT /api/v1/config` keeps the current value instead of storing the placeholder. The redacted Redis URL is built directly, so a username that happens to match the internal placeholder can't be masked instead of the password.
+**Fix:** Both are redacted. Sending a redacted value back in `PUT /api/v1/config` keeps the current value instead of storing the placeholder. Review found three related gaps, now closed:
 
-**Tests:** `TestRedactedMasksAdminTokenAndRedisPassword`, `TestRedactURLPasswordOnlyMasksThePassword`.
+- The redacted Redis URL is built directly, so a username that happens to match the internal placeholder can't be masked instead of the password.
+- A `redis_url` that `net/url` can't parse (`redis://:p%zz@host`) was returned unmasked, and the store logged its parse error, which quotes the whole URL. Such URLs are now masked textually, and the error no longer contains the URL.
+- A `PUT` that changed the host of a redacted URL got the whole old URL back. Only the password is restored now.
+
+**Tests:** `TestRedactedMasksAdminTokenAndRedisPassword`, `TestRedactURLPasswordOnlyMasksThePassword`, `TestRedactURLPasswordMasksUnparseableURLs`, `TestRestoreRedactedURLPassword`, `TestConfigPutKeepsEditsToARedactedRedisURL`, `TestUnparseableRedisURLErrorHidesThePassword`.
 
 ### GB-13: No minimum length for the clearance secret
 
@@ -352,7 +358,7 @@ The Gymbagfile formatter used by `gymbag config set/unset` parsed `secret` but n
 
 - `curl` runs with `--proto '=https' --tlsv1.2`.
 - Wget2 runs with `--https-only`.
-- GNU and BusyBox wget run with `-S`, and `fetch` with `-v`. Their response logs are checked afterwards (`https_log_ok`). A download that was redirected away from HTTPS, or whose log shows no response, is deleted and the install stops. Nothing is printed or installed before the check.
+- GNU and BusyBox wget run with `-S`, and `fetch` with `-v`, all in the C locale so wget's own messages stay in English. Their response logs are checked afterwards (`https_log_ok`): every `Location` header, wget's request lines, and fetch's `requesting` lines must stay on HTTPS. A download that was redirected away from HTTPS, or whose log shows no response, is deleted and the install stops. Nothing is printed or installed before the check, and when a download fails, the tool's own error is shown.
 
 A non-HTTPS `--base-url` prints a warning. `docs/public/install.sh` is kept identical, which the docs workflow checks. The wget and fetch paths were added after Codex reviewed the first version, which only covered curl.
 
