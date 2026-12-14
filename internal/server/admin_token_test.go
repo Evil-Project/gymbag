@@ -215,6 +215,43 @@ func TestConfigPutKeepsEditsToARedactedRedisURL(t *testing.T) {
 	}
 }
 
+// Two reloads can both find the token file missing. The second to publish must not replace the first one's token:
+// it uses the published token instead, so the token in use always matches the file the console reads.
+func TestSecretFilePublishedConcurrentlyIsNotReplaced(t *testing.T) {
+	cfg := config.Default()
+	cfg.TLS.CertDir = t.TempDir()
+	path := AdminTokenPath(cfg)
+	const winner = "token-published-by-another-reload"
+	t.Cleanup(func() { secretPublishHook = nil })
+	secretPublishHook = func(p string) {
+		secretPublishHook = nil
+		if err := os.WriteFile(p, []byte(winner+"\n"), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	tok, err := ResolveAdminToken(cfg, nil)
+	if err != nil || tok != winner {
+		t.Fatalf("ResolveAdminToken = %q, %v; want the token published first", tok, err)
+	}
+	if raw, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(raw)) != winner {
+		t.Fatalf("token file = %q (%v), want the token published first", raw, err)
+	}
+	entries, err := os.ReadDir(cfg.TLS.CertDir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("cert_dir holds %v (%v), want only the token file", entries, err)
+	}
+
+	// An empty file is still filled.
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := ResolveAdminToken(cfg, nil); err != nil || len(tok) < config.MinSecretLength {
+		t.Fatalf("ResolveAdminToken on an empty file = %q, %v", tok, err)
+	} else if raw, _ := os.ReadFile(path); strings.TrimSpace(string(raw)) != tok {
+		t.Fatalf("token file = %q, want the returned token %q", raw, tok)
+	}
+}
+
 // Gymbag never generates a value shorter than 16 characters. A short file, for example the remains of a failed
 // write, must not become the Admin API token or the clearance secret.
 func TestShortSecretFileIsRefused(t *testing.T) {

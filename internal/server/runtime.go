@@ -222,6 +222,7 @@ func ResolveAdminToken(cfg config.Config, logger *slog.Logger) (string, error) {
 // write and easy to guess.
 func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, error) {
 	raw, err := os.ReadFile(path)
+	replaceEmpty := err == nil // path exists but holds no value, so the new value replaces it
 	switch {
 	case err == nil:
 		if err := restrictSecretFile(path); err != nil {
@@ -246,7 +247,7 @@ func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, err
 		return "", err
 	}
 	generated := base64.RawURLEncoding.EncodeToString(buf)
-	// Write a new private file (CreateTemp uses mode 0600) and rename it into place, so path only ever holds a
+	// Write a new private file (CreateTemp uses mode 0600) and move it into place, so path only ever holds a
 	// complete value in a file owned by Gymbag: a failed write leaves at most a stray temporary file, never a
 	// truncated secret, and nothing is written into a file someone else created.
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
@@ -261,10 +262,18 @@ func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, err
 		werr = cerr
 	}
 	if werr == nil {
-		werr = os.Rename(tmp.Name(), path)
+		if secretPublishHook != nil {
+			secretPublishHook(path)
+		}
+		werr = publishSecretFile(tmp.Name(), path, replaceEmpty)
 	}
 	if werr != nil {
 		_ = os.Remove(tmp.Name())
+		if errors.Is(werr, fs.ErrExist) {
+			// Another reload or Gymbag process published a value after path was read. Use that one, so every
+			// caller agrees with the file.
+			return loadOrCreateSecretFile(path, what, logger)
+		}
 		return "", fmt.Errorf("failed to persist %s: %w", what, werr)
 	}
 	if err := restrictSecretFile(path); err != nil {
@@ -274,6 +283,23 @@ func loadOrCreateSecretFile(path, what string, logger *slog.Logger) (string, err
 		logger.Info("generated a new "+what, "file", path)
 	}
 	return generated, nil
+}
+
+// secretPublishHook, when a test sets it, runs just before loadOrCreateSecretFile publishes a new value at path.
+var secretPublishHook func(path string)
+
+// publishSecretFile moves the complete file tmp to path. A missing path is created as a hard link, which, unlike a
+// rename, fails with fs.ErrExist instead of replacing a value another caller published in the meantime. With
+// replaceEmpty (path held no value), or on a filesystem without hard links, tmp is renamed over path.
+func publishSecretFile(tmp, path string, replaceEmpty bool) error {
+	if !replaceEmpty {
+		err := os.Link(tmp, path)
+		if err == nil || errors.Is(err, fs.ErrExist) {
+			_ = os.Remove(tmp)
+			return err
+		}
+	}
+	return os.Rename(tmp, path)
 }
 
 // chmodSecretFile is os.Chmod; tests replace it to simulate a file Gymbag doesn't own.
