@@ -743,6 +743,67 @@ func TestStaticRouteSkipsSpecialFilesAndKeepsRequestedMIMEType(t *testing.T) {
 	}
 }
 
+// A file or directory replaced with a FIFO between openVisible's Lstat and its open must not block the open (and
+// with it the request or the directory listing that checks a symlink to it).
+func TestStaticRouteDoesNotBlockOnAFIFOSwappedIn(t *testing.T) {
+	for _, swap := range []string{"docs", "page.html"} {
+		t.Run(swap, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "docs", "page.html"), []byte("PUBLIC"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r, err := os.OpenRoot(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+
+			swapped := false
+			staticOpenHook = func(name string) {
+				if name != swap || swapped {
+					return
+				}
+				swapped = true
+				path := filepath.Join(root, "docs")
+				if swap == "page.html" {
+					path = filepath.Join(path, swap)
+				}
+				if err := os.Rename(path, path+".orig"); err != nil {
+					t.Error(err)
+					return
+				}
+				if err := mkfifo(path); err != nil {
+					t.Skipf("FIFOs unsupported: %v", err)
+				}
+			}
+			t.Cleanup(func() { staticOpenHook = nil })
+
+			done := make(chan error, 1)
+			go func() {
+				f, err := openVisible(r, "docs/page.html")
+				if err == nil {
+					_ = f.Close()
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if !swapped {
+					t.Fatal("the hook never ran")
+				}
+				if err == nil {
+					t.Fatal("opened docs/page.html after a FIFO replaced it")
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("openVisible blocked on a FIFO swapped in after Lstat")
+			}
+		})
+	}
+}
+
 // Dropping ";parameters" is only for matching: a strip_prefix proxy route still forwards them (e.g. jsessionid).
 func TestStripPrefixKeepsPathParametersForBackend(t *testing.T) {
 	h := newHardeningRuntime(t, func(c *config.Config) {

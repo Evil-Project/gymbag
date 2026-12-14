@@ -365,7 +365,7 @@ var staticOpenHook func(name string)
 // applies to what is actually opened: every name on the way, including symlink targets, must be visible
 // ("config -> .env" is refused). Each directory is opened as its own os.Root and the final file is opened from it,
 // and both are compared with what Lstat saw, so replacing a symlink between the check and the open can't redirect
-// the open to a dotfile. Like os.Root, it refuses links that leave the root; ordinary links inside it still work.
+// the open to a dotfile, and replacing a file with a FIFO can't block it. Like os.Root, it refuses links that leave the root; ordinary links inside it still work.
 func openVisible(root *os.Root, name string) (*os.File, error) {
 	if hasHiddenSegment(name) {
 		return nil, errHiddenFile
@@ -421,7 +421,9 @@ func openVisible(root *os.Root, name string) (*os.File, error) {
 			if !info.Mode().IsRegular() && !info.IsDir() {
 				return nil, errStaticNotServable
 			}
-			f, err := dir.Open(seg)
+			// Open without blocking: if seg was replaced with a FIFO since Lstat, a blocking open would wait for a
+			// writer before the identity check below could refuse it.
+			f, err := dir.OpenFile(seg, os.O_RDONLY|staticOpenNonblock, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -434,7 +436,9 @@ func openVisible(root *os.Root, name string) (*os.File, error) {
 		if !info.IsDir() {
 			return nil, errStaticNotServable
 		}
-		sub, err := dir.OpenRoot(seg)
+		// "seg/." makes os.Root open seg as a directory (O_DIRECTORY on Unix), so a FIFO swapped in since Lstat fails
+		// at once instead of blocking the open.
+		sub, err := dir.OpenRoot(seg + "/.")
 		if err != nil {
 			return nil, err
 		}
