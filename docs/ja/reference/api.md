@@ -27,7 +27,7 @@
 
 `admin 127.0.0.1:2019`、`--admin 127.0.0.1:2019`、または `GYMBAG_ADMIN=127.0.0.1:2019` で有効になります。
 
-すべてのリクエストに `Authorization: Bearer <token>` ヘッダーが必要です。ヘッダーがない場合やトークンが誤っている場合は `401 Unauthorized` が返ります。トークンは、`admin_token`（Gymbagfile/JSON）または `GYMBAG_ADMIN_TOKEN` が設定されていればその値（16 文字以上）、設定されていなければ Gymbag が初回起動時に `<cert_dir>/admin_token` に生成するランダムなトークンです（モード `0600`。パッケージ版サービスでは `/var/lib/gymbag/certs/admin_token`）。`admin_token` または `GYMBAG_ADMIN_TOKEN` が設定されている間、Gymbag はこのファイルを書き込みも読み込みもせず、以前のファイルは無効のまま残ります。このファイルは削除してください。残しておくと、設定を外したときに再び有効になります。Gymbag がファイルを使う場合、他のユーザーが読めるファイルは `0600` に制限され、制限できなければ Gymbag は起動を拒否します。`gymbag console` は、サーバーと同じ設定・環境・作業ディレクトリで実行すればトークンを自動的に見つけます（相対パスの `cert_dir` は作業ディレクトリから解決されます）。それ以外の場合はトークンを渡してください。設定したトークンなら `GYMBAG_ADMIN_TOKEN=... gymbag console`、生成されたトークンなら `--token-file` を使います。トークンファイルを root とサービスしか読めないパッケージ版サービスでは `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token` です。
+すべてのリクエストに `Authorization: Bearer <token>` ヘッダーが必要です。ヘッダーがない場合やトークンが誤っている場合は `401 Unauthorized` が返ります。トークンは、`admin_token`（Gymbagfile/JSON）または `GYMBAG_ADMIN_TOKEN` が設定されていればその値（16 文字以上）、設定されていなければ Gymbag が初回起動時に `<cert_dir>/admin_token` に生成するランダムなトークンです（モード `0600`。パッケージ版サービスでは `/var/lib/gymbag/certs/admin_token`）。`admin_token` または `GYMBAG_ADMIN_TOKEN` が設定されている間、Gymbag はこのファイルを書き込みも読み込みもせず、以前のファイルは無効のまま残ります。このファイルは削除してください。残しておくと、設定を外したときに再び有効になります。Gymbag がファイルを使う場合、他のユーザーが読めるファイルは `0600` に制限され、制限できなければ Gymbag は起動を拒否します。`gymbag console` は、サーバーと同じ設定・環境・作業ディレクトリで実行すればトークンを自動的に見つけます（相対パスの `cert_dir` は作業ディレクトリから解決されます）。それ以外の場合はトークンを渡してください。設定したトークンなら `GYMBAG_ADMIN_TOKEN=... gymbag console`、生成されたトークンなら `--token-file` を使います。トークンファイルを root とサービスしか読めないパッケージ版サービスでは `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token` です。`PUT /api/v1/config` が変更するのは稼働中のサーバーだけで、設定ファイルや環境は変わりません。`admin_token` や `cert_dir` を変更する `PUT` の後も、コンソールは古いトークンを見つけて `401` を受け取るため、新しいトークンを渡してください。
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # または: cat ./certs/admin_token
@@ -47,8 +47,8 @@ Admin API は、静的ファイルのルート、アップストリーム、ル�
 | `POST` | `/api/v1/intel/refresh` | すべての脅威・VPN・AI フィードを即時更新 |
 | `GET` | `/api/v1/rules/remote` | リモートルール URL、読み込み済みルール件数、キャッシュ状態、直近エラー |
 | `POST` | `/api/v1/rules/remote/refresh` | リモートルール URL を取得し WAF エンジンをアトミックにリロード |
-| `GET` | `/api/v1/config` | 現在のランタイム設定を出力（`secret`、`admin_token`、`key_password`、`eab_hmac_key`、Redis のパスワードはマスク。`PUT` でマスク済みの値を送り返すと現在の値を維持。マスクされたパスワードを保持できない Redis URL の `PUT` は `422`） |
-| `PUT` | `/api/v1/config` | 稼働中のランタイム設定を検証して置換 |
+| `GET` | `/api/v1/config` | 現在のランタイム設定を出力（`secret`、`admin_token`、`key_password`、`eab_hmac_key`、Redis のパスワードはマスク） |
+| `PUT` | `/api/v1/config` | 稼働中のランタイム設定を検証して置換。`secret`、`admin_token`、`key_password`、`eab_hmac_key` は、マスク済みの値や空の値を送った場合や省略した場合に現在の値を維持するため、`PUT` で `admin_token` を外してトークンファイルに切り替えることはできません（設定から削除して再起動してください）。マスクされた Redis パスワードは復元され、保持できない Redis URL は `422` |
 | `GET` | `/api/v1/sites` | 設定済み Web サイトと WAF ポリシーを一覧取得 |
 | `POST` | `/api/v1/sites` | 実行時に Web サイトを追加（`201 Created`） |
 | `GET` | `/api/v1/sites/{domain}` | 単一 Web サイトの設定を取得 |

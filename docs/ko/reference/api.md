@@ -27,7 +27,7 @@
 
 `admin 127.0.0.1:2019`, `--admin 127.0.0.1:2019`, 또는 `GYMBAG_ADMIN=127.0.0.1:2019`로 활성화합니다.
 
-모든 요청에는 `Authorization: Bearer <token>` 헤더가 필요합니다. 헤더가 없거나 토큰이 틀리면 `401 Unauthorized`를 받습니다. 토큰은 `admin_token`(Gymbagfile/JSON)이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있으면 그 값(16자 이상)이고, 그렇지 않으면 Gymbag이 처음 시작할 때 `<cert_dir>/admin_token`에 생성하는 무작위 토큰입니다(모드 `0600`, 패키지 서비스는 `/var/lib/gymbag/certs/admin_token`). `admin_token`이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있는 동안 Gymbag은 이 파일을 쓰지도 읽지도 않으며, 이전에 만들어진 파일은 비활성 상태로 남습니다. 이 파일은 삭제하세요. 남겨 두면 설정을 제거했을 때 다시 유효해집니다. Gymbag이 파일을 사용할 때 다른 사용자가 읽을 수 있으면 `0600`으로 제한하고, 제한할 수 없으면 시작을 거부합니다. `gymbag console`은 서버와 같은 설정, 환경, 작업 디렉터리로 실행하면 토큰을 자동으로 찾습니다(상대 경로 `cert_dir`는 작업 디렉터리를 기준으로 합니다). 그렇지 않으면 토큰을 직접 전달하세요. 설정한 토큰은 `GYMBAG_ADMIN_TOKEN=... gymbag console`, 생성된 토큰은 `--token-file`을 사용합니다. 토큰 파일을 root와 서비스만 읽을 수 있는 패키지 서비스에서는 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`입니다.
+모든 요청에는 `Authorization: Bearer <token>` 헤더가 필요합니다. 헤더가 없거나 토큰이 틀리면 `401 Unauthorized`를 받습니다. 토큰은 `admin_token`(Gymbagfile/JSON)이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있으면 그 값(16자 이상)이고, 그렇지 않으면 Gymbag이 처음 시작할 때 `<cert_dir>/admin_token`에 생성하는 무작위 토큰입니다(모드 `0600`, 패키지 서비스는 `/var/lib/gymbag/certs/admin_token`). `admin_token`이나 `GYMBAG_ADMIN_TOKEN`이 설정되어 있는 동안 Gymbag은 이 파일을 쓰지도 읽지도 않으며, 이전에 만들어진 파일은 비활성 상태로 남습니다. 이 파일은 삭제하세요. 남겨 두면 설정을 제거했을 때 다시 유효해집니다. Gymbag이 파일을 사용할 때 다른 사용자가 읽을 수 있으면 `0600`으로 제한하고, 제한할 수 없으면 시작을 거부합니다. `gymbag console`은 서버와 같은 설정, 환경, 작업 디렉터리로 실행하면 토큰을 자동으로 찾습니다(상대 경로 `cert_dir`는 작업 디렉터리를 기준으로 합니다). 그렇지 않으면 토큰을 직접 전달하세요. 설정한 토큰은 `GYMBAG_ADMIN_TOKEN=... gymbag console`, 생성된 토큰은 `--token-file`을 사용합니다. 토큰 파일을 root와 서비스만 읽을 수 있는 패키지 서비스에서는 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`입니다. `PUT /api/v1/config`는 실행 중인 서버만 바꾸고 설정 파일이나 환경은 바꾸지 않습니다. `admin_token`이나 `cert_dir`를 바꾸는 `PUT` 뒤에도 콘솔은 이전 토큰을 찾아 `401`을 받으므로 새 토큰을 직접 전달하세요.
 
 ```bash
 TOKEN=$(sudo cat /var/lib/gymbag/certs/admin_token)   # 또는: cat ./certs/admin_token
@@ -47,8 +47,8 @@ Admin API는 정적 파일 루트, 업스트림, 규칙을 포함한 전체 설�
 | `POST` | `/api/v1/intel/refresh` | 모든 위협, VPN, AI 피드 즉시 새로고침 |
 | `GET` | `/api/v1/rules/remote` | 원격 규칙 URL, 로드된 규칙 수, 캐시 상태, 마지막 오류 |
 | `POST` | `/api/v1/rules/remote/refresh` | 원격 규칙 URL 가져오기 및 WAF 엔진 원자적 리로드 |
-| `GET` | `/api/v1/config` | 활성 런타임 설정 출력 (`secret`, `admin_token`, `key_password`, `eab_hmac_key`, Redis 비밀번호 마스킹. `PUT`에서 마스킹된 값을 그대로 보내면 현재 값 유지. 마스킹된 비밀번호를 유지할 수 없는 Redis URL의 `PUT`은 `422`) |
-| `PUT` | `/api/v1/config` | 활성 런타임 설정 검증 후 교체 |
+| `GET` | `/api/v1/config` | 활성 런타임 설정 출력 (`secret`, `admin_token`, `key_password`, `eab_hmac_key`, Redis 비밀번호 마스킹) |
+| `PUT` | `/api/v1/config` | 활성 런타임 설정 검증 후 교체. `secret`, `admin_token`, `key_password`, `eab_hmac_key`는 마스킹된 값이나 빈 값을 보내거나 생략하면 현재 값을 유지하므로, `PUT`으로 `admin_token`을 제거해 토큰 파일로 전환할 수는 없습니다(설정에서 제거한 뒤 재시작하세요). 마스킹된 Redis 비밀번호는 복원되며, 이를 유지할 수 없는 Redis URL은 `422` |
 | `GET` | `/api/v1/sites` | 설정된 웹사이트 및 WAF 정책 나열 |
 | `POST` | `/api/v1/sites` | 런타임에 웹사이트 추가 (`201 Created`) |
 | `GET` | `/api/v1/sites/{domain}` | 단일 웹사이트 설정 조회 |
