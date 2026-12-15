@@ -725,6 +725,9 @@ func applyEnv(base *Config, getenv func(string) string) (Config, error) {
 	if rawSecret := getenv("GYMBAG_SECRET"); rawSecret != "" {
 		cfg.Secret = rawSecret
 	}
+	if rawAdminToken := strings.TrimSpace(getenv("GYMBAG_ADMIN_TOKEN")); rawAdminToken != "" {
+		cfg.AdminToken = rawAdminToken
+	}
 	if rawAdmin := strings.TrimSpace(getenv("GYMBAG_ADMIN")); rawAdmin != "" {
 		if strings.EqualFold(rawAdmin, "off") {
 			cfg.AdminAddr = ""

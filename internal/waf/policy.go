@@ -72,14 +72,16 @@ func hasControlByte(s string) bool {
 	return false
 }
 
-// hasTraversalFast checks for ".." path segments, "%2e%2e" (case-insensitive), "..\", and "\.."
+// hasTraversalFast checks for ".." and "..;params" path segments, "%2e%2e" (case-insensitive), "..\", and "\.."
 // without allocating any slices or lowercased copies.
 func hasTraversalFast(pathPart, fullTarget string) bool {
-	// Check "/" delimited segments of pathPart for exact ".."
+	// Check "/" delimited segments of pathPart for "..", and for "..;params", which servlet containers (Tomcat,
+	// Jetty, Spring) resolve as "..": "/.well-known/acme-challenge/..;/..;/admin" would otherwise ride the ACME
+	// allow rule past proof of work to a backend that serves it as "/admin".
 	start := 0
 	for i := 0; i <= len(pathPart); i++ {
 		if i == len(pathPart) || pathPart[i] == '/' {
-			if i-start == 2 && pathPart[start] == '.' && pathPart[start+1] == '.' {
+			if n := i - start; n >= 2 && pathPart[start] == '.' && pathPart[start+1] == '.' && (n == 2 || pathPart[start+2] == ';') {
 				return true
 			}
 			start = i + 1
@@ -154,6 +156,36 @@ func (r *ExactAllowRule) evaluateView(_ context.Context, v *reqView) *Decision {
 		return &d
 	}
 	return nil
+}
+
+// PreflightReason marks the Allow decision of an uncleared CORS preflight. The gateway forwards such a request for
+// its CORS headers but drops the response body, so OPTIONS cannot fetch content without proof of work.
+const PreflightReason = "preflight"
+
+// CORSPreflightAllowRule lets genuine CORS preflights (OPTIONS with Origin and Access-Control-Request-Method)
+// through without clearance: browsers never attach cookies to them, so they could never pass verification.
+type CORSPreflightAllowRule struct{}
+
+func (r CORSPreflightAllowRule) Evaluate(ctx context.Context, req IncomingRequest) *Decision {
+	v := newIncomingReqView(&req)
+	return r.evaluateView(ctx, &v)
+}
+
+func (CORSPreflightAllowRule) evaluateView(_ context.Context, v *reqView) *Decision {
+	if !v.isCORSPreflight() {
+		return nil
+	}
+	d := Allow()
+	d.Reason = PreflightReason
+	return &d
+}
+
+// isCORSPreflight reports whether the request is a CORS preflight. Any other OPTIONS request is treated like a
+// GET: backends such as PHP serve full pages to it.
+func (v *reqView) isCORSPreflight() bool {
+	return v.method == http.MethodOptions &&
+		v.getHeader("Origin", "origin") != "" &&
+		v.getHeader("Access-Control-Request-Method", "access-control-request-method") != ""
 }
 
 // MethodAllowRule short-circuits with ALLOW when req.Method is in the allowed set.
@@ -248,7 +280,7 @@ func (r *ThreatIntelRule) evaluateView(ctx context.Context, v *reqView) *Decisio
 		d := Deny("threat", http.StatusForbidden)
 		return &d
 	}
-	if v.method == http.MethodOptions || isInternalWAFPublicPath(v.path) {
+	if v.isCORSPreflight() || isInternalWAFPublicPath(v.path) {
 		return nil
 	}
 	if r.tokens != nil && r.tokens.Valid(v.getCookie(r.cookieName), v.host, v.clientIP) {
@@ -453,7 +485,7 @@ func BuildSiteEngineWithProviders(
 	}
 	chain = append(
 		chain,
-		NewMethodAllowRule(http.MethodOptions),
+		CORSPreflightAllowRule{},
 		NewExactAllowRule(
 			"/.waf/verify",
 			"/.waf/v1/challenges",

@@ -598,6 +598,7 @@ func MarshalConciseJSONConfig(c Config) ([]byte, error) {
 		HTTPSPort          int                `json:"https_port,omitempty"`
 		DirectHTTP         bool               `json:"direct_http,omitempty"`
 		AdminAddr          string             `json:"admin_addr,omitempty"`
+		AdminToken         string             `json:"admin_token,omitempty"`
 		TLS                map[string]any     `json:"tls,omitempty"`
 		Intel              map[string]any     `json:"intel,omitempty"`
 		RemoteRulesRefresh int                `json:"remote_rules_refresh,omitempty"`
@@ -613,6 +614,7 @@ func MarshalConciseJSONConfig(c Config) ([]byte, error) {
 		Authelia:       c.Authelia,
 		DirectHTTP:     c.DirectHTTP,
 		AdminAddr:      c.AdminAddr,
+		AdminToken:     c.AdminToken,
 		RedisURL:       c.RedisURL,
 		Secret:         c.Secret,
 		TrustedProxies: c.TrustedProxies,

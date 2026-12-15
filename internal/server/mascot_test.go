@@ -116,6 +116,8 @@ func Test429And403PagesServeMascotAssetSuccessfully(t *testing.T) {
 	if assetRec.Body.String() != string(svgBytes) {
 		t.Fatalf("asset body mismatch: %q", assetRec.Body.String())
 	}
+	// Opened directly, an SVG is a document that could run script in the protected site's origin.
+	assertInertAssetHeaders(t, assetRec.Header())
 
 	// 4. Site with remote URL mascot renders remote URL and sets https: CSP
 	remoteRec := send("remote.example.com", "/?.waf_test=1")
@@ -217,7 +219,22 @@ func TestSharedPortVerifyPortalCustomMascotAndAssets(t *testing.T) {
 	if assetRec.Code != http.StatusOK || assetRec.Body.String() != "custom-portal-png" {
 		t.Fatalf("shared-port VerifyPortal asset fetch = (%d, %q), want (200, custom-portal-png)", assetRec.Code, assetRec.Body.String())
 	}
+	assertInertAssetHeaders(t, assetRec.Header())
 
 	// Also verify /.waf/assets/default works cleanly via waf helper
 	_ = waf.PensiveAsset
+}
+
+// assertInertAssetHeaders checks that a mascot asset response cannot be sniffed or rendered as an active document.
+func assertInertAssetHeaders(t *testing.T, h http.Header) {
+	t.Helper()
+	if got := h.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("asset X-Content-Type-Options = %q, want nosniff", got)
+	}
+	// Compare the whole policy: a partial match would also accept "sandbox allow-scripts allow-same-origin" or a
+	// script-src that lets an SVG run script on the site's origin.
+	const want = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
+	if csp := h.Get("Content-Security-Policy"); csp != want {
+		t.Fatalf("asset Content-Security-Policy = %q, want %q", csp, want)
+	}
 }

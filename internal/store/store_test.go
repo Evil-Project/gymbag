@@ -116,7 +116,10 @@ func (s *miniRedisServer) handleConn(conn net.Conn) {
 			}
 		case "TTL":
 			ttl, exists := s.ttls[args[1]]
-			if !exists {
+			_, keyExists := s.kv[args[1]]
+			if !exists && keyExists {
+				_, _ = io.WriteString(conn, ":-1\r\n")
+			} else if !exists {
 				_, _ = io.WriteString(conn, ":-2\r\n")
 			} else {
 				_, _ = io.WriteString(conn, fmt.Sprintf(":%d\r\n", ttl))
@@ -316,5 +319,38 @@ func TestMemoryStoreBoundsChallengesAndTickets(t *testing.T) {
 	}
 	if tk, _ := m.GetGateTicket(ctx, "tok-999"); tk == nil {
 		t.Fatal("the newest ticket was evicted")
+	}
+}
+
+// A rate-limit key whose EXPIRE was lost must not rate limit its client forever.
+func TestRedisIncrementRepairsKeyWithoutExpiry(t *testing.T) {
+	srv := startMiniRedis(t)
+	ctx := context.Background()
+	rs, err := NewRedisStoreWithDialer(ctx, "redis://127.0.0.1:6379/0", srv.dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.Close()
+
+	key := "gymbag:rate:ip:app.example.com:198.51.100.9"
+	srv.mu.Lock()
+	srv.kv[key] = "63" // counted past 1 without the EXPIRE ever landing
+	srv.mu.Unlock()
+	if n, err := rs.Increment(ctx, "ip:app.example.com:198.51.100.9", 60); err != nil || n != 64 {
+		t.Fatalf("Increment = %d, %v", n, err)
+	}
+	srv.mu.Lock()
+	ttl, ok := srv.ttls[key]
+	srv.mu.Unlock()
+	if !ok || ttl != 60 {
+		t.Fatalf("expected the missing expiry to be repaired to 60s, got %d (set=%v)", ttl, ok)
+	}
+}
+
+// The error for a redis_url that doesn't parse is logged, so it must not quote the URL and its password.
+func TestUnparseableRedisURLErrorHidesThePassword(t *testing.T) {
+	_, err := NewRedisStore(context.Background(), "redis://:secret%zz@localhost:6379")
+	if err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("NewRedisStore error = %v, want one without the password", err)
 	}
 }

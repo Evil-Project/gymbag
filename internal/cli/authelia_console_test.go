@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -171,9 +172,29 @@ func TestCLIMinecraftConsoleConfigAndCommand(t *testing.T) {
 		t.Fatalf("expected config list to print console=on, got:\n%s", out.String())
 	}
 
-	// 3. gymbag console (--cmd, --no-stream, and interactive SSE + stdin) using mocked Admin API client
+	// 3. gymbag console (--cmd, --no-stream, and interactive SSE + stdin) using mocked Admin API client.
+	// The console must authenticate with the Admin API token Gymbag stores in <cert_dir>/admin_token.
 	origFactory := consoleHTTPClientFactory
 	t.Cleanup(func() { consoleHTTPClientFactory = origFactory })
+	const adminToken = "console-admin-token-0123456789"
+	certDir := filepath.Join(dir, "certs")
+	if err := os.MkdirAll(certDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(certDir, "admin_token"), []byte(adminToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GYMBAG_CERT_DIR", certDir)
+	unauthorized := func(req *http.Request) *http.Response {
+		if req.Header.Get("Authorization") == "Bearer "+adminToken {
+			return nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusUnauthorized,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"error":{"code":"unauthorized","message":"missing token"}}`)),
+		}
+	}
 
 	var (
 		mu       sync.Mutex
@@ -184,6 +205,9 @@ func TestCLIMinecraftConsoleConfigAndCommand(t *testing.T) {
 		return &http.Client{
 			Timeout: timeout,
 			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if resp := unauthorized(req); resp != nil {
+					return resp, nil
+				}
 				mu.Lock()
 				lastURLs = append(lastURLs, req.Method+" "+req.URL.String())
 				mu.Unlock()
@@ -239,6 +263,20 @@ func TestCLIMinecraftConsoleConfigAndCommand(t *testing.T) {
 		t.Fatalf("unexpected console --cmd stdout: %q", out.String())
 	}
 
+	// 3a'. a wrong token surfaces the 401 hint instead of failing silently
+	wrongToken := filepath.Join(dir, "wrong_token")
+	if err := os.WriteFile(wrongToken, []byte("not-the-token-0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := ExecuteWithIO([]string{"console", "-c", cfgPath, "--token-file", wrongToken, "--cmd", "list"}, strings.NewReader(""), &out, &errBuf); code == 0 {
+		t.Fatalf("console with a wrong token must fail, stdout=%q", out.String())
+	}
+	if !strings.Contains(errBuf.String(), "GYMBAG_ADMIN_TOKEN") {
+		t.Fatalf("expected a token hint in stderr, got %q", errBuf.String())
+	}
+
 	// 3b. --no-stream
 	out.Reset()
 	errBuf.Reset()
@@ -257,6 +295,9 @@ func TestCLIMinecraftConsoleConfigAndCommand(t *testing.T) {
 		return &http.Client{
 			Timeout: timeout,
 			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if resp := unauthorized(req); resp != nil {
+					return resp, nil
+				}
 				if req.Method == http.MethodGet && req.URL.Query().Get("stream") == "1" {
 					go func() {
 						_, _ = io.WriteString(pw, "id: 10\nevent: console\ndata: {\"seq\":10,\"stream\":\"stdout\",\"line\":\"[INFO]: Server ready\"}\n\n")

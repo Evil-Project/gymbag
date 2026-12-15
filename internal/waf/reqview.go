@@ -188,6 +188,23 @@ func (v *reqView) getMatchPath() string {
 	return v.matchPath
 }
 
+// literalPathView returns a copy of v whose rule matching uses the canonical path with ";parameters" kept, the
+// path a backend other than a servlet container resolves the request to. ok is false when that is the same as
+// getMatchPath, which is always the case for paths without ';'.
+func (v *reqView) literalPathView() (lit reqView, ok bool) {
+	if strings.IndexByte(v.path, ';') < 0 {
+		return reqView{}, false
+	}
+	literal := config.CanonicalPath(v.path)
+	if literal == v.getMatchPath() {
+		return reqView{}, false
+	}
+	lit = *v
+	lit.matchPath, lit.matchPathLoaded = literal, true
+	lit.lowerPath, lit.lowerPathLoaded = "", false
+	return lit, true
+}
+
 func (v *reqView) getLowerPath() string {
 	if !v.lowerPathLoaded {
 		v.lowerPath = asciiLowerIfNeeded(v.getMatchPath())

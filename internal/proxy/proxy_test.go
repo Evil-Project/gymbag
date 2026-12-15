@@ -264,3 +264,13 @@ func TestWebSocketProxyTunnelOverPipe(t *testing.T) {
 		t.Fatalf("echoed = %q, err = %v", echoed, err)
 	}
 }
+
+func TestCompileAuthFailsClosedOnBadEndpoint(t *testing.T) {
+	ca := compileAuth(&config.ForwardAuthConfig{URL: "http://authelia:9091", URI: "/api/authz/%zz"})
+	if ca == nil {
+		t.Fatal("an auth block with an unbuildable endpoint must still compile (and deny), not vanish")
+	}
+	if ca.EndpointURL != "" || !ca.AppliesTo("/admin") {
+		t.Fatalf("expected a fail-closed auth that applies everywhere, got endpoint=%q", ca.EndpointURL)
+	}
+}

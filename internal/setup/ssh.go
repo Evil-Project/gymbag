@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,8 +54,12 @@ func defaultCommandRunner(ctx context.Context, name string, args ...string) ([]b
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
-// RewriteSSHDConfig comments out active top-level Port lines and inserts a managed Port directive
-// before the first Match block (idempotent across repeated invocations).
+// RewriteSSHDConfig comments out active top-level Port and ListenAddress lines and inserts a managed block before
+// the first Match block that moves sshd to newPort on 127.0.0.1 only (idempotent across repeated invocations).
+//
+// Binding the backend to loopback is what keeps it behind Gymbag: firewall rules written by nft, iptables, or ipfw
+// do not survive a reboot, after which a backend listening on every interface would be reachable directly,
+// skipping the verification gate.
 func RewriteSSHDConfig(content string, newPort int) string {
 	lineEnding := "\n"
 	if strings.Contains(content, "\r\n") {
@@ -82,7 +88,7 @@ func RewriteSSHDConfig(content string, newPort int) string {
 		if !inMatch && isSSHDMatchDirective(trimmed) {
 			inMatch = true
 		}
-		if !inMatch && isSSHDPortDirective(trimmed) {
+		if !inMatch && (isSSHDPortDirective(trimmed) || isSSHDListenAddressDirective(trimmed)) {
 			cleaned = append(cleaned, "# "+trimmed+" # disabled by gymbag")
 			continue
 		}
@@ -98,6 +104,7 @@ func RewriteSSHDConfig(content string, newPort int) string {
 	managedBlock := []string{
 		sshdManagedStart,
 		fmt.Sprintf("Port %d", newPort),
+		"ListenAddress 127.0.0.1",
 		sshdManagedEnd,
 	}
 
@@ -127,6 +134,38 @@ func isSSHDPortDirective(trimmed string) bool {
 	}
 	fields := strings.Fields(trimmed)
 	return len(fields) >= 2 && strings.EqualFold(fields[0], "Port")
+}
+
+func isSSHDListenAddressDirective(trimmed string) bool {
+	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		return false
+	}
+	fields := strings.Fields(trimmed)
+	return len(fields) >= 2 && strings.EqualFold(fields[0], "ListenAddress")
+}
+
+// nonLoopbackSSHDListeners parses `sshd -T` output and returns listen addresses that are not loopback. They come
+// from drop-in files (Include) Gymbag did not rewrite and would expose sshd without the verification gate.
+func nonLoopbackSSHDListeners(effectiveConfig string) []string {
+	var out []string
+	for _, line := range strings.Split(effectiveConfig, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 2 || !strings.EqualFold(fields[0], "listenaddress") {
+			continue
+		}
+		hostPart := fields[1]
+		if h, _, err := net.SplitHostPort(hostPart); err == nil {
+			hostPart = h
+		}
+		if addr, err := netip.ParseAddr(strings.Trim(hostPart, "[]")); err == nil && addr.Unmap().IsLoopback() {
+			continue
+		}
+		if strings.EqualFold(hostPart, "localhost") {
+			continue
+		}
+		out = append(out, fields[1])
+	}
+	return out
 }
 
 func isSSHDMatchDirective(trimmed string) bool {
@@ -196,10 +235,18 @@ func SetupSSHProtection(ctx context.Context, opts SSHSetupOptions) (*SSHSetupRes
 		return nil, fmt.Errorf("failed to update %s: %w", cfgPath, err)
 	}
 
+	var effectiveWarnings []string
 	if sshdBin := findSSHDBinary(lookPath, !customLookPath); sshdBin != "" {
 		if out, tErr := runner(ctx, sshdBin, "-t", "-f", cfgPath); tErr != nil {
 			_ = writeFilePreserveMode(cfgPath, origBytes, info.Mode().Perm())
 			return nil, fmt.Errorf("sshd -t validation failed (rolled back %s): %v (%s)", cfgPath, tErr, strings.TrimSpace(string(out)))
+		}
+		if out, tErr := runner(ctx, sshdBin, "-T", "-f", cfgPath); tErr == nil {
+			if exposed := nonLoopbackSSHDListeners(string(out)); len(exposed) > 0 {
+				effectiveWarnings = append(effectiveWarnings, fmt.Sprintf(
+					"sshd still listens on %s (set in an Include/drop-in file); remove those Port/ListenAddress lines so sshd is only reachable through Gymbag",
+					strings.Join(exposed, ", ")))
+			}
 		}
 	}
 
@@ -208,6 +255,7 @@ func SetupSSHProtection(ctx context.Context, opts SSHSetupOptions) (*SSHSetupRes
 		BackupPath:  backupPath,
 		BackendPort: backendPort,
 		Upstream:    fmt.Sprintf("127.0.0.1:%d", backendPort),
+		Warnings:    effectiveWarnings,
 	}
 
 	if warn := reloadSSHD(ctx, runner, lookPath, goos); warn != "" {
@@ -357,9 +405,11 @@ func ConfigureSSHFirewall(
 	if _, lpErr := lookPath("firewall-cmd"); lpErr == nil {
 		if stOut, stErr := runner(ctx, "firewall-cmd", "--state"); stErr == nil && strings.Contains(strings.ToLower(string(stOut)), "running") {
 			_, _ = run("firewall-cmd", "--permanent", "--remove-port="+bPort+"/tcp")
-			richRule := fmt.Sprintf(`rule family="ipv4" port port="%s" protocol="tcp" drop`, bPort)
-			if _, rErr := run("firewall-cmd", "--permanent", "--add-rich-rule="+richRule); rErr != nil {
-				return "firewalld", cmds, nil, fmt.Errorf("firewalld rich-rule failed: %w", rErr)
+			for _, family := range []string{"ipv4", "ipv6"} {
+				richRule := fmt.Sprintf(`rule family="%s" port port="%s" protocol="tcp" drop`, family, bPort)
+				if _, rErr := run("firewall-cmd", "--permanent", "--add-rich-rule="+richRule); rErr != nil {
+					return "firewalld", cmds, nil, fmt.Errorf("firewalld %s rich-rule failed: %w", family, rErr)
+				}
 			}
 			_, _ = run("firewall-cmd", "--permanent", "--add-port="+sPort+"/tcp")
 			_, _ = run("firewall-cmd", "--permanent", "--add-port="+vPort+"/tcp")

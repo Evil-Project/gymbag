@@ -699,3 +699,117 @@ func TestRateLimitCountsIPv6PerSlash64(t *testing.T) {
 		t.Fatalf("a different /64 shares the exhausted limit: %+v", *d)
 	}
 }
+
+// A verify rule used to return Allow for cleared clients, which skipped the rate limiter on every path it covered:
+// solving one cheap challenge bought an unlimited request rate. Cleared clients must still be rate-limited.
+func TestVerifyRuleDoesNotExemptClearedClientsFromRateLimit(t *testing.T) {
+	ctx := context.Background()
+	tokens := NewClearanceTokens([]byte("secret"), 60)
+	wafCfg := config.DefaultSiteWAFConfig()
+	wafCfg.RateLimit = 3
+	wafCfg.RateWindow = 60
+	wafCfg.Rules = []config.CustomRule{{Action: config.RuleActionVerify, Paths: []string{"/*"}}}
+	site := config.SiteConfig{Domain: "app.example.com", Upstreams: []string{"http://localhost:3000"}, Protect: true, WAF: wafCfg}
+	eng := BuildSiteEngine(site, store.NewMemoryStore(), tokens)
+	req := IncomingRequest{
+		Method:    "GET",
+		Host:      "app.example.com",
+		Path:      "/reports",
+		RawTarget: "/reports",
+		ClientIP:  "203.0.113.7",
+		Headers:   map[string]string{"user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0", "accept": "text/html"},
+		Cookies:   map[string]string{wafCfg.CookieName: tokens.Issue("app.example.com", "203.0.113.7", 60)},
+	}
+	allowed, denied := 0, 0
+	for i := 1; i <= 6; i++ {
+		switch d := eng.Decide(ctx, req); d.Action {
+		case ActionAllow:
+			allowed++
+		case ActionDeny:
+			denied++
+		default:
+			t.Fatalf("request %d from a cleared client got %+v, want allow or a rate-limit deny", i, d)
+		}
+	}
+	if allowed != 3 || denied != 3 {
+		t.Fatalf("6 cleared requests with rate_limit 3: %d allowed, %d denied, want 3 and 3", allowed, denied)
+	}
+}
+
+// Servlet containers resolve a "..;params" segment as "..", so "/.well-known/acme-challenge/..;/..;/admin" used to
+// ride the ACME allow rule, which skips proof of work, rate limiting, and custom rules, to a Tomcat, Jetty, or
+// Spring backend that serves it as "/admin". The shape rule treats such segments as traversal.
+func TestShapeRuleRejectsServletDotDotSegments(t *testing.T) {
+	ctx := context.Background()
+	rule := NewRequestShapeRule(8192)
+	for _, p := range []string{"/.well-known/acme-challenge/..;/..;/admin", "/public/..;/admin/users", "/a/..;jsessionid=1/b", "/a/..;"} {
+		if d := rule.Evaluate(ctx, IncomingRequest{Method: "GET", Path: p, RawTarget: p}); d == nil || d.Action != ActionDeny {
+			t.Errorf("shape rule allowed %q, want deny", p)
+		}
+	}
+	if d := rule.Evaluate(ctx, IncomingRequest{Method: "GET", Path: "/a/..;/b", RawTarget: "/a/..%3B/b"}); d == nil || d.Action != ActionDeny {
+		t.Errorf("shape rule allowed a decoded ..; segment, want deny")
+	}
+	for _, p := range []string{"/a/..b/c", "/a/b..;/c", "/cart;jsessionid=1", "/a/.;/b"} {
+		if d := rule.Evaluate(ctx, IncomingRequest{Method: "GET", Path: p, RawTarget: p}); d != nil {
+			t.Errorf("shape rule denied %q with %+v, want no decision", p, *d)
+		}
+	}
+
+	wafCfg := config.DefaultSiteWAFConfig()
+	wafCfg.VerifyLevel = config.VerifyLevelAlways
+	site := config.SiteConfig{Domain: "app.example.com", Upstreams: []string{"http://localhost:8080"}, Protect: true, WAF: wafCfg}
+	engine := BuildSiteEngine(site, store.NewMemoryStore(), NewClearanceTokens([]byte("0123456789abcdef0123456789abcdef"), 60))
+	p := "/.well-known/acme-challenge/..;/..;/admin"
+	req := IncomingRequest{
+		Method: "GET", Host: "app.example.com", Path: p, RawTarget: p, ClientIP: "203.0.113.9",
+		Headers: map[string]string{"user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0", "accept": "text/html"},
+	}
+	if d := engine.Decide(ctx, req); d.Action == ActionAllow {
+		t.Fatalf("%s was allowed without proof of work", p)
+	}
+}
+
+// Only servlet containers drop ";parameters". An allow rule for "/public/*" must not exempt "/public;x/secret",
+// which other backends serve from outside "/public/", while "/admin;x/users" must still hit an "/admin/*" block
+// rule, which servlet containers serve as "/admin/users".
+func TestCustomRulesHoldWithAndWithoutPathParameters(t *testing.T) {
+	rule := NewCustomRulesRule([]config.CustomRule{
+		{Name: "public", Action: config.RuleActionAllow, Paths: []string{"/public/*"}},
+		{Name: "admin", Action: config.RuleActionBlock, Paths: []string{"/admin/*"}},
+	}, nil, "")
+	for p, want := range map[string]Action{
+		"/public/page":              ActionAllow,
+		"/public/page;jsessionid=1": ActionAllow,
+		"/public;x/secret":          "",
+		"/admin;x/users":            ActionDeny,
+		"/admin/users;jsessionid=1": ActionDeny,
+		"/other;x/page":             "",
+	} {
+		d := rule.Evaluate(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: p})
+		got := Action("")
+		if d != nil {
+			got = d.Action
+		}
+		if got != want {
+			t.Errorf("custom rules on %q: got %q, want %q", p, got, want)
+		}
+	}
+}
+
+// Exploit-probe paths count as suspicious in either form, with or without ";parameters".
+func TestSuspiciousPathsMatchWithAndWithoutPathParameters(t *testing.T) {
+	det := NewSuspicionDetector(nil, []string{"/internal;debug"}, nil, nil)
+	headers := map[string]string{
+		"user-agent":      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+		"accept":          "text/html,application/xhtml+xml",
+		"accept-language": "en-US,en;q=0.9",
+		"accept-encoding": "gzip, deflate, br",
+		"sec-fetch-mode":  "navigate",
+	}
+	for p, want := range map[string]bool{"/internal;debug/x": true, "/wp-admin;x/setup.php": true, "/internal/x": false} {
+		if got := det.Match(context.Background(), IncomingRequest{Method: "GET", Path: p, RawTarget: p, Headers: headers}); got != want {
+			t.Errorf("suspicion on %q = %v, want %v", p, got, want)
+		}
+	}
+}

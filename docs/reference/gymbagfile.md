@@ -75,8 +75,9 @@ An optional top-level `{ ... }` block configures server-wide TLS, ACME, networki
 | `verify_port` | Shared HTTPS port for the SSH/Minecraft verification portal | `8443` |
 | `verify_server { ... }` | Optional block supporting `url`, `port`, and `tls <cert> <key>` | — |
 | `admin` | Local Admin REST API listen address (e.g. `127.0.0.1:2019` or `off`) | disabled |
+| `admin_token` | Bearer token for the Admin REST API (at least 16 characters) | `<cert_dir>/admin_token` (generated) |
 | `redis` / `redis_url` | Redis connection URL (`redis://` or `rediss://`) | in-memory store |
-| `secret` | HMAC secret for `waf_clearance` cookies | `<cert_dir>/secret` |
+| `secret` | HMAC secret for `waf_clearance` cookies (at least 16 characters; prefer the generated default) | `<cert_dir>/secret` |
 | `trusted_proxies` | Trusted downstream proxy IPs/CIDRs for `X-Forwarded-For` | — |
 | `mascot` | Custom mascot file, directory, `http(s)://` URL, or `mascot { default / pensive / happy / reject }` block (`mascot_pensive`, `mascot_happy`, `mascot_reject` also accepted) | Embedded default |
 | `ip_security` | Enable threat-intel CIDR feeds (`on`/`off`) | `on` |
@@ -222,7 +223,7 @@ Top-level JSON keys (`DisallowUnknownFields` is enforced):
 - `ssh`: `{enabled, port, upstream, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`.
 - `minecraft`: `{enabled, port, upstream, server_properties, server_jar, java_path, jvm_args, server_args, work_dir, auto_restart, console, protect, verify_level, difficulty, challenge_ttl, clearance_ttl, rate_limit, rate_window, verify_url, verify_port, rules}`.
 - `verify`: `{url, port, cert_file, key_file}`.
-- `bind_host`, `http_port`, `https_port`, `direct_http`, `admin_addr`, `remote_rules_refresh`, `rules_watch_interval`, `redis_url`, `secret`, `trusted_proxies`, `mascot`.
+- `bind_host`, `http_port`, `https_port`, `direct_http`, `admin_addr`, `admin_token`, `remote_rules_refresh`, `rules_watch_interval`, `redis_url`, `secret`, `trusted_proxies`, `mascot`.
 - `tls`: `{mode, auto_ssl, provider, cert_file, key_file, acme_sh_path, key_password, account_key_file, eab_kid, eab_hmac_key, auto_hosts, cert_dir, acme_email, acme_directory, renew_interval, renew_within_days, hsts}`.
 - `intel`: `{ip_security, ip_security_action, live_reputation, ai_ip_list, vpn_detection, refresh_interval, threat_feeds, ai_ip_feeds, vpn_feeds}`.
 - `defaults`: shared base `waf` object.

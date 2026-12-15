@@ -11,7 +11,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref) }}
@@ -22,12 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref) }}
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
 
@@ -94,20 +94,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref) }}
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
 
       - name: Resolve release tag and version
         id: meta
         shell: bash
+        env:
+          RAW_TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
         run: |
-          TAG="${{ inputs.tag || github.event.release.tag_name || github.ref_name }}"
+          TAG="${RAW_TAG}"
+          if [[ ! "${TAG}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::unexpected release tag format: ${TAG}"
+            exit 1
+          fi
           VERSION="${TAG#v}"
           ARCHIVE_NAME="gymbag_${VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.${{ matrix.archive }}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
@@ -133,7 +139,7 @@ jobs:
           fi
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/${{ steps.meta.outputs.archive_name }}
@@ -152,12 +158,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref) }}
 
       - name: Download Linux binary archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: dist-linux-${{ matrix.goarch }}
           path: input
@@ -165,8 +171,14 @@ jobs:
       - name: Build Arch Linux .pkg.tar.zst package
         id: pkg
         shell: bash
+        env:
+          RAW_TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
         run: |
-          TAG="${{ inputs.tag || github.event.release.tag_name || github.ref_name }}"
+          TAG="${RAW_TAG}"
+          if [[ ! "${TAG}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::unexpected release tag format: ${TAG}"
+            exit 1
+          fi
           VERSION="${TAG#v}"
           PKGVER="${VERSION//-/.}"
           ARCHIVE="input/gymbag_${VERSION}_linux_${{ matrix.goarch }}.tar.gz"
@@ -220,7 +232,7 @@ jobs:
           ls -lh dist-arch/
 
       - name: Upload Arch package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-arch-${{ matrix.arch }}
           path: dist-arch/*.pkg.tar.zst
@@ -235,20 +247,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref) }}
 
       - name: Download Linux binary archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: dist-linux-${{ matrix.goarch }}
           path: input
 
       - name: Build Debian .deb package
         shell: bash
+        env:
+          RAW_TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
         run: |
-          TAG="${{ inputs.tag || github.event.release.tag_name || github.ref_name }}"
+          TAG="${RAW_TAG}"
+          if [[ ! "${TAG}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::unexpected release tag format: ${TAG}"
+            exit 1
+          fi
           VERSION="${TAG#v}"
           DEB_VERSION="${VERSION//-/\~}"
           ARCHIVE="input/gymbag_${VERSION}_linux_${{ matrix.goarch }}.tar.gz"
@@ -299,7 +317,7 @@ jobs:
           dpkg-deb --contents "dist-deb/${DEB_NAME}"
 
       - name: Upload Debian package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-deb-${{ matrix.goarch }}
           path: dist-deb/*.deb
@@ -326,28 +344,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref) }}
 
       - name: Resolve release version
         id: meta
         shell: bash
+        env:
+          RAW_TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
         run: |
-          TAG="${{ inputs.tag || github.event.release.tag_name || github.ref_name }}"
+          TAG="${RAW_TAG}"
+          if [[ ! "${TAG}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::unexpected release tag format: ${TAG}"
+            exit 1
+          fi
           VERSION="${TAG#v}"
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
           echo "oci_name=gymbag_${VERSION}_oci_${{ matrix.os }}_${{ matrix.arch }}.tar" >> "${GITHUB_OUTPUT}"
 
       - name: Set up QEMU
         if: matrix.os == 'linux' && matrix.arch == 'arm64'
-        uses: docker/setup-qemu-action@v3
-
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
-
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build OCI image tarball
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: ${{ matrix.file }}
@@ -370,7 +392,7 @@ jobs:
           tar -xOf "${TAR}" index.json | grep -q '"mediaType"'
 
       - name: Upload OCI image artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-oci-${{ matrix.os }}-${{ matrix.arch }}
           path: dist-oci/*.tar
@@ -389,17 +411,22 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref) }}
 
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@main
-
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - name: Build and verify NixOS flake package, module, and OCI image
         shell: bash
+        env:
+          RAW_TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
         run: |
-          TAG="${{ inputs.tag || github.event.release.tag_name || github.ref_name }}"
+          TAG="${RAW_TAG}"
+          if [[ ! "${TAG}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::unexpected release tag format: ${TAG}"
+            exit 1
+          fi
           VERSION="${TAG#v}"
           SYS="${{ matrix.system }}"
 
@@ -425,7 +452,7 @@ jobs:
           ls -lh dist-nix/
 
       - name: Upload NixOS package artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-nix-${{ matrix.system }}
           path: dist-nix/*
@@ -434,14 +461,16 @@ jobs:
   release:
     needs: [build, package-arch, package-debian, package-nix, package-oci]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref) }}
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: dist-*
           path: dist
@@ -460,6 +489,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
         run: |
+          if [[ ! "${TAG}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::unexpected release tag format: ${TAG}"
+            exit 1
+          fi
           PRERELEASE_ARGS=()
           if [[ "${TAG#v}" == *-* ]]; then
             PRERELEASE_ARGS+=(--prerelease)

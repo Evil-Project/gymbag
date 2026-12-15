@@ -37,7 +37,7 @@ func TestRewriteSSHDConfig(t *testing.T) {
 	if !strings.Contains(first, "#Port 22\n") {
 		t.Fatalf("expected existing comment preserved:\n%s", first)
 	}
-	idxManaged := strings.Index(first, sshdManagedStart+"\nPort 34567\n"+sshdManagedEnd)
+	idxManaged := strings.Index(first, sshdManagedStart+"\nPort 34567\nListenAddress 127.0.0.1\n"+sshdManagedEnd)
 	idxMatch := strings.Index(first, "Match User deploy")
 	if idxManaged < 0 || idxMatch < 0 || idxManaged >= idxMatch {
 		t.Fatalf("expected managed block before Match User:\n%s", first)
@@ -395,5 +395,56 @@ func TestSetupMinecraftProtectionCreateIfMissing(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "server-ip=127.0.0.1\n") || !strings.Contains(string(raw), "server-port=45123\n") {
 		t.Fatalf("unexpected created server.properties:\n%s", string(raw))
+	}
+}
+
+// The backend sshd must only listen on loopback: firewall rules alone do not survive a reboot on nft/iptables/ipfw.
+func TestRewriteSSHDConfigBindsBackendToLoopback(t *testing.T) {
+	orig := "ListenAddress 0.0.0.0\nListenAddress [::]:22\nPort 22\nMatch Address 10.0.0.0/8\n    PasswordAuthentication yes\n"
+	out := RewriteSSHDConfig(orig, 34567)
+	for _, want := range []string{
+		"# ListenAddress 0.0.0.0 # disabled by gymbag\n",
+		"# ListenAddress [::]:22 # disabled by gymbag\n",
+		sshdManagedStart + "\nPort 34567\nListenAddress 127.0.0.1\n" + sshdManagedEnd,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in:\n%s", want, out)
+		}
+	}
+	if strings.Count(RewriteSSHDConfig(out, 45678), "ListenAddress 127.0.0.1") != 1 {
+		t.Fatal("rewrite must stay idempotent")
+	}
+}
+
+func TestNonLoopbackSSHDListeners(t *testing.T) {
+	effective := "port 34567\nlistenaddress 127.0.0.1:34567\nlistenaddress [::1]:34567\nlistenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"
+	got := nonLoopbackSSHDListeners(effective)
+	if len(got) != 2 || got[0] != "0.0.0.0:22" || got[1] != "[::]:22" {
+		t.Fatalf("nonLoopbackSSHDListeners = %v", got)
+	}
+}
+
+func TestFirewalldBlocksBackendOverIPv4AndIPv6(t *testing.T) {
+	_, cmds, _, err := ConfigureSSHFirewall(context.Background(), 34567, 22, 8443,
+		func(_ context.Context, name string, args ...string) ([]byte, error) {
+			if strings.HasSuffix(name, "firewall-cmd") && len(args) > 0 && args[0] == "--state" {
+				return []byte("running\n"), nil
+			}
+			return []byte("ok"), nil
+		},
+		func(file string) (string, error) {
+			if file == "firewall-cmd" {
+				return "/usr/bin/firewall-cmd", nil
+			}
+			return "", errors.New("not found")
+		}, "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(cmds, "\n")
+	for _, family := range []string{"ipv4", "ipv6"} {
+		if !strings.Contains(joined, `rule family="`+family+`" port port="34567" protocol="tcp" drop`) {
+			t.Fatalf("missing %s drop rule in:\n%s", family, joined)
+		}
 	}
 }

@@ -131,6 +131,8 @@ services:
       GYMBAG_CLEARANCE_TTL: ${GYMBAG_CLEARANCE_TTL:-}
       GYMBAG_REMOTE_RULES: ${GYMBAG_REMOTE_RULES:-}
       GYMBAG_REMOTE_RULES_REFRESH: ${GYMBAG_REMOTE_RULES_REFRESH:-}
+      GYMBAG_ADMIN: ${GYMBAG_ADMIN:-}
+      GYMBAG_ADMIN_TOKEN: ${GYMBAG_ADMIN_TOKEN:-}
     volumes:
       - ./Gymbagfile:/app/Gymbagfile:ro
       - gymbag-certs:/app/certs
@@ -205,7 +207,7 @@ environment:
 
 ## Volúmenes, permisos y notas de seguridad
 
-- **Volumen `/app/certs` persistente**: guarda claves de cuenta ACME, certificados emitidos, archivos de la CA local, el secreto HMAC (`/app/certs/secret`), la caché de inteligencia de amenazas/VPN/IA (`/app/certs/intel-cache`) y la caché de reglas remotas (`/app/certs/rules-cache`). Respáldalo siempre con un volumen nombrado o un directorio en el host.
+- **Volumen `/app/certs` persistente**: guarda claves de cuenta ACME, certificados emitidos, archivos de la CA local, el secreto HMAC (`/app/certs/secret`), el token generado de la Admin API (`/app/certs/admin_token`), la caché de inteligencia de amenazas/VPN/IA (`/app/certs/intel-cache`) y la caché de reglas remotas (`/app/certs/rules-cache`). Respáldalo siempre con un volumen nombrado o un directorio en el host.
 - **Permisos en montajes bind del host**: Gymbag corre como UID/GID `10001` dentro del contenedor. Si montas `./certs:/app/certs` en lugar de usar un volumen nombrado, hazlo escribible para `10001`:
   ```bash
   mkdir -p ./certs
@@ -213,7 +215,7 @@ environment:
   ```
 - **ACME HTTP-01 necesita el puerto `80`**: las CAs públicas validan la propiedad vía `/.well-known/acme-challenge/*` en el puerto `80`, así que mapea `80:80` y `443:443`.
 - **`*.internal` local dentro de Docker**: fija `GYMBAG_AUTO_HOSTS=off` (el contenedor no puede editar `/etc/hosts` del host), mapea puertos sin privilegios si hace falta (`-p 8080:80 -p 8443:443`) y copia `/app/certs/ca/neuro-sama-root-ca.pem` del volumen para confiar en él en el host.
-- **Admin REST API**: si habilitas `GYMBAG_ADMIN=0.0.0.0:2019` dentro de un contenedor, enlaza el puerto del host a loopback (`-p 127.0.0.1:2019:2019`) para no exponer cambios sin autenticar a internet.
+- **Admin REST API**: si habilitas `GYMBAG_ADMIN=0.0.0.0:2019` dentro de un contenedor, publícala solo en el loopback del host (`-p 127.0.0.1:2019:2019`): la API usa HTTP sin cifrar. Cada solicitud necesita `Authorization: Bearer <token>`. Define el token con `GYMBAG_ADMIN_TOKEN` (`-e` con `docker run`; el ejemplo de Compose de arriba y el `compose.yaml` del repositorio lo toman de `.env`) o lee el generado con `docker compose exec gymbag cat /app/certs/admin_token`, o con `docker exec gymbag cat /app/certs/admin_token` para los ejemplos de `docker run` de arriba.
 
 ## Compilar la imagen localmente
 

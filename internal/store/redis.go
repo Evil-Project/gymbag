@@ -43,7 +43,8 @@ func NewRedisStore(ctx context.Context, redisURL string) (*RedisStore, error) {
 func NewRedisStoreWithDialer(ctx context.Context, redisURL string, dial DialContextFunc) (*RedisStore, error) {
 	u, err := url.Parse(strings.TrimSpace(redisURL))
 	if err != nil {
-		return nil, fmt.Errorf("invalid redis URL: %w", err)
+		// url.Parse errors quote the whole URL, password included, and this error ends up in the log.
+		return nil, errors.New("invalid redis URL: it cannot be parsed (percent-encode special characters in the password)")
 	}
 	var useTLS bool
 	switch strings.ToLower(u.Scheme) {
@@ -235,8 +236,17 @@ func (r *RedisStore) Increment(ctx context.Context, key string, windowSeconds in
 	if !ok {
 		return 0, fmt.Errorf("unexpected INCR reply type %T", val)
 	}
-	if count == 1 {
+	switch {
+	case count == 1:
 		_, _ = r.doLocked(ctx, "EXPIRE", namespaced, strconv.Itoa(windowSeconds))
+	case count%64 == 0:
+		// INCR and EXPIRE are separate commands: if the EXPIRE after the first INCR was lost, the key would never
+		// expire and the client would stay rate limited forever. Repair it now and then.
+		if ttl, err := r.doLocked(ctx, "TTL", namespaced); err == nil {
+			if rem, ok := ttl.(int64); ok && rem == -1 {
+				_, _ = r.doLocked(ctx, "EXPIRE", namespaced, strconv.Itoa(windowSeconds))
+			}
+		}
 	}
 	return int(count), nil
 }

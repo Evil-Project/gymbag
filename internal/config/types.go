@@ -3,12 +3,14 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"gymbag/internal/host"
 	"gymbag/internal/intel"
@@ -836,6 +838,7 @@ type Config struct {
 	HTTPSPort          int                `json:"https_port"`
 	DirectHTTP         bool               `json:"direct_http,omitempty"`
 	AdminAddr          string             `json:"admin_addr,omitempty"`
+	AdminToken         string             `json:"admin_token,omitempty"` // bearer token for the Admin API (default: <cert_dir>/admin_token)
 	TLS                TLSConfig          `json:"tls"`
 	Intel              IntelConfig        `json:"intel"`
 	RemoteRulesRefresh int                `json:"remote_rules_refresh,omitempty"`
@@ -1013,19 +1016,109 @@ func (c Config) Domains() []string {
 	return out
 }
 
+// RedactedValue replaces secret values in API output; sending it back in a config update keeps the current value.
+const RedactedValue = "***REDACTED***"
+
+// MinSecretLength is the minimum length of the clearance secret and the Admin API token. Both are HMAC/bearer keys
+// that an attacker can test offline (a clearance cookie is a known message plus its MAC), so short, guessable values
+// would let them forge clearances or call the Admin API.
+const MinSecretLength = 16
+
 // Redacted returns a shallow copy with secrets masked for safe API output.
 func (c Config) Redacted() Config {
 	clone := c
 	if clone.Secret != "" {
-		clone.Secret = "***REDACTED***"
+		clone.Secret = RedactedValue
+	}
+	if clone.AdminToken != "" {
+		clone.AdminToken = RedactedValue
 	}
 	if clone.TLS.KeyPassword != "" {
-		clone.TLS.KeyPassword = "***REDACTED***"
+		clone.TLS.KeyPassword = RedactedValue
 	}
 	if clone.TLS.EABHMACKey != "" {
-		clone.TLS.EABHMACKey = "***REDACTED***"
+		clone.TLS.EABHMACKey = RedactedValue
 	}
+	clone.RedisURL = RedactURLPassword(clone.RedisURL)
 	return clone
+}
+
+// RedactURLPassword masks the password of a URL's userinfo ("redis://:pw@host" -> "redis://:***REDACTED***@host").
+// Values without a password are returned unchanged. A value net/url can't parse (for example "redis://:p%zz@host")
+// is masked from the first ':' after "://" to the last '@', so a malformed redis_url doesn't leak either.
+func RedactURLPassword(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return redactUnparsedURLPassword(raw)
+	}
+	if u.User == nil {
+		return raw
+	}
+	if _, hasPassword := u.User.Password(); !hasPassword {
+		return raw
+	}
+	// Write the userinfo directly: url.UserPassword would percent-encode the '*' in RedactedValue, and substituting a
+	// placeholder afterwards could hit the username instead of the password.
+	userinfo := url.User(u.User.Username()).String() + ":" + RedactedValue
+	u.User = nil
+	rest := strings.TrimPrefix(strings.TrimPrefix(u.String(), u.Scheme+":"), "//")
+	prefix := ""
+	if u.Scheme != "" {
+		prefix = u.Scheme + ":"
+	}
+	return prefix + "//" + userinfo + "@" + rest
+}
+
+func redactUnparsedURLPassword(raw string) string {
+	scheme, rest, ok := strings.Cut(raw, "://")
+	at := strings.LastIndexByte(rest, '@')
+	if !ok || at < 0 {
+		return raw
+	}
+	user, _, hasPassword := strings.Cut(rest[:at], ":")
+	if !hasPassword {
+		return raw
+	}
+	return scheme + "://" + user + ":" + RedactedValue + rest[at:]
+}
+
+// RestoreRedactedURLPassword returns submitted with its masked password replaced by the password in current, so a
+// client that edits a URL taken from GET /api/v1/config (for example its host) keeps the edit without ever seeing
+// the password. An unchanged masked URL gives back current. If the password can't be carried over into an edited
+// URL (one of the URLs doesn't parse, or current has no password), it returns an error rather than silently
+// dropping the edit.
+func RestoreRedactedURLPassword(submitted, current string) (string, error) {
+	if submitted == RedactURLPassword(current) {
+		return current, nil
+	}
+	errKeep := errors.New("redis_url: the masked password can't be carried over into this URL; send the full URL including its password")
+	s, err := url.Parse(submitted)
+	if err != nil || s.User == nil {
+		return "", errKeep
+	}
+	c, err := url.Parse(current)
+	if err != nil || c.User == nil {
+		return "", errKeep
+	}
+	password, ok := c.User.Password()
+	if !ok {
+		return "", errKeep
+	}
+	s.User = url.UserPassword(s.User.Username(), password)
+	return s.String(), nil
+}
+
+// IsRedactedURL reports whether raw is a URL whose password is the RedactedValue marker that RedactURLPassword puts
+// there, written literally or percent-encoded (as net/url serializes it when a client edits the URL).
+func IsRedactedURL(raw string) bool {
+	if u, err := url.Parse(raw); err == nil {
+		if u.User == nil {
+			return false
+		}
+		password, ok := u.User.Password()
+		return ok && password == RedactedValue
+	}
+	return strings.Contains(raw, ":"+RedactedValue+"@")
 }
 
 // Validate normalizes and validates the complete Config.
@@ -1159,13 +1252,59 @@ func (c *Config) Validate() error {
 	if c.RulesWatchInterval <= 0 {
 		c.RulesWatchInterval = DefaultRulesWatchInterval
 	}
+	// Invalid defaults are an error, not silently replaced: Defaults.Rules also guard SSH and Minecraft, so falling
+	// back to built-in defaults would quietly drop the operator's block rules. Unset fields still get defaults.
+	c.Defaults = withWAFDefaults(c.Defaults)
 	if err := c.Defaults.Validate(); err != nil {
-		c.Defaults = DefaultSiteWAFConfig()
+		return fmt.Errorf("defaults: %w", err)
+	}
+	if c.Secret != "" && len(c.Secret) < MinSecretLength {
+		return fmt.Errorf("secret must be at least %d characters (use a long random value, or remove it to let Gymbag generate one in <cert_dir>/secret)", MinSecretLength)
+	}
+	// Clients send the token in an Authorization header, whose value loses surrounding whitespace and can't carry
+	// control characters, so a token with either could never match.
+	c.AdminToken = strings.TrimSpace(c.AdminToken)
+	if c.AdminToken != "" && len(c.AdminToken) < MinSecretLength {
+		return fmt.Errorf("admin_token must be at least %d characters (use a long random value, or remove it to let Gymbag generate one in <cert_dir>/admin_token)", MinSecretLength)
+	}
+	if strings.ContainsFunc(c.AdminToken, unicode.IsControl) {
+		return fmt.Errorf("admin_token must not contain control characters")
 	}
 	if strings.TrimSpace(c.BindHost) == "" {
 		c.BindHost = DefaultBindHostForConfig(*c)
 	}
 	return nil
+}
+
+// withWAFDefaults returns w with unset (zero) fields filled from DefaultSiteWAFConfig, or the full defaults when w is
+// entirely unset.
+func withWAFDefaults(w SiteWAFConfig) SiteWAFConfig {
+	def := DefaultSiteWAFConfig()
+	if w.VerifyLevel == 0 && w.Difficulty == 0 && w.ChallengeTTL == 0 && w.ClearanceTTL == 0 && w.CookieName == "" &&
+		!w.CookieSecure && w.RateLimit == 0 && w.RateWindow == 0 && w.DefaultRules == nil && len(w.Rules) == 0 &&
+		len(w.RemoteRules) == 0 && len(w.RuleSources) == 0 && len(w.CustomAIBots) == 0 &&
+		len(w.CustomSuspiciousUAs) == 0 && len(w.CustomSuspiciousPaths) == 0 {
+		return def
+	}
+	if w.Difficulty == 0 {
+		w.Difficulty = def.Difficulty
+	}
+	if w.ChallengeTTL == 0 {
+		w.ChallengeTTL = def.ChallengeTTL
+	}
+	if w.ClearanceTTL == 0 {
+		w.ClearanceTTL = def.ClearanceTTL
+	}
+	if strings.TrimSpace(w.CookieName) == "" {
+		w.CookieName = def.CookieName
+	}
+	if w.RateLimit == 0 {
+		w.RateLimit = def.RateLimit
+	}
+	if w.RateWindow == 0 {
+		w.RateWindow = def.RateWindow
+	}
+	return w
 }
 
 // DefaultBindHost selects 0.0.0.0 when any configured domain is public (and not a local PKI domain), otherwise 127.0.0.1.

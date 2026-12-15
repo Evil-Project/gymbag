@@ -17,6 +17,14 @@ const maxMascotFileBytes = 16 * 1024 * 1024
 
 var mascotAllowedExts = []string{".png", ".webp", ".gif", ".jpg", ".jpeg", ".svg", ".avif", ".ico"}
 
+// SetAssetSecurityHeaders hardens a mascot asset response. Custom mascots may be SVGs served from every protected
+// site's origin; opened directly, an SVG is a document that could run script there. The sandboxing CSP and nosniff
+// keep assets inert while <img> loading is unaffected.
+func SetAssetSecurityHeaders(h http.Header) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
+}
+
 // AssetEntry holds the raw bytes, MIME Content-Type, and ETag of a served WAF asset.
 type AssetEntry struct {
 	Data        []byte
@@ -238,8 +246,7 @@ func loadLocalMascotAsset(rawPath, slot, baseDir string) (assetURL, assetName st
 	}
 
 	ext, contentType := detectMascotType(filePath, data)
-	sum := sha256.Sum256(data)
-	hashHex := hex.EncodeToString(sum[:12])
+	hashHex := mascotAssetHash(data)
 	assetName = "custom-mascot-" + hashHex + ext
 	assetURL = "/.waf/assets/" + assetName
 	entry = AssetEntry{
@@ -248,6 +255,19 @@ func loadLocalMascotAsset(rawPath, slot, baseDir string) (assetURL, assetName st
 		ETag:        `"` + hashHex + `"`,
 	}
 	return assetURL, assetName, entry, nil
+}
+
+// mascotAssetNameVersion is hashed together with the content into asset names. It changed when assets started to
+// carry SetAssetSecurityHeaders, so no new URL matches one a browser may have cached (max-age=86400) without the
+// sandboxing CSP and could still reuse for a direct navigation.
+const mascotAssetNameVersion = "gymbag mascot asset v2\n"
+
+// mascotAssetHash returns the hex hash that names a custom mascot asset and serves as its ETag.
+func mascotAssetHash(data []byte) string {
+	h := sha256.New()
+	h.Write([]byte(mascotAssetNameVersion))
+	h.Write(data)
+	return hex.EncodeToString(h.Sum(nil)[:12])
 }
 
 func findMascotFileInDir(dir, slot string) (string, error) {

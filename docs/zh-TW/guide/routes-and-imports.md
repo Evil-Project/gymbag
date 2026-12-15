@@ -49,6 +49,10 @@ app.example.com {
 - `/api/*`、`*.php`：萬用字元比對（`*` 可比對包含 `/` 在內的任意字元）。
 - `~^/v[0-9]+/`：`~` 之後接 Go RE2 正規表達式。
 
+路由、驗證與 WAF 規則的路徑會以不區分大小寫的方式，與正規化後的請求路徑比對：`\` 視為 `/`，連續的斜線會合併，`.` 與 `..` 區段會被解析。許多後端會將 `/ADMIN/users`、`//admin/users` 與 `/./admin/users` 視為 `/admin/users`，因此受保護的 `/admin/*` 路由會涵蓋上述所有路徑。請求本身仍以原始路徑轉送；只有設定了 `strip_prefix` 的路由會轉送去除前綴後的正規化路徑（`/api//x` 會以 `/x` 送往上游）。正規表達式可用 `(?-i)` 重新啟用區分大小寫的比對。
+
+不同後端對路徑中的 `;參數`（`/cart;jsessionid=...`）處理方式不同：Tomcat、Jetty 與 Spring 會移除它們，因此對它們而言 `/admin;x/users` 就是 `/admin/users`；其他伺服器則會保留，因此 `/public;x/secret` 並不在 `/public/` 之下。Gymbag 會同時檢查兩種解讀：驗證例外或 WAF `allow` 規則只有在兩種解讀下都符合時才會生效，而保護措施只要符合其中一種就會生效。若兩種解讀選中的路由設定不同，請求會收到 `400 Bad Request`；Servlet 容器會當作 `..` 處理的 `..;` 區段則會被 WAF 拒絕。
+
 ### `gymbag.json` 與 CLI 中的路由設定
 
 在 `gymbag.json` 中，路由位於站台物件的 `routes` 陣列內：

@@ -145,3 +145,24 @@ app.example.com {
 		t.Fatalf("expected clearance_ttl and remote rules in validate output, got:\n%s", out.String())
 	}
 }
+
+func TestInitSecurityWarnings(t *testing.T) {
+	cfg := config.Default()
+	if w := initSecurityWarnings(cfg); len(w) != 0 {
+		t.Fatalf("plain HTTP config should not warn, got %v", w)
+	}
+	cfg.TLS.EABHMACKey = "eab-key"
+	cfg.RedisURL = "redis://:pw@redis:6379/0"
+	cfg.SSH = &config.SSHConfig{Enabled: true}
+	cfg.Minecraft = &config.MinecraftConfig{Enabled: true}
+	joined := strings.Join(initSecurityWarnings(cfg), "\n")
+	for _, want := range []string{"eab_hmac_key", "Redis password", "sshd sees every client as 127.0.0.1", "ban-ip"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("expected %q in warnings:\n%s", want, joined)
+		}
+	}
+	cfg.RedisURL = "redis://redis:6379/0"
+	if strings.Contains(strings.Join(initSecurityWarnings(cfg), "\n"), "Redis password") {
+		t.Fatal("a Redis URL without a password must not be reported as a secret")
+	}
+}

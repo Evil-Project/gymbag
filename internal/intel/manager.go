@@ -444,7 +444,7 @@ func (m *Manager) refreshSingleFeed(ctx context.Context, src FeedSource, categor
 		m.recordError(key, src, category, err)
 		return
 	}
-	prefixes := ParseFeedPayload(body)
+	prefixes := SanitizeFeedPrefixes(ParseFeedPayload(body))
 	if len(prefixes) == 0 && prev != nil && len(prev.prefixes) > 0 {
 		// Guard against empty captive-portal/truncated responses clobbering good data.
 		return
@@ -497,7 +497,7 @@ func (m *Manager) loadDiskCache() {
 			if err != nil {
 				continue
 			}
-			prefixes := ParseFeedPayload(raw)
+			prefixes := SanitizeFeedPrefixes(ParseFeedPayload(raw))
 			if len(prefixes) == 0 {
 				continue
 			}

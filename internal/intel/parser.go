@@ -102,3 +102,64 @@ func extractPrefixesRecursive(node any, out *[]netip.Prefix) {
 		}
 	}
 }
+
+// Minimum prefix lengths accepted from remote feeds. A feed entry broader than this (up to 0.0.0.0/0) would flag
+// a large part of the internet, so one bad or tampered feed update could challenge or block every visitor.
+const (
+	minFeedPrefixBitsV4 = 8
+	minFeedPrefixBitsV6 = 16
+)
+
+// nonPublicFeedRanges are never treated as threat, VPN, or AI addresses: lists such as FireHOL level1 include
+// bogons like 10.0.0.0/8 and 127.0.0.0/8, which would otherwise flag LAN clients, Tailscale (100.64.0.0/10), local
+// health checks, and a reverse proxy in front of Gymbag.
+var nonPublicFeedRanges = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("224.0.0.0/4"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/127"),
+	netip.MustParsePrefix("fc00::/7"),
+	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("ff00::/8"),
+}
+
+// SanitizeFeedPrefixes drops feed entries that are invalid, broader than /8 (IPv4) or /16 (IPv6), or that overlap
+// loopback, private, link-local, CGNAT, multicast, or reserved ranges.
+func SanitizeFeedPrefixes(prefixes []netip.Prefix) []netip.Prefix {
+	out := prefixes[:0]
+	for _, p := range prefixes {
+		if feedPrefixAllowed(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func feedPrefixAllowed(p netip.Prefix) bool {
+	if !p.IsValid() {
+		return false
+	}
+	addr, bits := p.Addr(), p.Bits()
+	if addr.Is4In6() {
+		if bits < 96 {
+			return false
+		}
+		addr, bits = addr.Unmap(), bits-96
+	}
+	norm := netip.PrefixFrom(addr, bits).Masked()
+	if (addr.Is4() && bits < minFeedPrefixBitsV4) || (addr.Is6() && bits < minFeedPrefixBitsV6) {
+		return false
+	}
+	for _, np := range nonPublicFeedRanges {
+		if np.Overlaps(norm) {
+			return false
+		}
+	}
+	return true
+}
