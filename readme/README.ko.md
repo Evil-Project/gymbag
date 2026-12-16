@@ -518,7 +518,7 @@ podman run -d \
 | `GYMBAG_MC_JVM_ARGS` / `GYMBAG_MC_WORK_DIR` / `GYMBAG_MC_AUTO_RESTART` | 공백으로 구분된 JVM 플래그, Minecraft 작업 디렉터리, 비정상 종료 시 자동 재시작 토글(`true`/`false`, 기본 `true`) |
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft 검증 레벨(`0`–`3` 또는 `off`) 및 보호 토글(`on`/`off`) |
 | `GYMBAG_MASCOT` | 사용자 지정 마스코트 파일, 디렉터리 또는 `http(s)://` URL(상태별 재정의: `GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT`) |
-| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Redis URL(`redis://` 또는 `rediss://`), HMAC 시크릿, Admin API 수신 주소(예: `127.0.0.1:2019` 또는 `off`) |
+| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` / `GYMBAG_ADMIN_TOKEN` | Redis URL(`redis://` 또는 `rediss://`), HMAC 시크릿(16자 이상), Admin API 수신 주소(예: `127.0.0.1:2019` 또는 `off`), Admin API Bearer 토큰(16자 이상, 기본값은 `<cert_dir>/admin_token`) |
 
 ### REST API
 
@@ -536,7 +536,7 @@ podman run -d \
 
 **로컬 Admin API (`admin 127.0.0.1:2019` 또는 `--admin`):**
 
-Admin API는 인증 토큰이 없으며 실시간 라우팅과 방화벽 상태를 변경하므로 반드시 루프백(`127.0.0.1:2019`)이나 사설 인터페이스에만 바인딩하세요. DNS 리바인딩과 브라우저 CSRF를 차단하기 위해 외부 `Host` 또는 `Origin` 헤더가 포함된 요청은 거부(`403 Forbidden`)됩니다.
+모든 요청에 `Authorization: Bearer <token>`이 필요합니다. `admin_token` 또는 `GYMBAG_ADMIN_TOKEN`을 지정하지 않으면 Gymbag이 `<cert_dir>/admin_token`에 임의의 토큰을 생성합니다(권한 `0600`). 서버와 같은 설정으로 `gymbag console`을 실행하면 토큰을 자동으로 읽습니다. 패키지로 설치한 서비스에서는 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`을 실행하세요. 평문 HTTP로 라우팅 및 방화벽 설정을 변경할 수 있으므로 Admin API는 루프백(`127.0.0.1:2019`)에 바인딩하세요. `Host`의 호스트 이름이 `localhost`나 `admin`에 설정한 호스트가 아니거나 `Origin`이 `Host`와 다르면 `403 Forbidden`을 반환합니다.
 
 | 메서드 | 경로 | 설명 |
 | :--- | :--- | :--- |
@@ -551,17 +551,17 @@ Admin API는 인증 토큰이 없으며 실시간 라우팅과 방화벽 상태�
 
 ## Caddy 및 Nginx 대비 벤치마크
 
-Apple M4(10코어, macOS 26.6.1, Go `1.27.0`)에서 동일한 ECDSA P-256 인증서로 TLS 1.3을 종단하고, 동시 워커 64개, `1 KiB` 응답 본문, `1024` 업스트림 keep-alive 연결 조건으로 측정했습니다(오류 `0`건).
+Apple M4(10코어, macOS 26.6.1, Go `1.27.5`)에서 동일한 ECDSA P-256 인증서로 TLS 1.3을 종단하고, 동시 워커 64개, `1 KiB` 응답 본문, `1024` 업스트림 keep-alive 연결 조건으로 측정했습니다(오류 `0`건).
 
 | 서버 및 모드 | HTTP/1.1 TLS (RPS) | H1 p50 / p99 | HTTP/2 TLS (RPS) | H2 p50 / p99 | 바이너리 크기 | 부하 시 RSS |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.35 / 9.11 ms | **95,531** | 0.39 / 6.19 ms | 1.5 MB (+libs) | 62 – 65 MiB (master + 10 workers) |
-| **Gymbag `v0.2.0`** (`protect off`, 순수 프록시) | **72,775** | 0.77 / **2.86 ms** | **63,935** | 0.82 / **4.24 ms** | 14.7 MB (정적) | 55 – 59 MiB |
-| **Gymbag `v0.2.0`** (`verify 3`, 전체 WAF 활성) | **70,052** | 0.79 / **3.04 ms** | **62,088** | 0.84 / **4.35 ms** | 14.7 MB (정적) | 57 – 59 MiB |
-| **Gymbag `v0.2.0`** (`verify 0`, 쿠키 통과) | **70,054** | 0.79 / **3.10 ms** | **62,994** | 0.84 / **4.20 ms** | 14.7 MB (정적) | 56 – 58 MiB |
-| **Caddy `v2.11.9`** (Go, keep-alive 튜닝) | **49,821** | 0.98 / 5.47 ms | **42,681** | 1.26 / 4.89 ms | 49.0 MB | 69 – 70 MiB |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **78,220** | 0.422 / 7.252 ms | **98,825** | 0.469 / 3.356 ms | 1.5 MB (+libs) | 46.3–47.7 MiB (master + 10 workers) |
+| **Gymbag `v0.3.0`** (`protect off`, 순수 프록시) | **72,694** | 0.759 / 3.004 ms | **58,544** | 0.844 / 5.312 ms | 14.9 MB (정적) | 55.8–60.5 MiB |
+| **Gymbag `v0.3.0`** (`verify 3`, 전체 WAF 활성) | **60,271** | 0.869 / 4.261 ms | **51,299** | 0.912 / 6.689 ms | 14.9 MB (정적) | 53.0–58.3 MiB |
+| **Gymbag `v0.3.0`** (`verify 0`, 쿠키 통과) | **58,656** | 0.869 / 4.608 ms | **55,392** | 0.909 / 5.474 ms | 14.9 MB (정적) | 55.9–56.7 MiB |
+| **Caddy `v2.11.9`** (Go, keep-alive 튜닝) | **51,433** | 0.909 / 5.773 ms | **37,648** | 1.330 / 6.928 ms | 49.0 MB | 67.3–71.9 MiB |
 
-단순 처리량은 C 기반 Nginx가 여전히 가장 높지만, Gymbag은 인라인 WAF를 돌리면서도 p99 지연을 더 낮게(HTTP/1.1 `2.86–3.04 ms` vs `9.11 ms`; HTTP/2 `4.20–4.35 ms` vs `6.19 ms`) 유지하며 Caddy보다 HTTP/1.1에서 `+41%`~`+46%`, HTTP/2에서 `+45%`~`+50%` 빠르고 메모리는 약 16–19% 적게, 바이너리는 3.3배 작게 유지합니다. `/.env` 같은 알려진 익스플로잇 프로브는 TLS 엣지에서 **133,451 req/s**(`0.35 ms` p50)로 업스트림에 닿기 전에 드롭됩니다.
+이번 측정에서 `verify 3`의 처리량은 HTTP/1.1에서 **60,271 req/s**, HTTP/2에서 **51,299 req/s**로 `protect off`보다 각각 17%, 12% 낮았습니다. Gymbag은 `/.env` 요청을 **112,761 req/s**(p50 0.403 ms)로 차단했으며 업스트림에 도달한 요청은 없었습니다.
 
 측정 방법론, `go test -bench` 마이크로벤치마크, 정확한 설정 파일은 [벤치마크 및 성능](../docs/ko/guide/benchmarks.md)에 정리되어 있습니다.
 

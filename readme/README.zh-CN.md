@@ -521,7 +521,7 @@ podman run -d \
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft 验证级别（`0`–`3` 或 `off`）与防护开关（`on`/`off`） |
 | `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | 启用全局 Authelia 前向认证（`http://127.0.0.1:9091`）及可选浏览器登录跳转 URL（支持 `GYMBAG_AUTHELIA_URI`、`GYMBAG_AUTHELIA_COPY_HEADERS`、`GYMBAG_AUTHELIA_TIMEOUT`、`GYMBAG_AUTHELIA_INSECURE_TLS`、`GYMBAG_AUTHELIA_DOMAINS`、`GYMBAG_FORWARD_AUTH_URL`） |
 | `GYMBAG_MASCOT` | 自定义吉祥物文件、目录或 `http(s)://` URL（按状态覆盖：`GYMBAG_MASCOT_PENSIVE`、`GYMBAG_MASCOT_HAPPY`、`GYMBAG_MASCOT_REJECT`） |
-| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Redis URL（`redis://` 或 `rediss://`）、HMAC 密钥与 Admin API 监听地址（如 `127.0.0.1:2019` 或 `off`） |
+| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` / `GYMBAG_ADMIN_TOKEN` | Redis URL（`redis://` 或 `rediss://`）、HMAC 密钥（至少 16 个字符）与 Admin API 监听地址（如 `127.0.0.1:2019` 或 `off`）、Admin API Bearer 令牌（至少 16 个字符，默认存放在 `<cert_dir>/admin_token`） |
 
 ### REST API
 
@@ -539,7 +539,7 @@ podman run -d \
 
 **本地管理 API（`admin 127.0.0.1:2019` 或 `--admin`）：**
 
-请务必将 Admin API 绑定在回环地址（`127.0.0.1:2019`）或私有管理网卡上——该接口无需鉴权令牌，且会直接修改运行中的路由和防火墙状态。携带外部 `Host` 或 `Origin` 请求头的访问会被拒绝（`403 Forbidden`），以防 DNS 重绑定与浏览器 CSRF 攻击。
+每个请求都必须携带 `Authorization: Bearer <token>`。若未设置 `admin_token` 或 `GYMBAG_ADMIN_TOKEN`，Gymbag 会生成随机令牌并写入 `<cert_dir>/admin_token`（权限 `0600`）。使用与服务器相同的配置时，`gymbag console` 会自动读取令牌。对于通过软件包安装的服务，请运行 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`。Admin API 可通过明文 HTTP 修改实时路由和防火墙状态，请将其绑定到回环地址（`127.0.0.1:2019`）。若 `Host` 中的主机名既不是 `localhost` 也不是 `admin` 配置的主机名，或 `Origin` 与 `Host` 不匹配，请求将被拒绝（`403 Forbidden`）。
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
@@ -555,17 +555,17 @@ podman run -d \
 
 ## 与 Caddy、Nginx 的性能基准对比
 
-测试环境为 Apple M4（10 核，macOS 26.6.1，Go `1.27.0`），使用同一张 ECDSA P-256 证书终结 TLS 1.3，64 并发，`1 KiB` 响应体，`1024` 上游 keep-alive 连接，全程 `0` 错误：
+测试环境为 Apple M4（10 核，macOS 26.6.1，Go `1.27.5`），使用同一张 ECDSA P-256 证书终结 TLS 1.3，64 并发，`1 KiB` 响应体，`1024` 上游 keep-alive 连接，全程 `0` 错误：
 
 | 服务器与模式 | HTTP/1.1 TLS (RPS) | H1 p50 / p99 | HTTP/2 TLS (RPS) | H2 p50 / p99 | 二进制体积 | 负载下 RSS |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.35 / 9.11 ms | **95,531** | 0.39 / 6.19 ms | 1.5 MB (+libs) | 62 – 65 MiB (master + 10 workers) |
-| **Gymbag `v0.2.0`** (`protect off`，纯代理) | **72,775** | 0.77 / **2.86 ms** | **63,935** | 0.82 / **4.24 ms** | 14.7 MB (静态) | 55 – 59 MiB |
-| **Gymbag `v0.2.0`** (`verify 3`，全量 WAF 开启) | **70,052** | 0.79 / **3.04 ms** | **62,088** | 0.84 / **4.35 ms** | 14.7 MB (静态) | 57 – 59 MiB |
-| **Gymbag `v0.2.0`** (`verify 0`，已放行 Cookie) | **70,054** | 0.79 / **3.10 ms** | **62,994** | 0.84 / **4.20 ms** | 14.7 MB (静态) | 56 – 58 MiB |
-| **Caddy `v2.11.9`** (Go，keep-alive 调优) | **49,821** | 0.98 / 5.47 ms | **42,681** | 1.26 / 4.89 ms | 49.0 MB | 69 – 70 MiB |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **78,220** | 0.422 / 7.252 ms | **98,825** | 0.469 / 3.356 ms | 1.5 MB (+libs) | 46.3–47.7 MiB (master + 10 workers) |
+| **Gymbag `v0.3.0`** (`protect off`，纯代理) | **72,694** | 0.759 / 3.004 ms | **58,544** | 0.844 / 5.312 ms | 14.9 MB (静态) | 55.8–60.5 MiB |
+| **Gymbag `v0.3.0`** (`verify 3`，全量 WAF 开启) | **60,271** | 0.869 / 4.261 ms | **51,299** | 0.912 / 6.689 ms | 14.9 MB (静态) | 53.0–58.3 MiB |
+| **Gymbag `v0.3.0`** (`verify 0`，已放行 Cookie) | **58,656** | 0.869 / 4.608 ms | **55,392** | 0.909 / 5.474 ms | 14.9 MB (静态) | 55.9–56.7 MiB |
+| **Caddy `v2.11.9`** (Go，keep-alive 调优) | **51,433** | 0.909 / 5.773 ms | **37,648** | 1.330 / 6.928 ms | 49.0 MB | 67.3–71.9 MiB |
 
-C 语言编写的 Nginx 在极限吞吐上仍占优势，但 Gymbag 在在线运行 WAF 的同时，p99 延迟更低（HTTP/1.1 为 `2.86–3.04 ms` vs `9.11 ms`；HTTP/2 为 `4.20–4.35 ms` vs `6.19 ms`），且吞吐超过 Caddy（HTTP/1.1 高 `+41%` 到 `+46%`，HTTP/2 高 `+45%` 到 `+50%`），内存少约 16–19%，二进制体积小 3.3 倍。对于 `/.env` 这类已知探测，Gymbag 在 TLS 边缘以 **133,451 req/s**（`0.35 ms` p50）直接丢弃，不消耗上游资源。
+本次测试中，`verify 3` 在 HTTP/1.1 和 HTTP/2 下的吞吐量分别为 **60,271 req/s** 和 **51,299 req/s**，比 `protect off` 分别低 17% 和 12%。Gymbag 以 **112,761 req/s** 的速率拦截 `/.env` 请求（p50 为 0.403 ms），上游未收到任何此类请求。
 
 测试方法、`go test -bench` 微基准数据及完整配置请参阅 [基准测试与性能](../docs/zh/guide/benchmarks.md)。
 

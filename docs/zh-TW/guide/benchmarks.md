@@ -9,12 +9,14 @@
 | 參數 | 數值 |
 | :--- | :--- |
 | **硬體** | Apple M4（10 核心 CPU、16 GiB 記憶體） |
-| **作業系統 / 執行環境** | macOS 26.6.1（`darwin/arm64`）、Go `1.27.0` |
-| **受測代理伺服器** | **Gymbag** `v0.2.0`、**Caddy** `v2.11.9`、**Nginx** `1.31.8` |
+| **作業系統 / 執行環境** | macOS 26.6.1（`darwin/arm64`）、Go `1.27.5` |
+| **受測代理伺服器** | **Gymbag** `v0.3.0`、**Caddy** `v2.11.9`、**Nginx** `1.31.8` |
 | **並行數** | `64` 個並行 worker（HTTP/2 使用 `8` 條多工 TCP 連線） |
 | **測試區間** | 每個情境皆先進行 `2s` 預熱，再測量 `8s`（每次僅啟動單一伺服器） |
 | **上游連線調校** | 三者皆設定 `1024` 個閒置上游 keep-alive 連線並關閉存取紀錄（Nginx 為 `access_log off`，Caddy 為 `level ERROR`） |
-| **直接存取上游基準** | `159,692 req/s`（HTTP/1.1 明文、`0.324 ms` p50、`1.661 ms` p99、`0` 錯誤） |
+| **直接存取上游基準** | `151,909 req/s`（HTTP/1.1 明文、`0.330 ms` p50、`1.954 ms` p99、`0` 錯誤） |
+
+每個情境執行一次，在測量開始 6 秒後記錄 RSS。測試 `verify 0` 時，用戶端送出以伺服器測試金鑰簽署的有效 `waf_clearance` Cookie。
 
 ## HTTPS 反向代理比較（HTTP/1.1 Keep-Alive）
 
@@ -22,11 +24,11 @@
 
 | 伺服器與模式 | 吞吐量 (RPS) | 平均延遲 | p50 | p95 | p99 | RSS 記憶體 | 錯誤數 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`**（C，`worker_processes auto`） | **84,498** | 0.757 ms | 0.346 ms | 2.076 ms | 9.108 ms | 62.1 MiB | 0 |
-| **Gymbag `v0.2.0`**（`protect off`，純代理模式） | **72,775** | 0.879 ms | 0.771 ms | 1.829 ms | **2.863 ms** | 59.3 MiB | 0 |
-| **Gymbag `v0.2.0`**（`verify 3`，完整 WAF 啟用） | **70,052** | 0.913 ms | 0.790 ms | 1.923 ms | **3.040 ms** | 58.6 MiB | 0 |
-| **Gymbag `v0.2.0`**（`verify 0`，已持有通行 Cookie） | **70,054** | 0.913 ms | 0.789 ms | 1.940 ms | **3.100 ms** | 58.0 MiB | 0 |
-| **Caddy `v2.11.9`**（Go，調校 keep-alive） | **49,821** | 1.285 ms | 0.983 ms | 3.434 ms | 5.471 ms | 70.2 MiB | 0 |
+| **Nginx `1.31.8`**（C，`worker_processes auto`） | **78,220** | 0.817 ms | 0.422 ms | 2.634 ms | 7.252 ms | 47.7 MiB | 0 |
+| **Gymbag `v0.3.0`**（`protect off`，純代理模式） | **72,694** | 0.880 ms | 0.759 ms | 1.823 ms | 3.004 ms | 60.5 MiB | 0 |
+| **Gymbag `v0.3.0`**（`verify 3`，完整 WAF 啟用） | **60,271** | 1.061 ms | 0.869 ms | 2.341 ms | 4.261 ms | 58.3 MiB | 0 |
+| **Gymbag `v0.3.0`**（`verify 0`，已持有通行 Cookie） | **58,656** | 1.090 ms | 0.869 ms | 2.492 ms | 4.608 ms | 55.9 MiB | 0 |
+| **Caddy `v2.11.9`**（Go，調校 keep-alive） | **51,433** | 1.244 ms | 0.909 ms | 3.435 ms | 5.773 ms | 71.9 MiB | 0 |
 
 ## HTTPS 反向代理比較（HTTP/2）
 
@@ -34,11 +36,11 @@
 
 | 伺服器與模式 | 吞吐量 (RPS) | 平均延遲 | p50 | p95 | p99 | RSS 記憶體 | 錯誤數 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`**（C，`worker_processes auto`） | **95,531** | 0.670 ms | 0.394 ms | 1.799 ms | 6.194 ms | 65.0 MiB | 0 |
-| **Gymbag `v0.2.0`**（`protect off`，純代理模式） | **63,935** | 1.001 ms | 0.821 ms | 2.083 ms | **4.241 ms** | 55.4 MiB | 0 |
-| **Gymbag `v0.2.0`**（`verify 0`，已持有通行 Cookie） | **62,994** | 1.016 ms | 0.836 ms | 2.166 ms | **4.203 ms** | 56.0 MiB | 0 |
-| **Gymbag `v0.2.0`**（`verify 3`，完整 WAF 啟用） | **62,088** | 1.031 ms | 0.843 ms | 2.198 ms | **4.348 ms** | 56.5 MiB | 0 |
-| **Caddy `v2.11.9`**（Go，調校 keep-alive） | **42,681** | 1.499 ms | 1.259 ms | 3.356 ms | 4.890 ms | 68.8 MiB | 0 |
+| **Nginx `1.31.8`**（C，`worker_processes auto`） | **98,825** | 0.647 ms | 0.469 ms | 1.494 ms | 3.356 ms | 46.3 MiB | 0 |
+| **Gymbag `v0.3.0`**（`protect off`，純代理模式） | **58,544** | 1.092 ms | 0.844 ms | 2.459 ms | 5.312 ms | 55.8 MiB | 0 |
+| **Gymbag `v0.3.0`**（`verify 0`，已持有通行 Cookie） | **55,392** | 1.155 ms | 0.909 ms | 2.643 ms | 5.474 ms | 56.7 MiB | 0 |
+| **Gymbag `v0.3.0`**（`verify 3`，完整 WAF 啟用） | **51,299** | 1.246 ms | 0.912 ms | 2.858 ms | 6.689 ms | 53.0 MiB | 0 |
+| **Caddy `v2.11.9`**（Go，調校 keep-alive） | **37,648** | 1.699 ms | 1.330 ms | 4.002 ms | 6.928 ms | 67.3 MiB | 0 |
 
 ## 邊緣端 WAF 封鎖效能（`/.env` 探測請求）
 
@@ -46,22 +48,19 @@
 
 | 測試情境 | 吞吐量 (RPS) | 平均延遲 | p50 | p95 | p99 | 頻寬 | 錯誤數 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Gymbag 邊緣封鎖（`/.env`，HTTPS / HTTP/1.1）** | **133,451** | 0.479 ms | 0.352 ms | 1.276 ms | 2.772 ms | 369.7 MiB/s | 0 |
+| **Gymbag 邊緣封鎖（`/.env`，HTTPS / HTTP/1.1）** | **112,761** | 0.567 ms | 0.403 ms | 1.537 ms | 3.384 ms | 295.2 MiB/s | 0 |
 
 ## 執行檔大小與記憶體佔用
 
 | 伺服器 | 執行檔大小 | 外部執行期相依性 | 穩定狀態 RSS（負載下） |
 | :--- | ---: | :--- | ---: |
-| **Gymbag `v0.2.0`** | **14.7 MB**（靜態編譯，內嵌 UI 與靜態資源） | 無（`CGO_ENABLED=0`） | 55 – 59 MiB |
-| **Caddy `v2.11.9`** | 49.0 MB | 無 | 69 – 70 MiB |
-| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4、PCRE2、libc | 62 – 65 MiB（master + 10 workers） |
+| **Gymbag `v0.3.0`** | **14.9 MB**（靜態編譯，內嵌 UI 與靜態資源） | 無（`CGO_ENABLED=0`） | 53.0–60.5 MiB |
+| **Caddy `v2.11.9`** | 49.0 MB | 無 | 67.3–71.9 MiB |
+| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4、PCRE2、libc | 46.3–47.7 MiB（master + 10 workers） |
 
 ## 總結
 
-1. **對比 Caddy**：Gymbag 在啟用 WAF 的情況下，HTTP/1.1 吞吐量約快 **41–46%**（`70.1k–72.8k` vs `49.8k` RPS），HTTP/2 更是快上 **45–50%**（`62.1k–63.9k` vs `42.7k` RPS），同時記憶體佔用減少約 16–19%，執行檔體積縮小 3.3 倍。
-2. **對比 Nginx**：以 C 語言撰寫的 Nginx 在原始吞吐量（`84.5k` / `95.5k` RPS）上仍保持領先。不過 Gymbag 在同一支執行檔內整合了 ACME、WAF 與威脅情資清單的同時，仍達到 **Nginx HTTP/1.1 吞吐量的 83–86%**，擁有更低的尾端 p99 延遲（HTTP/1.1 為 `2.86–3.04 ms` vs `9.11 ms`；HTTP/2 為 `4.20–4.35 ms` vs `6.19 ms`），且整體 RSS 記憶體更低（`55–59 MiB` vs Nginx 10 個 worker 行程合計 `62–65 MiB`）。
-3. **WAF 額外負擔**：`verify 3`（標準化與不分大小寫路徑比對、請求格式檢查、預設規則、分片 `/64` 速率限制與 AI/可疑特徵 DFA 比對）相較於 `protect off` 僅增加約 3–4% 的吞吐量開銷（HTTP/1.1 為 `70.1k` vs `72.8k` RPS）。
-4. **邊緣攔截**：像 `/.env` 與 `/wp-admin` 這類探測請求在抵達後端之前，就能在 TLS 層以 **133,451 req/s** 的速度直接擋下。
+本次測試中，`verify 3` 在 HTTP/1.1 和 HTTP/2 下的吞吐量分別為 **60,271 req/s** 和 **51,299 req/s**，比 `protect off` 分別低 17% 和 12%。Gymbag 以 **112,761 req/s** 的速率攔截 `/.env` 請求（p50 為 0.403 ms），上游未收到任何此類請求。
 
 ## WAF 微基準測試（`go test -bench`）
 
@@ -71,14 +70,14 @@
 go test -bench=BenchmarkEngineDecideHTTP -benchmem ./internal/waf
 ```
 
-於 Apple M4（`darwin/arm64`、Go `1.27.0`）實測結果：
+於 Apple M4（`darwin/arm64`、Go `1.27.5`）實測結果：
 
 | 基準測試項目 | 耗時 / 請求 | 記憶體配置 / 次 | 配置次數 / 次 |
 | :--- | ---: | ---: | ---: |
-| `ProtectOff`（請求格式檢查 + ACME 放行） | **142.4 ns/op** | 288 B/op | 1 alloc/op |
-| `Verify3_BlockDotEnv`（命中預設封鎖規則） | **166.9 ns/op** | 336 B/op | 2 allocs/op |
-| `Verify0_ClearedCookie`（已快取的 HMAC 通行驗證） | **1,039 ns/op** | 368 B/op | 3 allocs/op |
-| `Verify3_BrowserPassThrough`（完整檢查 + DFA 比對） | **1,724 ns/op** | 368 B/op | 3 allocs/op |
+| `ProtectOff`（請求格式檢查 + ACME 放行） | **144.1 ns/op** | 288 B/op | 1 alloc/op |
+| `Verify3_BlockDotEnv`（命中預設封鎖規則） | **191.2 ns/op** | 336 B/op | 2 allocs/op |
+| `Verify0_ClearedCookie`（已快取的 HMAC 通行驗證） | **1,104 ns/op** | 368 B/op | 3 allocs/op |
+| `Verify3_BrowserPassThrough`（完整檢查 + DFA 比對） | **1,837 ns/op** | 368 B/op | 3 allocs/op |
 
 ## 熱路徑保持輕量的關鍵設計
 
@@ -95,6 +94,7 @@ go test -bench=BenchmarkEngineDecideHTTP -benchmem ./internal/waf
 ```caddyfile [Gymbag (verify 3)]
 {
     bind 127.0.0.1
+    admin off
     http_port 19081
     https_port 19446
     tls bench-cert.pem bench-key.pem

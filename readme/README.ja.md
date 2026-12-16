@@ -521,7 +521,7 @@ podman run -d \
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft 検証レベル（`0`–`3` または `off`）と保護の有効/無効（`on`/`off`） |
 | `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | グローバル Authelia フォワード認証（`http://127.0.0.1:9091`）および任意のブラウザログインリダイレクト URL（`GYMBAG_AUTHELIA_URI`, `GYMBAG_AUTHELIA_COPY_HEADERS`, `GYMBAG_AUTHELIA_TIMEOUT`, `GYMBAG_AUTHELIA_INSECURE_TLS`, `GYMBAG_AUTHELIA_DOMAINS`, `GYMBAG_FORWARD_AUTH_URL`） |
 | `GYMBAG_MASCOT` | カスタムマスコットのファイル、ディレクトリ、または `http(s)://` URL（状態別の個別上書き: `GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT`） |
-| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Redis URL（`redis://` または `rediss://`）、HMAC シークレット、Admin API 待受アドレス（`127.0.0.1:2019` や `off`） |
+| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` / `GYMBAG_ADMIN_TOKEN` | Redis URL（`redis://` または `rediss://`）、HMAC シークレット（16 文字以上）、Admin API 待受アドレス（`127.0.0.1:2019` や `off`）、Admin API の Bearer トークン（16 文字以上、既定は `<cert_dir>/admin_token`） |
 
 ### REST API
 
@@ -539,7 +539,7 @@ podman run -d \
 
 **ローカル Admin API (`admin 127.0.0.1:2019` または `--admin`):**
 
-Admin API は認証トークンなしで稼働中のルーティングやファイアウォール状態を変更するため、必ずループバック（`127.0.0.1:2019`）かプライベートネットワークにバインドしてください。外部からの `Host` または `Origin` ヘッダーを含むリクエストは `403 Forbidden` で拒否され、DNS リバインディングやブラウザ CSRF をブロックします。
+すべてのリクエストに `Authorization: Bearer <token>` が必要です。`admin_token` または `GYMBAG_ADMIN_TOKEN` を指定しない場合、Gymbag はランダムなトークンを `<cert_dir>/admin_token`（`0600`）に生成します。サーバーと同じ設定で `gymbag console` を起動すると自動的に読み込まれます。パッケージ版のサービスでは `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token` を実行してください。平文 HTTP でルーティングやファイアウォールの設定を変更できるため、Admin API はループバック（`127.0.0.1:2019`）にバインドしてください。`Host` のホスト名が `localhost` でも `admin` の設定値でもない場合や、`Origin` が `Host` と一致しない場合は `403 Forbidden` が返されます。
 
 | メソッド | パス | 説明 |
 | :--- | :--- | :--- |
@@ -555,17 +555,17 @@ Admin API は認証トークンなしで稼働中のルーティングやファ�
 
 ## Caddy・Nginx とのベンチマーク比較
 
-Apple M4（10 コア、macOS 26.6.1、Go `1.27.0`）環境、同一 ECDSA P-256 証明書による TLS 1.3、64 並列ワーカー、`1 KiB` レスポンスボディ、アップストリーム keep-alive `1024` 接続、エラー `0` で計測しました。
+Apple M4（10 コア、macOS 26.6.1、Go `1.27.5`）環境、同一 ECDSA P-256 証明書による TLS 1.3、64 並列ワーカー、`1 KiB` レスポンスボディ、アップストリーム keep-alive `1024` 接続、エラー `0` で計測しました。
 
 | サーバー＆モード | HTTP/1.1 TLS (RPS) | H1 p50 / p99 | HTTP/2 TLS (RPS) | H2 p50 / p99 | バイナリサイズ | 負荷時 RSS |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.35 / 9.11 ms | **95,531** | 0.39 / 6.19 ms | 1.5 MB (+libs) | 62 – 65 MiB (master + 10 workers) |
-| **Gymbag `v0.2.0`** (`protect off`, 純プロキシ) | **72,775** | 0.77 / **2.86 ms** | **63,935** | 0.82 / **4.24 ms** | 14.7 MB (静的) | 55 – 59 MiB |
-| **Gymbag `v0.2.0`** (`verify 3`, フル WAF 有効) | **70,052** | 0.79 / **3.04 ms** | **62,088** | 0.84 / **4.35 ms** | 14.7 MB (静的) | 57 – 59 MiB |
-| **Gymbag `v0.2.0`** (`verify 0`, Cookie 認証済) | **70,054** | 0.79 / **3.10 ms** | **62,994** | 0.84 / **4.20 ms** | 14.7 MB (静的) | 56 – 58 MiB |
-| **Caddy `v2.11.9`** (Go, keep-alive 調整済) | **49,821** | 0.98 / 5.47 ms | **42,681** | 1.26 / 4.89 ms | 49.0 MB | 69 – 70 MiB |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **78,220** | 0.422 / 7.252 ms | **98,825** | 0.469 / 3.356 ms | 1.5 MB (+libs) | 46.3–47.7 MiB (master + 10 workers) |
+| **Gymbag `v0.3.0`** (`protect off`, 純プロキシ) | **72,694** | 0.759 / 3.004 ms | **58,544** | 0.844 / 5.312 ms | 14.9 MB (静的) | 55.8–60.5 MiB |
+| **Gymbag `v0.3.0`** (`verify 3`, フル WAF 有効) | **60,271** | 0.869 / 4.261 ms | **51,299** | 0.912 / 6.689 ms | 14.9 MB (静的) | 53.0–58.3 MiB |
+| **Gymbag `v0.3.0`** (`verify 0`, Cookie 認証済) | **58,656** | 0.869 / 4.608 ms | **55,392** | 0.909 / 5.474 ms | 14.9 MB (静的) | 55.9–56.7 MiB |
+| **Caddy `v2.11.9`** (Go, keep-alive 調整済) | **51,433** | 0.909 / 5.773 ms | **37,648** | 1.330 / 6.928 ms | 49.0 MB | 67.3–71.9 MiB |
 
-生のスループットでは C 製の Nginx が上回りますが、Gymbag は WAF をインラインで動かしながら p99 レイテンシで Nginx を下回り（HTTP/1.1 で `2.86–3.04 ms` vs `9.11 ms`、HTTP/2 で `4.20–4.35 ms` vs `6.19 ms`）、Caddy に対しては HTTP/1.1 で `+41%`〜`+46%`、HTTP/2 で `+45%`〜`+50%` 高速、メモリは約 16–19% 少なく、バイナリサイズは 3.3 倍小さくなっています。`/.env` のような既知の攻撃プローブは TLS 終端エッジで **133,451 req/s**（p50 `0.35 ms`）で落とすため、アップストリームへ届きません。
+今回の測定では、`verify 3` のスループットは HTTP/1.1 で **60,271 req/s**、HTTP/2 で **51,299 req/s** となり、`protect off` と比べてそれぞれ 17%、12% 低下しました。`/.env` へのリクエストは **112,761 req/s**（p50 は 0.403 ms）で拒否され、上流には 1 件も届きませんでした。
 
 計測手法、`go test -bench` マイクロベンチマーク、検証に使用した設定ファイルは [ベンチマークとパフォーマンス](../docs/ja/guide/benchmarks.md) にまとめています。
 

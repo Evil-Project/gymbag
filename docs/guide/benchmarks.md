@@ -9,12 +9,14 @@ All runs ran on the same machine under identical settings, terminating TLS 1.3 w
 | Parameter | Value |
 | :--- | :--- |
 | **Hardware** | Apple M4 (10-core CPU, 16 GiB RAM) |
-| **OS / Runtime** | macOS 26.6.1 (`darwin/arm64`), Go `1.27.0` |
-| **Proxies Tested** | **Gymbag** `v0.2.0`, **Caddy** `v2.11.9`, **Nginx** `1.31.8` |
+| **OS / Runtime** | macOS 26.6.1 (`darwin/arm64`), Go `1.27.5` |
+| **Proxies Tested** | **Gymbag** `v0.3.0`, **Caddy** `v2.11.9`, **Nginx** `1.31.8` |
 | **Concurrency** | `64` concurrent workers (`8` multiplexed TCP connections for HTTP/2) |
 | **Window** | `2s` warmup + `8s` measured per scenario (one server running at a time) |
 | **Upstream Tuning** | All three configured with `1024` idle upstream keep-alive connections and access logs off (`access_log off` on Nginx, `level ERROR` on Caddy) |
-| **Direct Upstream Baseline** | `159,692 req/s` (HTTP/1.1 plaintext, `0.324 ms` p50, `1.661 ms` p99, `0` errors) |
+| **Direct Upstream Baseline** | `151,909 req/s` (HTTP/1.1 plaintext, `0.330 ms` p50, `1.954 ms` p99, `0` errors) |
+
+Each scenario ran once. RSS was sampled six seconds into the measurement window. For `verify 0`, the client sent a valid `waf_clearance` cookie signed with the server’s test secret.
 
 ## HTTPS Reverse Proxy Comparison (HTTP/1.1 Keep-Alive)
 
@@ -22,11 +24,11 @@ All runs ran on the same machine under identical settings, terminating TLS 1.3 w
 
 | Server & Mode | Throughput (RPS) | Avg Latency | p50 | p95 | p99 | RSS Memory | Errors |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.757 ms | 0.346 ms | 2.076 ms | 9.108 ms | 62.1 MiB | 0 |
-| **Gymbag `v0.2.0`** (`protect off`, pure proxy) | **72,775** | 0.879 ms | 0.771 ms | 1.829 ms | **2.863 ms** | 59.3 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 3`, full WAF active) | **70,052** | 0.913 ms | 0.790 ms | 1.923 ms | **3.040 ms** | 58.6 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 0`, cleared cookie) | **70,054** | 0.913 ms | 0.789 ms | 1.940 ms | **3.100 ms** | 58.0 MiB | 0 |
-| **Caddy `v2.11.9`** (Go, tuned keep-alive) | **49,821** | 1.285 ms | 0.983 ms | 3.434 ms | 5.471 ms | 70.2 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **78,220** | 0.817 ms | 0.422 ms | 2.634 ms | 7.252 ms | 47.7 MiB | 0 |
+| **Gymbag `v0.3.0`** (`protect off`, pure proxy) | **72,694** | 0.880 ms | 0.759 ms | 1.823 ms | 3.004 ms | 60.5 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 3`, full WAF active) | **60,271** | 1.061 ms | 0.869 ms | 2.341 ms | 4.261 ms | 58.3 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 0`, cleared cookie) | **58,656** | 1.090 ms | 0.869 ms | 2.492 ms | 4.608 ms | 55.9 MiB | 0 |
+| **Caddy `v2.11.9`** (Go, tuned keep-alive) | **51,433** | 1.244 ms | 0.909 ms | 3.435 ms | 5.773 ms | 71.9 MiB | 0 |
 
 ## HTTPS Reverse Proxy Comparison (HTTP/2)
 
@@ -34,11 +36,11 @@ All runs ran on the same machine under identical settings, terminating TLS 1.3 w
 
 | Server & Mode | Throughput (RPS) | Avg Latency | p50 | p95 | p99 | RSS Memory | Errors |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **95,531** | 0.670 ms | 0.394 ms | 1.799 ms | 6.194 ms | 65.0 MiB | 0 |
-| **Gymbag `v0.2.0`** (`protect off`, pure proxy) | **63,935** | 1.001 ms | 0.821 ms | 2.083 ms | **4.241 ms** | 55.4 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 0`, cleared cookie) | **62,994** | 1.016 ms | 0.836 ms | 2.166 ms | **4.203 ms** | 56.0 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 3`, full WAF active) | **62,088** | 1.031 ms | 0.843 ms | 2.198 ms | **4.348 ms** | 56.5 MiB | 0 |
-| **Caddy `v2.11.9`** (Go, tuned keep-alive) | **42,681** | 1.499 ms | 1.259 ms | 3.356 ms | 4.890 ms | 68.8 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **98,825** | 0.647 ms | 0.469 ms | 1.494 ms | 3.356 ms | 46.3 MiB | 0 |
+| **Gymbag `v0.3.0`** (`protect off`, pure proxy) | **58,544** | 1.092 ms | 0.844 ms | 2.459 ms | 5.312 ms | 55.8 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 0`, cleared cookie) | **55,392** | 1.155 ms | 0.909 ms | 2.643 ms | 5.474 ms | 56.7 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 3`, full WAF active) | **51,299** | 1.246 ms | 0.912 ms | 2.858 ms | 6.689 ms | 53.0 MiB | 0 |
+| **Caddy `v2.11.9`** (Go, tuned keep-alive) | **37,648** | 1.699 ms | 1.330 ms | 4.002 ms | 6.928 ms | 67.3 MiB | 0 |
 
 ## Edge WAF Blocking (`/.env` Probe)
 
@@ -46,22 +48,19 @@ Measuring blocked probes rejected at the Gymbag edge (`403 Forbidden`) with zero
 
 | Scenario | Throughput (RPS) | Avg Latency | p50 | p95 | p99 | Bandwidth | Errors |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Gymbag Edge Block (`/.env`, HTTPS / HTTP/1.1)** | **133,451** | 0.479 ms | 0.352 ms | 1.276 ms | 2.772 ms | 369.7 MiB/s | 0 |
+| **Gymbag Edge Block (`/.env`, HTTPS / HTTP/1.1)** | **112,761** | 0.567 ms | 0.403 ms | 1.537 ms | 3.384 ms | 295.2 MiB/s | 0 |
 
 ## Binary Size & Memory Footprint
 
 | Server | Executable Size | External Runtime Deps | Steady-State RSS (Under Load) |
 | :--- | ---: | :--- | ---: |
-| **Gymbag `v0.2.0`** | **14.7 MB** (static, embedded UI & assets) | None (`CGO_ENABLED=0`) | 55 – 59 MiB |
-| **Caddy `v2.11.9`** | 49.0 MB | None | 69 – 70 MiB |
-| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4, PCRE2, libc | 62 – 65 MiB (master + 10 workers) |
+| **Gymbag `v0.3.0`** | **14.9 MB** (static, embedded UI & assets) | None (`CGO_ENABLED=0`) | 53.0–60.5 MiB |
+| **Caddy `v2.11.9`** | 49.0 MB | None | 67.3–71.9 MiB |
+| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4, PCRE2, libc | 46.3–47.7 MiB (master + 10 workers) |
 
 ## Summary
 
-1. **vs Caddy**: Gymbag is roughly **41–46% faster on HTTP/1.1** (`70.1k–72.8k` vs `49.8k` RPS) and **45–50% faster on HTTP/2** (`62.1k–63.9k` vs `42.7k` RPS), with ~16–19% lower memory and a 3.3x smaller binary while running the WAF.
-2. **vs Nginx**: Nginx in C still holds the raw throughput lead (`84.5k` / `95.5k` RPS). Gymbag reaches **83–86% of Nginx's HTTP/1.1 throughput** with lower tail p99 latency (`2.86–3.04 ms` vs `9.11 ms` on HTTP/1.1; `4.20–4.35 ms` vs `6.19 ms` on HTTP/2) and lower total RSS (`55–59 MiB` vs `62–65 MiB` across Nginx's 10 worker processes) while terminating ACME, WAF, and threat feeds in one binary.
-3. **WAF overhead**: `verify 3` (canonical/case-insensitive path matching, shape checks, default rules, sharded `/64` rate limiting, and AI/suspicion DFA matching) adds only ~3–4% throughput overhead compared to `protect off` (`70.1k` vs `72.8k` RPS on HTTP/1.1).
-4. **Edge drops**: Probes like `/.env` and `/wp-admin` are rejected at **133,451 req/s** over TLS before touching your backend.
+With `verify 3`, Gymbag handled **60,271 req/s** over HTTP/1.1 and **51,299 req/s** over HTTP/2. That was 17% and 12% below `protect off` in this run. Gymbag rejected `/.env` requests at **112,761 req/s** (0.403 ms p50). The upstream received none.
 
 ## WAF Microbenchmarks (`go test -bench`)
 
@@ -71,14 +70,14 @@ Run the WAF engine benchmarks locally with:
 go test -bench=BenchmarkEngineDecideHTTP -benchmem ./internal/waf
 ```
 
-Measured on Apple M4 (`darwin/arm64`, Go `1.27.0`):
+Measured on Apple M4 (`darwin/arm64`, Go `1.27.5`):
 
 | Benchmark | Time / Request | Bytes / Op | Allocs / Op |
 | :--- | ---: | ---: | ---: |
-| `ProtectOff` (shape check + ACME bypass) | **142.4 ns/op** | 288 B/op | 1 alloc/op |
-| `Verify3_BlockDotEnv` (default block rule hit) | **166.9 ns/op** | 336 B/op | 2 allocs/op |
-| `Verify0_ClearedCookie` (cached HMAC clearance) | **1,039 ns/op** | 368 B/op | 3 allocs/op |
-| `Verify3_BrowserPassThrough` (full inspection + DFA) | **1,724 ns/op** | 368 B/op | 3 allocs/op |
+| `ProtectOff` (shape check + ACME bypass) | **144.1 ns/op** | 288 B/op | 1 alloc/op |
+| `Verify3_BlockDotEnv` (default block rule hit) | **191.2 ns/op** | 336 B/op | 2 allocs/op |
+| `Verify0_ClearedCookie` (cached HMAC clearance) | **1,104 ns/op** | 368 B/op | 3 allocs/op |
+| `Verify3_BrowserPassThrough` (full inspection + DFA) | **1,837 ns/op** | 368 B/op | 3 allocs/op |
 
 ## What Keeps the Hot Path Small
 
@@ -95,6 +94,7 @@ Measured on Apple M4 (`darwin/arm64`, Go `1.27.0`):
 ```caddyfile [Gymbag (verify 3)]
 {
     bind 127.0.0.1
+    admin off
     http_port 19081
     https_port 19446
     tls bench-cert.pem bench-key.pem

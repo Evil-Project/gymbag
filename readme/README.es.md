@@ -518,7 +518,7 @@ El orden de precedencia es **archivo de configuración -> `.env` / variables de 
 | `GYMBAG_MC_JVM_ARGS` / `GYMBAG_MC_WORK_DIR` / `GYMBAG_MC_AUTO_RESTART` | Flags JVM separados por espacios, directorio de trabajo de Minecraft y reinicio automático ante caídas (`true`/`false`, por defecto `true`) |
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Nivel de verificación Minecraft (`0`–`3` u `off`) e interruptor de protección (`on`/`off`) |
 | `GYMBAG_MASCOT` | Archivo, directorio o URL `http(s)://` de mascota personalizada (anulaciones por estado: `GYMBAG_MASCOT_PENSIVE`, `GYMBAG_MASCOT_HAPPY`, `GYMBAG_MASCOT_REJECT`) |
-| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` | URL de Redis (`redis://` o `rediss://`), secreto HMAC y dirección de escucha de la Admin API (p. ej. `127.0.0.1:2019` u `off`) |
+| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` / `GYMBAG_ADMIN_TOKEN` | URL de Redis (`redis://` o `rediss://`), secreto HMAC (mínimo 16 caracteres), dirección de escucha de la Admin API (p. ej. `127.0.0.1:2019` u `off`) y token Bearer de la Admin API (mínimo 16 caracteres, por defecto `<cert_dir>/admin_token`) |
 
 ### APIs REST
 
@@ -536,7 +536,7 @@ El orden de precedencia es **archivo de configuración -> `.env` / variables de 
 
 **Admin API local (`admin 127.0.0.1:2019` o `--admin`):**
 
-Mantén la Admin API enlazada a loopback (`127.0.0.1:2019`) o a una interfaz privada: no exige token de autenticación y modifica en vivo el enrutamiento y el estado del firewall. Las peticiones con una cabecera `Host` u `Origin` ajena se rechazan (`403 Forbidden`) para bloquear ataques de DNS rebinding y CSRF desde el navegador.
+Cada petición requiere `Authorization: Bearer <token>`. Configura `admin_token` o `GYMBAG_ADMIN_TOKEN`. Si no lo haces, Gymbag genera un token aleatorio en `<cert_dir>/admin_token` (`0600`). `gymbag console` lo lee automáticamente con la configuración del servidor. Para el servicio empaquetado, usa `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`. Mantén la API en loopback (`127.0.0.1:2019`) porque modifica rutas y reglas del firewall por HTTP sin cifrar. La API devuelve `403 Forbidden` si el nombre de `Host` no es `localhost` ni el configurado en `admin`, o si `Origin` no coincide con `Host`.
 
 | Método | Ruta | Descripción |
 | :--- | :--- | :--- |
@@ -551,17 +551,17 @@ Mantén la Admin API enlazada a loopback (`127.0.0.1:2019`) o a una interfaz pri
 
 ## Benchmarks frente a Caddy y Nginx
 
-Medido en Apple M4 (10 núcleos, macOS 26.6.1, Go `1.27.0`), TLS 1.3 con el mismo certificado ECDSA P-256, 64 workers concurrentes, cuerpo de respuesta de `1 KiB`, `1024` conexiones keep-alive al upstream y `0` errores:
+Medido en Apple M4 (10 núcleos, macOS 26.6.1, Go `1.27.5`), TLS 1.3 con el mismo certificado ECDSA P-256, 64 workers concurrentes, cuerpo de respuesta de `1 KiB`, `1024` conexiones keep-alive al upstream y `0` errores:
 
 | Servidor y modo | HTTP/1.1 TLS (RPS) | H1 p50 / p99 | HTTP/2 TLS (RPS) | H2 p50 / p99 | Tamaño binario | RSS (bajo carga) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.35 / 9.11 ms | **95,531** | 0.39 / 6.19 ms | 1.5 MB (+libs) | 62 – 65 MiB (master + 10 workers) |
-| **Gymbag `v0.2.0`** (`protect off`, proxy puro) | **72,775** | 0.77 / **2.86 ms** | **63,935** | 0.82 / **4.24 ms** | 14.7 MB (estático) | 55 – 59 MiB |
-| **Gymbag `v0.2.0`** (`verify 3`, WAF completo activo) | **70,052** | 0.79 / **3.04 ms** | **62,088** | 0.84 / **4.35 ms** | 14.7 MB (estático) | 57 – 59 MiB |
-| **Gymbag `v0.2.0`** (`verify 0`, cookie válida) | **70,054** | 0.79 / **3.10 ms** | **62,994** | 0.84 / **4.20 ms** | 14.7 MB (estático) | 56 – 58 MiB |
-| **Caddy `v2.11.9`** (Go, keep-alive ajustado) | **49,821** | 0.98 / 5.47 ms | **42,681** | 1.26 / 4.89 ms | 49.0 MB | 69 – 70 MiB |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **78,220** | 0.422 / 7.252 ms | **98,825** | 0.469 / 3.356 ms | 1.5 MB (+libs) | 46.3–47.7 MiB (master + 10 workers) |
+| **Gymbag `v0.3.0`** (`protect off`, proxy puro) | **72,694** | 0.759 / 3.004 ms | **58,544** | 0.844 / 5.312 ms | 14.9 MB (estático) | 55.8–60.5 MiB |
+| **Gymbag `v0.3.0`** (`verify 3`, WAF completo activo) | **60,271** | 0.869 / 4.261 ms | **51,299** | 0.912 / 6.689 ms | 14.9 MB (estático) | 53.0–58.3 MiB |
+| **Gymbag `v0.3.0`** (`verify 0`, cookie válida) | **58,656** | 0.869 / 4.608 ms | **55,392** | 0.909 / 5.474 ms | 14.9 MB (estático) | 55.9–56.7 MiB |
+| **Caddy `v2.11.9`** (Go, keep-alive ajustado) | **51,433** | 0.909 / 5.773 ms | **37,648** | 1.330 / 6.928 ms | 49.0 MB | 67.3–71.9 MiB |
 
-Nginx en C sigue siendo más rápido en caudal bruto, aunque Gymbag mantiene menor latencia p99 (`2.86–3.04 ms` frente a `9.11 ms` en HTTP/1.1; `4.20–4.35 ms` frente a `6.19 ms` en HTTP/2) con el WAF ejecutándose en línea, y supera a Caddy (`+41%` a `+46%` en HTTP/1.1, `+45%` a `+50%` en HTTP/2) con alrededor de un 16–19% menos de memoria y un binario 3.3 veces más pequeño. Sondeos de exploits conocidos como `/.env` se descartan en el borde sobre TLS a **133,451 req/s** (`0.35 ms` p50) sin llegar al upstream.
+Con `verify 3`, Gymbag procesó **60,271 req/s** en HTTP/1.1 y **51,299 req/s** en HTTP/2, un 17% y un 12% menos que con `protect off` en esta prueba. Rechazó las solicitudes a `/.env` a **112,761 req/s** (p50 de 0.403 ms). Ninguna llegó al servidor de origen.
 
 La metodología, los microbenchmarks `go test -bench` y las configuraciones exactas están en [Benchmarks y rendimiento](../docs/es/guide/benchmarks.md).
 

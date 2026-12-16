@@ -9,12 +9,14 @@
 | 項目 | 値 |
 | :--- | :--- |
 | **ハードウェア** | Apple M4 (10 コア CPU, 16 GiB RAM) |
-| **OS / ランタイム** | macOS 26.6.1 (`darwin/arm64`), Go `1.27.0` |
-| **比較対象プロキシ** | **Gymbag** `v0.2.0`、**Caddy** `v2.11.9`、**Nginx** `1.31.8` |
+| **OS / ランタイム** | macOS 26.6.1 (`darwin/arm64`), Go `1.27.5` |
+| **比較対象プロキシ** | **Gymbag** `v0.3.0`、**Caddy** `v2.11.9`、**Nginx** `1.31.8` |
 | **同時実行数** | `64` 並列ワーカー（HTTP/2 は `8` 本の多重化 TCP 接続） |
 | **計測時間** | 各シナリオ `2s` ウォームアップ + `8s` 本計測（1 サーバーずつ単独起動） |
 | **アップストリーム調整** | 3 製品ともアイドルアップストリーム keep-alive を `1024` に設定し、アクセスログを無効化（Nginx は `access_log off`、Caddy は `level ERROR`） |
-| **アップストリーム直結基準** | `159,692 req/s`（平文 HTTP/1.1、`0.324 ms` p50、`1.661 ms` p99、`0` エラー） |
+| **アップストリーム直結基準** | `151,909 req/s`（平文 HTTP/1.1、`0.330 ms` p50、`1.954 ms` p99、`0` エラー） |
+
+各シナリオを 1 回実行し、計測開始から 6 秒後に RSS を記録しました。`verify 0` では、サーバーのテスト用秘密鍵で署名した有効な `waf_clearance` Cookie を送信しました。
 
 ## HTTPS リバースプロキシ比較（HTTP/1.1 Keep-Alive）
 
@@ -22,11 +24,11 @@
 
 | サーバー＆モード | スループット (RPS) | 平均レイテンシ | p50 | p95 | p99 | RSS メモリ | エラー |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.757 ms | 0.346 ms | 2.076 ms | 9.108 ms | 62.1 MiB | 0 |
-| **Gymbag `v0.2.0`** (`protect off`, 純プロキシ) | **72,775** | 0.879 ms | 0.771 ms | 1.829 ms | **2.863 ms** | 59.3 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 3`, フル WAF 有効) | **70,052** | 0.913 ms | 0.790 ms | 1.923 ms | **3.040 ms** | 58.6 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 0`, Cookie 認証済) | **70,054** | 0.913 ms | 0.789 ms | 1.940 ms | **3.100 ms** | 58.0 MiB | 0 |
-| **Caddy `v2.11.9`** (Go, keep-alive 調整済) | **49,821** | 1.285 ms | 0.983 ms | 3.434 ms | 5.471 ms | 70.2 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **78,220** | 0.817 ms | 0.422 ms | 2.634 ms | 7.252 ms | 47.7 MiB | 0 |
+| **Gymbag `v0.3.0`** (`protect off`, 純プロキシ) | **72,694** | 0.880 ms | 0.759 ms | 1.823 ms | 3.004 ms | 60.5 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 3`, フル WAF 有効) | **60,271** | 1.061 ms | 0.869 ms | 2.341 ms | 4.261 ms | 58.3 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 0`, Cookie 認証済) | **58,656** | 1.090 ms | 0.869 ms | 2.492 ms | 4.608 ms | 55.9 MiB | 0 |
+| **Caddy `v2.11.9`** (Go, keep-alive 調整済) | **51,433** | 1.244 ms | 0.909 ms | 3.435 ms | 5.773 ms | 71.9 MiB | 0 |
 
 ## HTTPS リバースプロキシ比較（HTTP/2）
 
@@ -34,11 +36,11 @@
 
 | サーバー＆モード | スループット (RPS) | 平均レイテンシ | p50 | p95 | p99 | RSS メモリ | エラー |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **95,531** | 0.670 ms | 0.394 ms | 1.799 ms | 6.194 ms | 65.0 MiB | 0 |
-| **Gymbag `v0.2.0`** (`protect off`, 純プロキシ) | **63,935** | 1.001 ms | 0.821 ms | 2.083 ms | **4.241 ms** | 55.4 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 0`, Cookie 認証済) | **62,994** | 1.016 ms | 0.836 ms | 2.166 ms | **4.203 ms** | 56.0 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 3`, フル WAF 有効) | **62,088** | 1.031 ms | 0.843 ms | 2.198 ms | **4.348 ms** | 56.5 MiB | 0 |
-| **Caddy `v2.11.9`** (Go, keep-alive 調整済) | **42,681** | 1.499 ms | 1.259 ms | 3.356 ms | 4.890 ms | 68.8 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **98,825** | 0.647 ms | 0.469 ms | 1.494 ms | 3.356 ms | 46.3 MiB | 0 |
+| **Gymbag `v0.3.0`** (`protect off`, 純プロキシ) | **58,544** | 1.092 ms | 0.844 ms | 2.459 ms | 5.312 ms | 55.8 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 0`, Cookie 認証済) | **55,392** | 1.155 ms | 0.909 ms | 2.643 ms | 5.474 ms | 56.7 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 3`, フル WAF 有効) | **51,299** | 1.246 ms | 0.912 ms | 2.858 ms | 6.689 ms | 53.0 MiB | 0 |
+| **Caddy `v2.11.9`** (Go, keep-alive 調整済) | **37,648** | 1.699 ms | 1.330 ms | 4.002 ms | 6.928 ms | 67.3 MiB | 0 |
 
 ## エッジ WAF ブロック性能（`/.env` プローブ）
 
@@ -46,22 +48,19 @@
 
 | シナリオ | スループット (RPS) | 平均レイテンシ | p50 | p95 | p99 | 帯域幅 | エラー |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Gymbag エッジブロック (`/.env`, HTTPS / HTTP/1.1)** | **133,451** | 0.479 ms | 0.352 ms | 1.276 ms | 2.772 ms | 369.7 MiB/s | 0 |
+| **Gymbag エッジブロック (`/.env`, HTTPS / HTTP/1.1)** | **112,761** | 0.567 ms | 0.403 ms | 1.537 ms | 3.384 ms | 295.2 MiB/s | 0 |
 
 ## バイナリサイズとメモリ使用量
 
 | サーバー | 実行ファイルサイズ | 外部ランタイム依存 | 定常時 RSS（負荷時） |
 | :--- | ---: | :--- | ---: |
-| **Gymbag `v0.2.0`** | **14.7 MB**（UI・アセット埋め込み済み静的バイナリ） | なし (`CGO_ENABLED=0`) | 55 – 59 MiB |
-| **Caddy `v2.11.9`** | 49.0 MB | なし | 69 – 70 MiB |
-| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4, PCRE2, libc | 62 – 65 MiB（master + 10 workers） |
+| **Gymbag `v0.3.0`** | **14.9 MB**（UI・アセット埋め込み済み静的バイナリ） | なし (`CGO_ENABLED=0`) | 53.0–60.5 MiB |
+| **Caddy `v2.11.9`** | 49.0 MB | なし | 67.3–71.9 MiB |
+| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4, PCRE2, libc | 46.3–47.7 MiB（master + 10 workers） |
 
 ## まとめ
 
-1. **Caddy との比較**: WAF を動かした状態で、Gymbag は Caddy より **HTTP/1.1 で約 41–46% 高速**（`70.1k–72.8k` vs `49.8k` RPS）、**HTTP/2 で 45–50% 高速**（`62.1k–63.9k` vs `42.7k` RPS）で、メモリは約 16–19% 少なく、バイナリサイズも 3.3 倍コンパクトです。
-2. **Nginx との比較**: 生のスループット（`84.5k` / `95.5k` RPS）では C 製の Nginx がリードしていますが、Gymbag は ACME・WAF・脅威フィードを単一バイナリで終端しながら **Nginx の HTTP/1.1 スループットの 83–86%** に達し、テール p99 レイテンシ（HTTP/1.1 で `2.86–3.04 ms` vs `9.11 ms`、HTTP/2 で `4.20–4.35 ms` vs `6.19 ms`）および合計 RSS（`55–59 MiB` vs Nginx の 10 ワーカー合計 `62–65 MiB`）で Nginx を下回っています。
-3. **WAF オーバーヘッド**: `verify 3`（正規化・大文字小文字不問のパスマッチング、形式検証、デフォルトルール、`/64` シャード化レート制限、AI/不審トラフィック用 DFA マッチング）は、`protect off` と比較して HTTP/1.1 で約 3–4% のスループットオーバーヘッドに収まります（`70.1k` vs `72.8k` RPS）。
-4. **エッジでの遮断**: `/.env` や `/wp-admin` へのプローブは、バックエンドへ触れる前に TLS 終端エッジで **133,451 req/s** でドロップします。
+今回の測定では、`verify 3` のスループットは HTTP/1.1 で **60,271 req/s**、HTTP/2 で **51,299 req/s** となり、`protect off` と比べてそれぞれ 17%、12% 低下しました。`/.env` へのリクエストは **112,761 req/s**（p50 は 0.403 ms）で拒否され、上流には 1 件も届きませんでした。
 
 ## WAF マイクロベンチマーク（`go test -bench`）
 
@@ -71,14 +70,14 @@
 go test -bench=BenchmarkEngineDecideHTTP -benchmem ./internal/waf
 ```
 
-Apple M4（`darwin/arm64`、Go `1.27.0`）での計測結果:
+Apple M4（`darwin/arm64`、Go `1.27.5`）での計測結果:
 
 | ベンチマーク | 時間 / リクエスト | バイト / Op | アロケーション / Op |
 | :--- | ---: | ---: | ---: |
-| `ProtectOff`（形式チェック + ACME バイパス） | **142.4 ns/op** | 288 B/op | 1 alloc/op |
-| `Verify3_BlockDotEnv`（デフォルトブロックルール一致） | **166.9 ns/op** | 336 B/op | 2 allocs/op |
-| `Verify0_ClearedCookie`（キャッシュ済み HMAC クリアランス） | **1,039 ns/op** | 368 B/op | 3 allocs/op |
-| `Verify3_BrowserPassThrough`（全検査 + DFA） | **1,724 ns/op** | 368 B/op | 3 allocs/op |
+| `ProtectOff`（形式チェック + ACME バイパス） | **144.1 ns/op** | 288 B/op | 1 alloc/op |
+| `Verify3_BlockDotEnv`（デフォルトブロックルール一致） | **191.2 ns/op** | 336 B/op | 2 allocs/op |
+| `Verify0_ClearedCookie`（キャッシュ済み HMAC クリアランス） | **1,104 ns/op** | 368 B/op | 3 allocs/op |
+| `Verify3_BrowserPassThrough`（全検査 + DFA） | **1,837 ns/op** | 368 B/op | 3 allocs/op |
 
 ## ホットパスを小さく保つ工夫
 
@@ -95,6 +94,7 @@ Apple M4（`darwin/arm64`、Go `1.27.0`）での計測結果:
 ```caddyfile [Gymbag (verify 3)]
 {
     bind 127.0.0.1
+    admin off
     http_port 19081
     https_port 19446
     tls bench-cert.pem bench-key.pem

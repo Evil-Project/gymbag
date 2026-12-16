@@ -9,12 +9,14 @@
 | 参数 | 配置 |
 | :--- | :--- |
 | **硬件** | Apple M4（10 核 CPU，16 GiB 内存） |
-| **系统 / 运行时** | macOS 26.6.1（`darwin/arm64`），Go `1.27.0` |
-| **参测代理** | **Gymbag** `v0.2.0`、**Caddy** `v2.11.9`、**Nginx** `1.31.8` |
+| **系统 / 运行时** | macOS 26.6.1（`darwin/arm64`），Go `1.27.5` |
+| **参测代理** | **Gymbag** `v0.3.0`、**Caddy** `v2.11.9`、**Nginx** `1.31.8` |
 | **并发** | `64` 个并发协程（HTTP/2 使用 `8` 条多路复用 TCP 连接） |
 | **测试窗口** | 每个场景 `2s` 预热 + `8s` 正式采集（同一时间仅运行一个服务） |
 | **上游连接池调优** | 三款代理均设为 `1024` 个空闲上游长连接并关闭访问日志（Nginx `access_log off`，Caddy `level ERROR`） |
-| **直连上游基准** | `159,692 req/s`（明文 HTTP/1.1，`0.324 ms` p50，`1.661 ms` p99，`0` 错误） |
+| **直连上游基准** | `151,909 req/s`（明文 HTTP/1.1，`0.330 ms` p50，`1.954 ms` p99，`0` 错误） |
+
+每个场景运行一次，在测量开始 6 秒后记录 RSS。测试 `verify 0` 时，客户端发送了使用服务器测试密钥签名的有效 `waf_clearance` Cookie。
 
 ## HTTPS 反向代理对比（HTTP/1.1 长连接）
 
@@ -22,11 +24,11 @@
 
 | 服务与模式 | 吞吐量 (RPS) | 平均延迟 | p50 | p95 | p99 | RSS 内存 | 错误数 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **84,498** | 0.757 ms | 0.346 ms | 2.076 ms | 9.108 ms | 62.1 MiB | 0 |
-| **Gymbag `v0.2.0`** (`protect off`，纯代理) | **72,775** | 0.879 ms | 0.771 ms | 1.829 ms | **2.863 ms** | 59.3 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 3`，全量 WAF 开启) | **70,052** | 0.913 ms | 0.790 ms | 1.923 ms | **3.040 ms** | 58.6 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 0`，已放行 Cookie) | **70,054** | 0.913 ms | 0.789 ms | 1.940 ms | **3.100 ms** | 58.0 MiB | 0 |
-| **Caddy `v2.11.9`** (Go，keep-alive 调优) | **49,821** | 1.285 ms | 0.983 ms | 3.434 ms | 5.471 ms | 70.2 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **78,220** | 0.817 ms | 0.422 ms | 2.634 ms | 7.252 ms | 47.7 MiB | 0 |
+| **Gymbag `v0.3.0`** (`protect off`，纯代理) | **72,694** | 0.880 ms | 0.759 ms | 1.823 ms | 3.004 ms | 60.5 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 3`，全量 WAF 开启) | **60,271** | 1.061 ms | 0.869 ms | 2.341 ms | 4.261 ms | 58.3 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 0`，已放行 Cookie) | **58,656** | 1.090 ms | 0.869 ms | 2.492 ms | 4.608 ms | 55.9 MiB | 0 |
+| **Caddy `v2.11.9`** (Go，keep-alive 调优) | **51,433** | 1.244 ms | 0.909 ms | 3.435 ms | 5.773 ms | 71.9 MiB | 0 |
 
 ## HTTPS 反向代理对比（HTTP/2）
 
@@ -34,11 +36,11 @@
 
 | 服务与模式 | 吞吐量 (RPS) | 平均延迟 | p50 | p95 | p99 | RSS 内存 | 错误数 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`** (C, `worker_processes auto`) | **95,531** | 0.670 ms | 0.394 ms | 1.799 ms | 6.194 ms | 65.0 MiB | 0 |
-| **Gymbag `v0.2.0`** (`protect off`，纯代理) | **63,935** | 1.001 ms | 0.821 ms | 2.083 ms | **4.241 ms** | 55.4 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 0`，已放行 Cookie) | **62,994** | 1.016 ms | 0.836 ms | 2.166 ms | **4.203 ms** | 56.0 MiB | 0 |
-| **Gymbag `v0.2.0`** (`verify 3`，全量 WAF 开启) | **62,088** | 1.031 ms | 0.843 ms | 2.198 ms | **4.348 ms** | 56.5 MiB | 0 |
-| **Caddy `v2.11.9`** (Go，keep-alive 调优) | **42,681** | 1.499 ms | 1.259 ms | 3.356 ms | 4.890 ms | 68.8 MiB | 0 |
+| **Nginx `1.31.8`** (C, `worker_processes auto`) | **98,825** | 0.647 ms | 0.469 ms | 1.494 ms | 3.356 ms | 46.3 MiB | 0 |
+| **Gymbag `v0.3.0`** (`protect off`，纯代理) | **58,544** | 1.092 ms | 0.844 ms | 2.459 ms | 5.312 ms | 55.8 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 0`，已放行 Cookie) | **55,392** | 1.155 ms | 0.909 ms | 2.643 ms | 5.474 ms | 56.7 MiB | 0 |
+| **Gymbag `v0.3.0`** (`verify 3`，全量 WAF 开启) | **51,299** | 1.246 ms | 0.912 ms | 2.858 ms | 6.689 ms | 53.0 MiB | 0 |
+| **Caddy `v2.11.9`** (Go，keep-alive 调优) | **37,648** | 1.699 ms | 1.330 ms | 4.002 ms | 6.928 ms | 67.3 MiB | 0 |
 
 ## 边缘 WAF 拦截（`/.env` 探测）
 
@@ -46,22 +48,19 @@
 
 | 场景 | 吞吐量 (RPS) | 平均延迟 | p50 | p95 | p99 | 带宽 | 错误数 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Gymbag 边缘拦截（`/.env`, HTTPS / HTTP/1.1）** | **133,451** | 0.479 ms | 0.352 ms | 1.276 ms | 2.772 ms | 369.7 MiB/s | 0 |
+| **Gymbag 边缘拦截（`/.env`, HTTPS / HTTP/1.1）** | **112,761** | 0.567 ms | 0.403 ms | 1.537 ms | 3.384 ms | 295.2 MiB/s | 0 |
 
 ## 二进制体积与内存占用
 
 | 服务 | 可执行文件体积 | 外部运行时依赖 | 稳态 RSS 内存（负载下） |
 | :--- | ---: | :--- | ---: |
-| **Gymbag `v0.2.0`** | **14.7 MB**（静态编译，含内嵌 UI 与图片） | 无（`CGO_ENABLED=0`） | 55 – 59 MiB |
-| **Caddy `v2.11.9`** | 49.0 MB | 无 | 69 – 70 MiB |
-| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4、PCRE2、libc | 62 – 65 MiB（master + 10 个 worker） |
+| **Gymbag `v0.3.0`** | **14.9 MB**（静态编译，含内嵌 UI 与图片） | 无（`CGO_ENABLED=0`） | 53.0–60.5 MiB |
+| **Caddy `v2.11.9`** | 49.0 MB | 无 | 67.3–71.9 MiB |
+| **Nginx `1.31.8`** | 1.5 MB | OpenSSL 4、PCRE2、libc | 46.3–47.7 MiB（master + 10 个 worker） |
 
 ## 结论
 
-1. **对比 Caddy**：在开启 WAF 的状态下，Gymbag 在 HTTP/1.1 上快约 **41–46%**（`70.1k–72.8k` vs `49.8k` RPS），在 HTTP/2 上快 **45–50%**（`62.1k–63.9k` vs `42.7k` RPS），同时内存少约 16–19%，二进制小 3.3 倍。
-2. **对比 Nginx**：C 语言编写的 Nginx 仍保有最高原始吞吐（`84.5k` / `95.5k` RPS）。Gymbag 跑到了 **Nginx HTTP/1.1 吞吐的 83–86%**，且长尾 p99 延迟更低（HTTP/1.1 为 `2.86–3.04 ms` vs `9.11 ms`；HTTP/2 为 `4.20–4.35 ms` vs `6.19 ms`），总 RSS 内存也更低（`55–59 MiB` vs Nginx 10 个 worker 进程的 `62–65 MiB`），同时在同一个二进制里承担 ACME、WAF 和威胁情报检查。
-3. **WAF 开销**：`verify 3`（规范化/大小写不敏感路径匹配、请求格式检查、默认拦截规则、分片 `/64` 限流以及 AI/可疑流量 DFA 匹配）相比 `protect off` 仅增加约 3–4% 的吞吐开销（HTTP/1.1 为 `70.1k` vs `72.8k` RPS）。
-4. **边缘拦截**：`/.env`、`/wp-admin` 等探测请求在 TLS 边缘即可达到 **133,451 req/s** 丢弃速率，不会到达业务后端。
+本次测试中，`verify 3` 在 HTTP/1.1 和 HTTP/2 下的吞吐量分别为 **60,271 req/s** 和 **51,299 req/s**，比 `protect off` 分别低 17% 和 12%。Gymbag 以 **112,761 req/s** 的速率拦截 `/.env` 请求（p50 为 0.403 ms），上游未收到任何此类请求。
 
 ## WAF 微基准测试（`go test -bench`）
 
@@ -71,14 +70,14 @@
 go test -bench=BenchmarkEngineDecideHTTP -benchmem ./internal/waf
 ```
 
-Apple M4（`darwin/arm64`，Go `1.27.0`）实测结果：
+Apple M4（`darwin/arm64`，Go `1.27.5`）实测结果：
 
 | 基准项 | 耗时 / 请求 | 内存 / 次 | 分配次数 / 次 |
 | :--- | ---: | ---: | ---: |
-| `ProtectOff`（格式检查 + ACME 放行） | **142.4 ns/op** | 288 B/op | 1 alloc/op |
-| `Verify3_BlockDotEnv`（命中默认拦截规则） | **166.9 ns/op** | 336 B/op | 2 allocs/op |
-| `Verify0_ClearedCookie`（命中分片 HMAC 缓存） | **1,039 ns/op** | 368 B/op | 3 allocs/op |
-| `Verify3_BrowserPassThrough`（完整检查 + DFA） | **1,724 ns/op** | 368 B/op | 3 allocs/op |
+| `ProtectOff`（格式检查 + ACME 放行） | **144.1 ns/op** | 288 B/op | 1 alloc/op |
+| `Verify3_BlockDotEnv`（命中默认拦截规则） | **191.2 ns/op** | 336 B/op | 2 allocs/op |
+| `Verify0_ClearedCookie`（命中分片 HMAC 缓存） | **1,104 ns/op** | 368 B/op | 3 allocs/op |
+| `Verify3_BrowserPassThrough`（完整检查 + DFA） | **1,837 ns/op** | 368 B/op | 3 allocs/op |
 
 ## 热路径保持精简的设计
 
@@ -95,6 +94,7 @@ Apple M4（`darwin/arm64`，Go `1.27.0`）实测结果：
 ```caddyfile [Gymbag (verify 3)]
 {
     bind 127.0.0.1
+    admin off
     http_port 19081
     https_port 19446
     tls bench-cert.pem bench-key.pem

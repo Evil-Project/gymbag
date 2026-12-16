@@ -521,7 +521,7 @@ podman run -d \
 | `GYMBAG_MC_VERIFY_LEVEL` / `GYMBAG_MC_PROTECT` | Minecraft 驗證等級（`0`–`3` 或 `off`）與防護開關（`on`/`off`） |
 | `GYMBAG_AUTHELIA_URL` / `GYMBAG_AUTHELIA_PORTAL_URL` | 啟用全域 Authelia 前置驗證（`http://127.0.0.1:9091`）與選用的瀏覽器登入重導向 URL（`GYMBAG_AUTHELIA_URI`、`GYMBAG_AUTHELIA_COPY_HEADERS`、`GYMBAG_AUTHELIA_TIMEOUT`、`GYMBAG_AUTHELIA_INSECURE_TLS`、`GYMBAG_AUTHELIA_DOMAINS`、`GYMBAG_FORWARD_AUTH_URL`） |
 | `GYMBAG_MASCOT` | 自訂吉祥物檔案、目錄或 `http(s)://` URL（`GYMBAG_MASCOT_PENSIVE`、`GYMBAG_MASCOT_HAPPY`、`GYMBAG_MASCOT_REJECT` 可個別覆蓋各狀態圖片） |
-| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` | Redis URL（`redis://` 或 `rediss://`）、HMAC 密鑰與管理 API 監聽位址（例如 `127.0.0.1:2019` 或 `off`） |
+| `GYMBAG_REDIS_URL` / `GYMBAG_SECRET` / `GYMBAG_ADMIN` / `GYMBAG_ADMIN_TOKEN` | Redis URL（`redis://` 或 `rediss://`）、HMAC 密鑰（至少 16 個字元）與管理 API 監聽位址（例如 `127.0.0.1:2019` 或 `off`）、管理 API Bearer 權杖（至少 16 個字元，預設存放於 `<cert_dir>/admin_token`） |
 
 ### REST API
 
@@ -539,7 +539,7 @@ podman run -d \
 
 **本機管理 API（`admin 127.0.0.1:2019` 或 `--admin`）：**
 
-請務必將管理 API 綁定在 loopback（`127.0.0.1:2019`）或私有介面上——它不需要驗證 Token，且會即時修改執行中的路由與防火牆狀態。帶有外部來源 `Host` 或 `Origin` 標頭的請求將會被拒絕（`403 Forbidden`），以防範 DNS rebinding 與瀏覽器 CSRF 攻擊。
+每個請求都必須帶有 `Authorization: Bearer <token>`。若未設定 `admin_token` 或 `GYMBAG_ADMIN_TOKEN`，Gymbag 會產生隨機權杖並寫入 `<cert_dir>/admin_token`（權限 `0600`）。使用與伺服器相同的設定時，`gymbag console` 會自動讀取權杖。若透過套件安裝服務，請執行 `sudo gymbag console --token-file /var/lib/gymbag/certs/admin_token`。管理 API 可透過明文 HTTP 修改即時路由與防火牆狀態，請將其綁定至回送位址（`127.0.0.1:2019`）。若 `Host` 中的主機名稱既非 `localhost` 也非 `admin` 設定的主機名稱，或 `Origin` 與 `Host` 不符，請求將遭拒（`403 Forbidden`）。
 
 | 方法 | 路徑 | 說明 |
 | :--- | :--- | :--- |
@@ -555,17 +555,17 @@ podman run -d \
 
 ## 與 Caddy、Nginx 的效能基準測試
 
-測試環境為 Apple M4（10 核心、macOS 26.6.1、Go `1.27.0`），TLS 1.3 使用相同的 ECDSA P-256 憑證、64 個並行 worker、`1 KiB` 回應主體、`1024` 條上游 keep-alive 連線，結果均為 `0` 錯誤：
+測試環境為 Apple M4（10 核心、macOS 26.6.1、Go `1.27.5`），TLS 1.3 使用相同的 ECDSA P-256 憑證、64 個並行 worker、`1 KiB` 回應主體、`1024` 條上游 keep-alive 連線，結果均為 `0` 錯誤：
 
 | 伺服器與模式 | HTTP/1.1 TLS (RPS) | H1 p50 / p99 | HTTP/2 TLS (RPS) | H2 p50 / p99 | 執行檔大小 | RSS（負載下） |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Nginx `1.31.8`**（C，`worker_processes auto`） | **84,498** | 0.35 / 9.11 ms | **95,531** | 0.39 / 6.19 ms | 1.5 MB（+libs） | 62 – 65 MiB（master + 10 workers） |
-| **Gymbag `v0.2.0`**（`protect off`，純代理模式） | **72,775** | 0.77 / **2.86 ms** | **63,935** | 0.82 / **4.24 ms** | 14.7 MB（靜態） | 55 – 59 MiB |
-| **Gymbag `v0.2.0`**（`verify 3`，完整 WAF 啟用） | **70,052** | 0.79 / **3.04 ms** | **62,088** | 0.84 / **4.35 ms** | 14.7 MB（靜態） | 57 – 59 MiB |
-| **Gymbag `v0.2.0`**（`verify 0`，已持有通行 Cookie） | **70,054** | 0.79 / **3.10 ms** | **62,994** | 0.84 / **4.20 ms** | 14.7 MB（靜態） | 56 – 58 MiB |
-| **Caddy `v2.11.9`**（Go，已調校 keep-alive） | **49,821** | 0.98 / 5.47 ms | **42,681** | 1.26 / 4.89 ms | 49.0 MB | 69 – 70 MiB |
+| **Nginx `1.31.8`**（C，`worker_processes auto`） | **78,220** | 0.422 / 7.252 ms | **98,825** | 0.469 / 3.356 ms | 1.5 MB（+libs） | 46.3–47.7 MiB（master + 10 workers） |
+| **Gymbag `v0.3.0`**（`protect off`，純代理模式） | **72,694** | 0.759 / 3.004 ms | **58,544** | 0.844 / 5.312 ms | 14.9 MB（靜態） | 55.8–60.5 MiB |
+| **Gymbag `v0.3.0`**（`verify 3`，完整 WAF 啟用） | **60,271** | 0.869 / 4.261 ms | **51,299** | 0.912 / 6.689 ms | 14.9 MB（靜態） | 53.0–58.3 MiB |
+| **Gymbag `v0.3.0`**（`verify 0`，已持有通行 Cookie） | **58,656** | 0.869 / 4.608 ms | **55,392** | 0.909 / 5.474 ms | 14.9 MB（靜態） | 55.9–56.7 MiB |
+| **Caddy `v2.11.9`**（Go，已調校 keep-alive） | **51,433** | 0.909 / 5.773 ms | **37,648** | 1.330 / 6.928 ms | 49.0 MB | 67.3–71.9 MiB |
 
-以 C 語言編寫的 Nginx 在原始吞吐量上依然領先，但 Gymbag 在即時運行完整 WAF 的情況下，於 HTTP/1.1 與 HTTP/2 上仍維持更低的 p99 延遲（HTTP/1.1 為 `2.86–3.04 ms` 對比 `9.11 ms`；HTTP/2 為 `4.20–4.35 ms` 對比 `6.19 ms`），並且大幅領先 Caddy（HTTP/1.1 快 `+41%` 至 `+46%`，HTTP/2 快 `+45%` 至 `+50%`），同時記憶體佔用減少約 16–19%、執行檔體積縮小 3.3 倍。諸如 `/.env` 等已知漏洞探測請求可在 TLS 邊緣以 **133,451 req/s**（`0.35 ms` p50）直接攔截，完全不會觸及上游伺服器。
+本次測試中，`verify 3` 在 HTTP/1.1 和 HTTP/2 下的吞吐量分別為 **60,271 req/s** 和 **51,299 req/s**，比 `protect off` 分別低 17% 和 12%。Gymbag 以 **112,761 req/s** 的速率攔截 `/.env` 請求（p50 為 0.403 ms），上游未收到任何此類請求。
 
 測試方法、`go test -bench` 微基準測試與完整設定檔請參閱 [效能基準測試與調校](../docs/zh-TW/guide/benchmarks.md)。
 
