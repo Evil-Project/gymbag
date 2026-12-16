@@ -4,7 +4,7 @@ Tagged releases and workflow dispatches publish strict OCI images (`oci-mediatyp
 
 - **Linux multi-arch (`linux/amd64`, `linux/arm64`)**: `ghcr.io/evil-project/gymbag:latest` (Alpine `3.21`, non-root UID/GID `10001`, `cap_net_bind_service=+ep`)
 - **FreeBSD native Daemonless (`freebsd/amd64`, `freebsd/arm64`)**: `ghcr.io/evil-project/gymbag:latest-freebsd` (built on `ghcr.io/daemonless/base-exec:15` for FreeBSD Podman / `ocijail`)
-- **Tags**: `latest`, `<semver>` (e.g. `0.2.0`), `<major>.<minor>`, `<major>`, and commit SHAs (plus `-freebsd` suffixed tags for FreeBSD)
+- **Tags**: `latest`, `<semver>` (e.g. `0.3.0`), `<major>.<minor>`, `<major>`, and commit SHAs (plus `-freebsd` suffixed tags for FreeBSD)
 - **Ports**: `80` (HTTP redirect + ACME HTTP-01), `443` (HTTPS gateway), and `8443` (SSH/Minecraft verify portal) exposed by default
 - **Healthcheck (`Dockerfile`)**: TCP probe on `127.0.0.1:${GYMBAG_HTTP_PORT:-80}` every 30s (`Containerfile` omits `HEALTHCHECK` for pure OCI builders)
 
@@ -254,7 +254,7 @@ container run -d \
   ghcr.io/evil-project/gymbag:latest
 
 # Or load a release OCI archive and build locally from Containerfile
-container image load -i gymbag_0.2.0_oci_linux_arm64.tar
+container image load -i gymbag_0.3.0_oci_linux_arm64.tar
 container build --file Containerfile -t gymbag:local .
 ```
 

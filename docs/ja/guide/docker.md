@@ -4,7 +4,7 @@
 
 - **Linux マルチアーキテクチャ (`linux/amd64`, `linux/arm64`)**: `ghcr.io/evil-project/gymbag:latest`（Alpine `3.21`、非 root UID/GID `10001`、`cap_net_bind_service=+ep`）
 - **FreeBSD ネイティブ Daemonless (`freebsd/amd64`, `freebsd/arm64`)**: `ghcr.io/evil-project/gymbag:latest-freebsd`（FreeBSD Podman / `ocijail` 向けに `ghcr.io/daemonless/base-exec:15` ベースで構築）
-- **タグ**: `latest`、`<semver>`（例: `0.2.0`）、`<major>.<minor>`、`<major>`、コミット SHA（FreeBSD 向けには `-freebsd` サフィックス付きタグも提供）
+- **タグ**: `latest`、`<semver>`（例: `0.3.0`）、`<major>.<minor>`、`<major>`、コミット SHA（FreeBSD 向けには `-freebsd` サフィックス付きタグも提供）
 - **ポート**: デフォルトで `80`（HTTP リダイレクト + ACME HTTP-01）、`443`（HTTPS ゲートウェイ）、`8443`（SSH/Minecraft 検証ポータル）を公開
 - **ヘルスチェック (`Dockerfile`)**: 30 秒ごとに `127.0.0.1:${GYMBAG_HTTP_PORT:-80}` へ TCP プローブを実行（純 OCI ビルダー向けの `Containerfile` では `HEALTHCHECK` を省略）
 
@@ -254,7 +254,7 @@ container run -d \
   ghcr.io/evil-project/gymbag:latest
 
 # またはリリース OCI アーカイブを読み込み、Containerfile からローカルビルド
-container image load -i gymbag_0.2.0_oci_linux_arm64.tar
+container image load -i gymbag_0.3.0_oci_linux_arm64.tar
 container build --file Containerfile -t gymbag:local .
 ```
 

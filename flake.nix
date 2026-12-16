@@ -15,8 +15,8 @@
       ];
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
       version =
-        if self ? shortRev then "0.2.0-${self.shortRev}"
-        else "0.2.0-dirty";
+        if self ? shortRev then "0.3.0-${self.shortRev}"
+        else "0.3.0-dirty";
     in
     {
       overlays = {

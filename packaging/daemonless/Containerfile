@@ -8,7 +8,7 @@ COPY cmd ./cmd
 COPY internal ./internal
 
 ARG TARGETARCH=amd64
-ARG VERSION=0.2.0
+ARG VERSION=0.3.0
 RUN CGO_ENABLED=0 GOOS=freebsd GOARCH=${TARGETARCH} go build \
     -trimpath \
     -ldflags="-s -w -X gymbag/internal/cli.Version=${VERSION}" \
@@ -19,7 +19,7 @@ RUN CGO_ENABLED=0 GOOS=freebsd GOARCH=${TARGETARCH} go build \
 ARG BASE_IMAGE=ghcr.io/daemonless/base-exec:15
 FROM ${BASE_IMAGE}
 
-ARG VERSION=0.2.0
+ARG VERSION=0.3.0
 LABEL org.opencontainers.image.title="Gymbag" \
       org.opencontainers.image.description="Single-binary HTTP/HTTPS, SSH & Minecraft PoW Gateway (FreeBSD native OCI)" \
       org.opencontainers.image.source="https://github.com/Evil-Project/gymbag" \

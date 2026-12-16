@@ -283,7 +283,7 @@ func TestRenderUnitsAllManagers(t *testing.T) {
 	qUserSpec := baseSpec
 	qUserSpec.UserScope = true
 	qUserSpec.PortsPrivileged = false
-	qUserSpec.Image = "ghcr.io/evil-project/gymbag:0.2.0"
+	qUserSpec.Image = "ghcr.io/evil-project/gymbag:0.3.0"
 	qUserUnit, err := RenderUnit(ManagerQuadlet, qUserSpec, home)
 	if err != nil {
 		t.Fatalf("RenderUnit quadlet user failed: %v", err)
@@ -292,7 +292,7 @@ func TestRenderUnitsAllManagers(t *testing.T) {
 		t.Fatalf("unexpected quadlet user path: %s", qUserUnit.UnitPath)
 	}
 	for _, want := range []string{
-		"Image=ghcr.io/evil-project/gymbag:0.2.0",
+		"Image=ghcr.io/evil-project/gymbag:0.3.0",
 		"PublishPort=8080:80",
 		"PublishPort=8443:443",
 		"WantedBy=default.target",

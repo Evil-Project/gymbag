@@ -4,7 +4,7 @@
 
 - **Linux 멀티 아키텍처 (`linux/amd64`, `linux/arm64`)**: `ghcr.io/evil-project/gymbag:latest` (Alpine `3.21`, 비루트 UID/GID `10001`, `cap_net_bind_service=+ep`)
 - **FreeBSD 네이티브 Daemonless (`freebsd/amd64`, `freebsd/arm64`)**: `ghcr.io/evil-project/gymbag:latest-freebsd` (FreeBSD Podman / `ocijail`용 `ghcr.io/daemonless/base-exec:15` 기반)
-- **태그**: `latest`, `<semver>` (예: `0.2.0`), `<major>.<minor>`, `<major>`, 커밋 SHA (FreeBSD는 `-freebsd` 접미사 태그)
+- **태그**: `latest`, `<semver>` (예: `0.3.0`), `<major>.<minor>`, `<major>`, 커밋 SHA (FreeBSD는 `-freebsd` 접미사 태그)
 - **포트**: 기본 노출 포트는 `80` (HTTP 리다이렉트 + ACME HTTP-01), `443` (HTTPS 게이트웨이), `8443` (SSH/Minecraft 인증 포털)
 - **헬스체크 (`Dockerfile`)**: 30초마다 `127.0.0.1:${GYMBAG_HTTP_PORT:-80}` TCP 프로브 (`Containerfile`은 순수 OCI 빌더 호환을 위해 `HEALTHCHECK`를 생략)
 
@@ -254,7 +254,7 @@ container run -d \
   ghcr.io/evil-project/gymbag:latest
 
 # 또는 릴리스 OCI 아카이브 로드 및 Containerfile로 로컬 빌드
-container image load -i gymbag_0.2.0_oci_linux_arm64.tar
+container image load -i gymbag_0.3.0_oci_linux_arm64.tar
 container build --file Containerfile -t gymbag:local .
 ```
 

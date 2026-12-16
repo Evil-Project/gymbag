@@ -250,7 +250,7 @@ func TestCLIServiceRenderInstallControlAndInitWithService(t *testing.T) {
 	errBuf.Reset()
 	if code := Execute([]string{
 		"service", "render", "--type", "quadlet", "--user",
-		"--image", "ghcr.io/evil-project/gymbag:0.2.0",
+		"--image", "ghcr.io/evil-project/gymbag:0.3.0",
 		"-c", cfgPath, "-o", quadletOut,
 	}, &out, &errBuf); code != 0 {
 		t.Fatalf("service render quadlet failed (%d): %s", code, errBuf.String())
@@ -259,7 +259,7 @@ func TestCLIServiceRenderInstallControlAndInitWithService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed reading rendered quadlet unit: %v", err)
 	}
-	if !strings.Contains(string(qBytes), "Image=ghcr.io/evil-project/gymbag:0.2.0") ||
+	if !strings.Contains(string(qBytes), "Image=ghcr.io/evil-project/gymbag:0.3.0") ||
 		!strings.Contains(string(qBytes), "[Container]") ||
 		!strings.Contains(string(qBytes), "WantedBy=default.target") {
 		t.Fatalf("unexpected rendered quadlet unit:\n%s", string(qBytes))

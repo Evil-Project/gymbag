@@ -4,7 +4,7 @@
 
 - **Linux 多架構（`linux/amd64`、`linux/arm64`）**：`ghcr.io/evil-project/gymbag:latest`（Alpine `3.21`，非 root UID/GID `10001`，具備 `cap_net_bind_service=+ep` 權限）
 - **FreeBSD 原生 Daemonless（`freebsd/amd64`、`freebsd/arm64`）**：`ghcr.io/evil-project/gymbag:latest-freebsd`（基於 `ghcr.io/daemonless/base-exec:15` 建置，適用於 FreeBSD Podman / `ocijail`）
-- **標籤**：`latest`、`<semver>`（例如 `0.2.0`）、`<major>.<minor>`、`<major>` 與 Commit SHA（FreeBSD 版本另附 `-freebsd` 後綴標籤）
+- **標籤**：`latest`、`<semver>`（例如 `0.3.0`）、`<major>.<minor>`、`<major>` 與 Commit SHA（FreeBSD 版本另附 `-freebsd` 後綴標籤）
 - **預設開放連接埠**：`80`（HTTP 重新導向 + ACME HTTP-01）、`443`（HTTPS 閘道器）與 `8443`（SSH/Minecraft 驗證入口）
 - **健康檢查（`Dockerfile`）**：每 30 秒對 `127.0.0.1:${GYMBAG_HTTP_PORT:-80}` 執行一次 TCP 探測（`Containerfile` 為維持純 OCI 相容性而省略 `HEALTHCHECK`）
 
@@ -254,7 +254,7 @@ container run -d \
   ghcr.io/evil-project/gymbag:latest
 
 # 或載入釋出的 OCI 封存檔並從 Containerfile 本地建置
-container image load -i gymbag_0.2.0_oci_linux_arm64.tar
+container image load -i gymbag_0.3.0_oci_linux_arm64.tar
 container build --file Containerfile -t gymbag:local .
 ```
 

@@ -9,7 +9,7 @@ COPY internal ./internal
 
 ARG TARGETOS=linux
 ARG TARGETARCH
-ARG VERSION=0.2.0
+ARG VERSION=0.3.0
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -trimpath \
     -ldflags="-s -w -X gymbag/internal/cli.Version=${VERSION}" \
@@ -17,7 +17,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
 
 FROM alpine:3.21
 
-ARG VERSION=0.2.0
+ARG VERSION=0.3.0
 LABEL org.opencontainers.image.title="Gymbag" \
       org.opencontainers.image.description="Single-binary HTTP/HTTPS, SSH & Minecraft Proof-of-Work Gateway in pure Go" \
       org.opencontainers.image.source="https://github.com/Evil-Project/gymbag" \

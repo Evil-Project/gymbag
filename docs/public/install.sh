@@ -18,7 +18,7 @@ Usage:
   sh install.sh [options]
 
 Options:
-  -v, --version <ver>    Install a specific version or tag (e.g. 0.2.0 or v0.2.0; default: latest)
+  -v, --version <ver>    Install a specific version or tag (e.g. 0.3.0 or v0.3.0; default: latest)
   -b, --bin-dir <dir>    Target installation directory
       --system           Install system-wide to /usr/local/bin (uses sudo/doas if needed)
       --user             Install for the current user to ~/.local/bin

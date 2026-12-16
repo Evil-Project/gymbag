@@ -20,7 +20,7 @@ curl -fsSL https://gymbag.evilneuro.org/install.sh | sudo sh
 curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --system
 
 # 指定安裝版本：
-curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --version 0.2.0
+curl -fsSL https://gymbag.evilneuro.org/install.sh | sh -s -- --version 0.3.0
 ```
 
 ```bash [Debian / Ubuntu (.deb)]

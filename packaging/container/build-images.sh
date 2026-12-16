@@ -4,7 +4,7 @@ set -euo pipefail
 RUNTIME="auto"
 TARGET="linux"
 TAG="gymbag:local"
-VERSION="0.2.0"
+VERSION="0.3.0"
 PLATFORM=""
 OCI_OUT=""
 PUSH="false"
@@ -20,7 +20,7 @@ Options:
   --runtime <auto|container|podman|docker>  Container CLI to use (default: auto)
   --target <linux|daemonless|all>           Target image flavor (default: linux)
   --tag <image:tag>                         Image tag (default: gymbag:local)
-  --version <ver>                           Version stamped into binary/labels (default: 0.2.0)
+  --version <ver>                           Version stamped into binary/labels (default: 0.3.0)
   --platform <os/arch[,os/arch]>            Target platform(s)
   --oci-out <path>                          Export an OCI archive tarball (.tar)
   --push                                    Push built image(s) to registry
