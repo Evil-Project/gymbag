@@ -22,6 +22,14 @@ key.pem
 apm.yml
 gaal.yaml
 .claude/
+# Share only the project setup skill.
+!/.claude/
+/.claude/*
+!/.claude/skills/
+/.claude/skills/*
+!/.claude/skills/gymbag-setup/
+/.claude/skills/gymbag-setup/*
+!/.claude/skills/gymbag-setup/SKILL.md
 .codex/
 .cursor/
 .gemini/
