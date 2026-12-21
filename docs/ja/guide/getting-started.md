@@ -1,8 +1,22 @@
-# 2コマンド クイックスタート
+# クイックスタート
 
-Gymbag は Go 標準ライブラリのみを使って単一バイナリとしてビルドできます。HTML テンプレート、ブラウザ用 SHA-256 ソルバースクリプト、マスコット PNG 画像も `go:embed` でバイナリ内に直接埋め込まれています。
+## エージェントで設定する（推奨）
+
+[Gymbag リポジトリ](https://github.com/Evil-Project/gymbag) をクローンし、ルートディレクトリで Claude Code を開きます。シェルではなく **Claude Code の入力欄**に `/gymbag-setup` と入力すると、対話形式で設定できます。次の例を使う場合は、どちらか一方を選び、アプリのポートに置き換えてください。
+
+```text
+/gymbag-setup native localhost へのリクエストを http://127.0.0.1:3000 に転送。設定と検証のみで起動はしないでください。
+
+/gymbag-setup docker Compose でホストのポート 5173 のアプリをローカルのみに公開。設定と検証のみで起動はしないでください。
+```
+
+変更されたファイル、待ち受けポート、検証結果を確認してから、エージェントに Gymbag の起動を依頼してください。
+
+スキルは `.claude/skills/gymbag-setup/SKILL.md` にあり、単体バイナリやコンテナイメージには含まれません。別のマシンにデプロイする場合は、対象の OS、ドメイン、バックエンドの実行場所を指定してください。Docker 内の `localhost` はホストではなくコンテナ自身を指します。
 
 ## インストール
+
+Gymbag は Go 標準ライブラリのみを使って単一バイナリとしてビルドできます。HTML テンプレート、ブラウザ用 SHA-256 ソルバースクリプト、マスコット PNG 画像も `go:embed` でバイナリ内に直接埋め込まれています。
 
 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) のタグ付きリリースごとに、`CGO_ENABLED=0` の静的バイナリ（`linux`、`darwin`、`windows` の `amd64`/`arm64`）、Debian/Ubuntu 用 `.deb` パッケージ、Arch Linux 用 `.pkg.tar.zst` パッケージ、NixOS バンドル、マルチアーキテクチャ GHCR コンテナイメージ（`ghcr.io/evil-project/gymbag`）を公開しています。
 

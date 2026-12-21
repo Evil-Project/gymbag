@@ -34,6 +34,20 @@ Gymbag は、Anubis の発想を取り入れた Proof-of-Work (PoW) WAF を備�
 
 ## クイックスタート
 
+### エージェントで設定する（推奨）
+
+[Gymbag リポジトリ](https://github.com/Evil-Project/gymbag) をクローンし、ルートディレクトリで Claude Code を開きます。シェルではなく **Claude Code の入力欄**に `/gymbag-setup` と入力すると、対話形式で設定できます。次の例を使う場合は、どちらか一方を選び、アプリのポートに置き換えてください。
+
+```text
+/gymbag-setup native localhost へのリクエストを http://127.0.0.1:3000 に転送。設定と検証のみで起動はしないでください。
+
+/gymbag-setup docker Compose でホストのポート 5173 のアプリをローカルのみに公開。設定と検証のみで起動はしないでください。
+```
+
+変更されたファイル、待ち受けポート、検証結果を確認してから、エージェントに Gymbag の起動を依頼してください。
+
+### 手動インストール
+
 ビルド済みの静的バイナリ（Linux・macOS・Windows の `amd64`/`arm64` 向け `CGO_ENABLED=0`）、Debian/Ubuntu 用 `.deb` パッケージ、Arch Linux 用 `.pkg.tar.zst` パッケージ、NixOS 用 tarball/NAR を [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) で公開しています。GHCR のコンテナイメージや Nix flake を使うか、ソースから直接ビルドすることもできます。
 
 **インストールスクリプト（Linux・macOS・BSD）：**

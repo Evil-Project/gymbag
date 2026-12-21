@@ -10,7 +10,7 @@ hero:
     alt: Gymbag 吉祥物
   actions:
     - theme: brand
-      text: 兩道指令快速上手
+      text: 快速開始
       link: /zh-TW/guide/getting-started
     - theme: alt
       text: SSH 與 Minecraft 防護指南

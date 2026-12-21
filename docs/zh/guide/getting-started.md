@@ -1,8 +1,22 @@
-# 两条命令快速开始
+# 快速开始
 
-Gymbag 仅使用 Go 标准库编译为单个二进制文件。HTML 模板、浏览器端 SHA-256 求解脚本以及吉祥物 PNG 图片都通过 `go:embed` 直接嵌入二进制内部。
+## 使用智能体配置（推荐）
+
+克隆 [Gymbag 仓库](https://github.com/Evil-Project/gymbag)，在仓库根目录打开 Claude Code。在 **Claude Code 对话框**中输入 `/gymbag-setup` 开始引导式配置，不要在 shell 中执行。也可以任选下面一条，将端口替换为应用的实际端口：
+
+```text
+/gymbag-setup native 将 localhost 代理到 http://127.0.0.1:3000。只配置并验证，不启动。
+
+/gymbag-setup docker 使用 Compose 代理宿主机 5173 端口的应用，仅限本机访问。只配置并验证，不启动。
+```
+
+检查文件改动、监听端口和验证结果后，再让智能体启动 Gymbag。
+
+技能文件位于 `.claude/skills/gymbag-setup/SKILL.md`，不包含在独立二进制文件或容器镜像中。如果要部署到其他机器，请说明目标系统、域名和后端运行位置。注意，Docker 容器中的 `localhost` 指向容器自身，而非宿主机。
 
 ## 安装
+
+Gymbag 仅使用 Go 标准库编译为单个二进制文件。HTML 模板、浏览器端 SHA-256 求解脚本以及吉祥物 PNG 图片都通过 `go:embed` 直接嵌入二进制内部。
 
 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) 上的每次版本发布都会附带 `CGO_ENABLED=0` 静态二进制（`linux`、`darwin`、`windows` 的 `amd64`/`arm64`）、Debian/Ubuntu `.deb` 包、Arch Linux `.pkg.tar.zst` 包、NixOS 发布包以及多架构 GHCR 容器镜像（`ghcr.io/evil-project/gymbag`）：
 

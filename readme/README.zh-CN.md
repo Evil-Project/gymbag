@@ -34,6 +34,20 @@ Gymbag 是一个单二进制 HTTPS 反向代理与工作量证明（PoW）WAF（
 
 ## 快速开始
 
+### 使用智能体配置（推荐）
+
+克隆 [Gymbag 仓库](https://github.com/Evil-Project/gymbag)，在仓库根目录打开 Claude Code。在 **Claude Code 对话框**中输入 `/gymbag-setup` 开始引导式配置，不要在 shell 中执行。也可以任选下面一条，将端口替换为应用的实际端口：
+
+```text
+/gymbag-setup native 将 localhost 代理到 http://127.0.0.1:3000。只配置并验证，不启动。
+
+/gymbag-setup docker 使用 Compose 代理宿主机 5173 端口的应用，仅限本机访问。只配置并验证，不启动。
+```
+
+检查文件改动、监听端口和验证结果后，再让智能体启动 Gymbag。
+
+### 手动安装
+
 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) 上提供预编译静态二进制文件（`CGO_ENABLED=0`，覆盖 Linux、macOS 和 Windows 的 `amd64`/`arm64`）、Debian/Ubuntu `.deb` 包、Arch `.pkg.tar.zst` 包以及 NixOS tarball/NAR。也可以使用 GHCR 容器镜像、Nix flake，或直接从源码编译：
 
 **安装脚本（Linux、macOS、BSD）：**

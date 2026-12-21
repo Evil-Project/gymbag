@@ -1,8 +1,22 @@
-# 두 줄 명령어 빠른 시작
+# 빠른 시작
 
-Gymbag은 외부 의존성 없이 Go 표준 라이브러리만으로 단일 바이너리로 컴파일됩니다. HTML 템플릿, SHA-256 브라우저 솔버 스크립트, 마스코트 PNG도 `go:embed`로 바이너리에 직접 포함됩니다.
+## 에이전트로 설정하기 (권장)
+
+[Gymbag 저장소](https://github.com/Evil-Project/gymbag)를 복제한 뒤 루트 디렉터리에서 Claude Code를 여세요. 셸이 아닌 **Claude Code 입력창**에 `/gymbag-setup`을 입력하면 안내에 따라 설정할 수 있습니다. 아래 예시 중 하나를 골라 앱의 실제 포트로 바꿔도 됩니다.
+
+```text
+/gymbag-setup native localhost 요청을 http://127.0.0.1:3000 으로 전달해 주세요. 설정과 검증만 하고 시작하지 마세요.
+
+/gymbag-setup docker Compose로 호스트의 5173번 포트에서 실행 중인 앱을 로컬에서만 접근할 수 있게 설정해 주세요. 검증 후 시작하지 마세요.
+```
+
+변경된 파일, 수신 포트, 검증 결과를 확인한 다음 에이전트에게 Gymbag 시작을 요청하세요.
+
+스킬은 `.claude/skills/gymbag-setup/SKILL.md`에 있으며 단독 실행 파일이나 컨테이너 이미지에는 포함되지 않습니다. 다른 머신에 배포하려면 대상 OS, 도메인, 백엔드 실행 위치를 알려 주세요. Docker 안에서 `localhost`는 호스트가 아닌 컨테이너 자체를 가리킵니다.
 
 ## 설치
+
+Gymbag은 외부 의존성 없이 Go 표준 라이브러리만으로 단일 바이너리로 컴파일됩니다. HTML 템플릿, SHA-256 브라우저 솔버 스크립트, 마스코트 PNG도 `go:embed`로 바이너리에 직접 포함됩니다.
 
 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases)의 각 릴리스 태그마다 정적 `CGO_ENABLED=0` 바이너리(`linux`, `darwin`, `windows`용 `amd64`/`arm64`), Debian/Ubuntu `.deb` 패키지, Arch Linux `.pkg.tar.zst` 패키지, NixOS 번들, 멀티 아키텍처 GHCR 컨테이너 이미지(`ghcr.io/evil-project/gymbag`)가 올라옵니다.
 

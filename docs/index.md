@@ -10,7 +10,7 @@ hero:
     alt: Gymbag mascot
   actions:
     - theme: brand
-      text: Two-Command Quick Start
+      text: Quick Start
       link: /guide/getting-started
     - theme: alt
       text: SSH & Minecraft Guide

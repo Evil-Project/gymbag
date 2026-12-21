@@ -10,7 +10,7 @@ hero:
     alt: Gymbag 마스코트
   actions:
     - theme: brand
-      text: 두 줄 명령어 빠른 시작
+      text: 빠른 시작
       link: /ko/guide/getting-started
     - theme: alt
       text: SSH & Minecraft 가이드

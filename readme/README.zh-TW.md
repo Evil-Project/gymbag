@@ -34,6 +34,20 @@ Gymbag 是一款以純 Go 編寫的單一執行檔 HTTPS 反向代理與工作�
 
 ## 快速開始
 
+### 使用 AI 代理程式設定（推薦）
+
+複製 [Gymbag 儲存庫](https://github.com/Evil-Project/gymbag)，在根目錄開啟 Claude Code。在 **Claude Code 對話框**中輸入 `/gymbag-setup` 開始引導式設定，請勿在 shell 中執行。也可以選用下列其中一項，將連接埠換成應用程式實際使用的連接埠：
+
+```text
+/gymbag-setup native 將 localhost 反向代理到 http://127.0.0.1:3000。只設定並驗證，不啟動。
+
+/gymbag-setup docker 使用 Compose 代理主機上連接埠為 5173 的應用程式，僅限本機存取。只設定並驗證，不啟動。
+```
+
+檢查檔案變更、監聽連接埠和驗證結果後，再請代理程式啟動 Gymbag。
+
+### 手動安裝
+
 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) 上提供預先編譯的靜態執行檔（`CGO_ENABLED=0`，涵蓋 Linux、macOS、Windows、FreeBSD、OpenBSD 與 NetBSD 的 `amd64`/`arm64`）、Debian/Ubuntu `.deb` 套件、Arch `.pkg.tar.zst` 套件以及 NixOS tarball/NAR。您也可以直接執行 GHCR 容器映像、使用 Nix flake 或從原始碼建置：
 
 **安裝腳本（Linux、macOS、BSD）：**

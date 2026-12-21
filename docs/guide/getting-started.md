@@ -1,8 +1,22 @@
-# Two-Command Quick Start
+# Quick Start
 
-Gymbag compiles to a single binary using only the Go standard library. HTML templates, the SHA-256 browser solver script, and the mascot PNGs are embedded directly via `go:embed`.
+## Configure with an agent (recommended)
+
+Clone the [Gymbag repository](https://github.com/Evil-Project/gymbag) and open Claude Code in its root directory. Enter `/gymbag-setup` in the **Claude Code prompt**, not your shell, for guided setup. Or choose one example and replace the port with your app’s port:
+
+```text
+/gymbag-setup native Proxy localhost to http://127.0.0.1:3000. Configure and validate only.
+
+/gymbag-setup docker Use Compose for my app on host port 5173. Keep access local. Configure and validate only.
+```
+
+Review the changed files, listening ports, and validation result before asking the agent to start Gymbag.
+
+The skill lives in `.claude/skills/gymbag-setup/SKILL.md`, not in the standalone binary or container image. For a different target, specify its OS, domain, and where the backend runs. For example, inside Docker, `localhost` refers to the container, not the host.
 
 ## Installation
+
+Gymbag compiles to a single binary using only the Go standard library. HTML templates, the SHA-256 browser solver script, and the mascot PNGs are embedded directly via `go:embed`.
 
 Each tagged release on [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) publishes static `CGO_ENABLED=0` binaries (`linux`, `darwin`, `windows` for `amd64`/`arm64`), Debian/Ubuntu `.deb` packages, Arch Linux `.pkg.tar.zst` packages, NixOS bundles, and multi-arch GHCR container images (`ghcr.io/evil-project/gymbag`):
 

@@ -10,7 +10,7 @@ hero:
     alt: Gymbag マスコット
   actions:
     - theme: brand
-      text: 2コマンド クイックスタート
+      text: クイックスタート
       link: /ja/guide/getting-started
     - theme: alt
       text: SSH & Minecraft ガイド

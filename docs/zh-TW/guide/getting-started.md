@@ -1,8 +1,22 @@
-# 兩道指令快速上手
+# 快速開始
 
-Gymbag 僅使用 Go 標準函式庫即可編譯成單一執行檔。HTML 範本、SHA-256 瀏覽器解題腳本與吉祥物 PNG 圖片皆透過 `go:embed` 直接內嵌其中。
+## 使用 AI 代理程式設定（推薦）
+
+複製 [Gymbag 儲存庫](https://github.com/Evil-Project/gymbag)，在根目錄開啟 Claude Code。在 **Claude Code 對話框**中輸入 `/gymbag-setup` 開始引導式設定，請勿在 shell 中執行。也可以選用下列其中一項，將連接埠換成應用程式實際使用的連接埠：
+
+```text
+/gymbag-setup native 將 localhost 反向代理到 http://127.0.0.1:3000。只設定並驗證，不啟動。
+
+/gymbag-setup docker 使用 Compose 代理主機上連接埠為 5173 的應用程式，僅限本機存取。只設定並驗證，不啟動。
+```
+
+檢查檔案變更、監聽連接埠和驗證結果後，再請代理程式啟動 Gymbag。
+
+技能檔案位於 `.claude/skills/gymbag-setup/SKILL.md`，不包含在獨立執行檔或容器映像檔中。若要部署至其他機器，請提供目標作業系統、網域和後端執行位置。Docker 容器中的 `localhost` 指向容器本身，而非主機。
 
 ## 安裝
+
+Gymbag 僅使用 Go 標準函式庫即可編譯成單一執行檔。HTML 範本、SHA-256 瀏覽器解題腳本與吉祥物 PNG 圖片皆透過 `go:embed` 直接內嵌其中。
 
 每次在 [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) 發布版本標籤，皆會提供 `CGO_ENABLED=0` 靜態執行檔（`linux`、`darwin`、`windows` 的 `amd64`/`arm64`）、Debian/Ubuntu `.deb` 套件、Arch Linux `.pkg.tar.zst` 套件、NixOS bundle 以及多架構 GHCR 容器映像檔（`ghcr.io/evil-project/gymbag`）：
 

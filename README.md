@@ -34,6 +34,20 @@ Self-hosted apps, Git forges, SSH ports, and Minecraft servers all get hammered 
 
 ## Quick start
 
+### Configure with an agent (recommended)
+
+Clone the [Gymbag repository](https://github.com/Evil-Project/gymbag) and open Claude Code in its root directory. Enter `/gymbag-setup` in the **Claude Code prompt**, not your shell, for guided setup. Or choose one example and replace the port with your app’s port:
+
+```text
+/gymbag-setup native Proxy localhost to http://127.0.0.1:3000. Configure and validate only.
+
+/gymbag-setup docker Use Compose for my app on host port 5173. Keep access local. Configure and validate only.
+```
+
+Review the changed files, listening ports, and validation result before asking the agent to start Gymbag.
+
+### Manual installation
+
 Prebuilt static binaries (`CGO_ENABLED=0` for Linux, macOS, Windows, FreeBSD, OpenBSD, and NetBSD on `amd64`/`arm64`), Debian/Ubuntu `.deb` packages, Arch `.pkg.tar.zst` packages, and NixOS tarballs/NARs are published on [GitHub Releases](https://github.com/Evil-Project/gymbag/releases). You can also run the GHCR container image, use the Nix flake, or build from source:
 
 **Install script (Linux, macOS, BSD):**

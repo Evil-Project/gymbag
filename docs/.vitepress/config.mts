@@ -29,7 +29,7 @@ const enTheme: DefaultTheme.Config = {
       text: 'Getting Started',
       collapsed: false,
       items: [
-        { text: 'Two-Command Quick Start', link: '/guide/getting-started' },
+        { text: 'Quick Start', link: '/guide/getting-started' },
         { text: 'Docker & Docker Compose', link: '/guide/docker' },
         { text: 'System Service Setup', link: '/guide/system-service' },
         { text: 'Local Dev & PKI (.internal)', link: '/guide/local-dev' },
@@ -97,7 +97,7 @@ const zhTheme: DefaultTheme.Config = {
       text: '快速上手',
       collapsed: false,
       items: [
-        { text: '两条命令快速开始', link: '/zh/guide/getting-started' },
+        { text: '快速开始', link: '/zh/guide/getting-started' },
         { text: 'Docker 与 Compose 部署', link: '/zh/guide/docker' },
         { text: '系统服务安装与管理', link: '/zh/guide/system-service' },
         { text: '本地开发与 PKI (.internal)', link: '/zh/guide/local-dev' },
@@ -174,7 +174,7 @@ const zhTWTheme: DefaultTheme.Config = {
       text: '快速上手',
       collapsed: false,
       items: [
-        { text: '兩行指令快速開始', link: '/zh-TW/guide/getting-started' },
+        { text: '快速開始', link: '/zh-TW/guide/getting-started' },
         { text: 'Docker 與 Compose 部署', link: '/zh-TW/guide/docker' },
         { text: '系統服務安裝與管理', link: '/zh-TW/guide/system-service' },
         { text: '本地開發與 PKI (.internal)', link: '/zh-TW/guide/local-dev' },
@@ -251,7 +251,7 @@ const jaTheme: DefaultTheme.Config = {
       text: 'はじめに',
       collapsed: false,
       items: [
-        { text: '2コマンド クイックスタート', link: '/ja/guide/getting-started' },
+        { text: 'クイックスタート', link: '/ja/guide/getting-started' },
         { text: 'Docker & Docker Compose', link: '/ja/guide/docker' },
         { text: 'システムサービス設定', link: '/ja/guide/system-service' },
         { text: 'ローカル開発 & PKI (.internal)', link: '/ja/guide/local-dev' },
@@ -328,7 +328,7 @@ const koTheme: DefaultTheme.Config = {
       text: '시작하기',
       collapsed: false,
       items: [
-        { text: '두 줄 명령어 빠른 시작', link: '/ko/guide/getting-started' },
+        { text: '빠른 시작', link: '/ko/guide/getting-started' },
         { text: 'Docker & Docker Compose', link: '/ko/guide/docker' },
         { text: '시스템 서비스 설정', link: '/ko/guide/system-service' },
         { text: '로컬 개발 & PKI (.internal)', link: '/ko/guide/local-dev' },
@@ -405,7 +405,7 @@ const esTheme: DefaultTheme.Config = {
       text: 'Primeros Pasos',
       collapsed: false,
       items: [
-        { text: 'Inicio Rápido en 2 Comandos', link: '/es/guide/getting-started' },
+        { text: 'Inicio rápido', link: '/es/guide/getting-started' },
         { text: 'Docker y Docker Compose', link: '/es/guide/docker' },
         { text: 'Servicio del Sistema', link: '/es/guide/system-service' },
         { text: 'Desarrollo Local y PKI (.internal)', link: '/es/guide/local-dev' },

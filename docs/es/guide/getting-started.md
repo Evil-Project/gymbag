@@ -1,8 +1,22 @@
-# Inicio Rápido en 2 Comandos
+# Inicio rápido
 
-Gymbag se compila en un único binario usando solo la biblioteca estándar de Go. Las plantillas HTML, el script SHA-256 para el navegador y los PNG de la mascota van incrustados directamente mediante `go:embed`.
+## Configuración con un agente (recomendada)
+
+Clona el [repositorio de Gymbag](https://github.com/Evil-Project/gymbag) y abre Claude Code en el directorio raíz. Escribe `/gymbag-setup` en **Claude Code**, no en la terminal del sistema, para iniciar la configuración guiada. También puedes elegir un ejemplo y sustituir el puerto por el de tu aplicación:
+
+```text
+/gymbag-setup native Redirige las solicitudes de localhost a http://127.0.0.1:3000 mediante el proxy. Configura y valida sin iniciar Gymbag.
+
+/gymbag-setup docker Usa Compose para mi aplicación en el puerto 5173 del host. Limita el acceso al equipo local. Configura y valida sin iniciar Gymbag.
+```
+
+Revisa los archivos modificados, los puertos de escucha y el resultado de la validación antes de pedirle al agente que inicie Gymbag.
+
+La habilidad se encuentra en `.claude/skills/gymbag-setup/SKILL.md`, no en el binario ni en la imagen del contenedor. Si vas a desplegar en otra máquina, indica el sistema operativo, el dominio y dónde se ejecuta el backend. En Docker, `localhost` apunta al propio contenedor, no al host.
 
 ## Instalación
+
+Gymbag se compila en un único binario usando solo la biblioteca estándar de Go. Las plantillas HTML, el script SHA-256 para el navegador y los PNG de la mascota van incrustados directamente mediante `go:embed`.
 
 Cada versión etiquetada en [GitHub Releases](https://github.com/Evil-Project/gymbag/releases) publica binarios estáticos `CGO_ENABLED=0` (`linux`, `darwin`, `windows` para `amd64`/`arm64`), paquetes `.deb` para Debian/Ubuntu, paquetes `.pkg.tar.zst` para Arch Linux, bundles de NixOS e imágenes multiarquitectura en GHCR (`ghcr.io/evil-project/gymbag`):
 
