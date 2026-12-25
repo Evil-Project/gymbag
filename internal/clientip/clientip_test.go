@@ -66,3 +66,18 @@ func TestRateLimitKey(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustAndInvalidAddresses(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	if IsTrusted("192.0.2.9", nil) || !IsTrusted("::ffff:192.0.2.9", trusted) || IsTrusted("192.0.3.9", trusted) {
+		t.Fatal("trusted prefix mismatch")
+	}
+	for _, bad := range []string{"", "[not-ip]", "host:bad"} {
+		if _, ok := ParseAddr(bad); ok || IsTrusted(bad, trusted) {
+			t.Errorf("trusted invalid peer %q", bad)
+		}
+		if got := RateLimitKey(bad); got != bad {
+			t.Errorf("invalid address %q changed to %q", bad, got)
+		}
+	}
+}

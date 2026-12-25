@@ -57,3 +57,44 @@ func TestParseSiteAddress(t *testing.T) {
 		t.Fatalf("got (%q, %d, %v, %v)", h, port, ok, err)
 	}
 }
+
+func TestAuthorityBoundaries(t *testing.T) {
+	for _, bad := range []string{"", "   ", "[::1", "[::1].external", "[localhost]", "[::1]:", "[::1]:65536", "a.test:0", "a.test:http", "a.test:123:456", "a.test@other", "a.test/path", "a.test\\path", "a.test?query"} {
+		if got := FromHeader(bad); got != "" {
+			t.Errorf("FromHeader(%q) = %q", bad, got)
+		}
+	}
+	for raw, want := range map[string]string{"  App.test:80  ": "app.test", "[::1]:65535": "::1", "::1": "::1", "[2001:DB8::1]": "2001:db8::1"} {
+		if got := FromHeader(raw); got != want {
+			t.Errorf("FromHeader(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	if got := FormatForURL("[2001:DB8::1]"); got != "[2001:db8::1]" {
+		t.Fatal(got)
+	}
+	if got := FormatForURL("App.test."); got != "app.test" {
+		t.Fatal(got)
+	}
+	if Covers("", "example.org") || Covers("*.example.com", "other.test") || Covers("a.test", "b.test") {
+		t.Fatal("unrelated domain matched")
+	}
+}
+
+func TestParseSiteAddressBoundaries(t *testing.T) {
+	for _, raw := range []string{"", ":8080", "ftp://host", "https://", "https://test:65536", "[::1]:bad", "app.test:0"} {
+		if _, _, _, err := ParseSiteAddress(raw); err == nil {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+	for _, tc := range []struct {
+		input, name string
+		port        int
+	}{
+		{"https://Example.COM", "example.com", 0}, {"app.test:1", "app.test", 1}, {"[::1]", "::1", 0}, {"example.org,", "example.org", 0},
+	} {
+		name, port, has, err := ParseSiteAddress(tc.input)
+		if err != nil || name != tc.name || port != tc.port || has != (port != 0) {
+			t.Errorf("%q = %s %d %v %v", tc.input, name, port, has, err)
+		}
+	}
+}

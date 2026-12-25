@@ -42,6 +42,8 @@ func isCleanNormalizedHost(s string) bool {
 
 // FromHeader extracts the normalized hostname from an HTTP Host header value
 // (supporting IPv4, domain names, host:port, [ipv6], and [ipv6]:port).
+// Invalid brackets or port suffixes return an empty host to prevent routing
+// different interpretations of the same authority to a trusted site.
 func FromHeader(value string) string {
 	if value == "" {
 		return ""
@@ -54,16 +56,40 @@ func FromHeader(value string) string {
 		}
 	}
 	if header[0] == '[' {
-		if end := strings.IndexByte(header, ']'); end != -1 {
-			return Normalize(header[1:end])
+		end := strings.IndexByte(header, ']')
+		if end == -1 {
+			return ""
 		}
+		addr, err := netip.ParseAddr(header[1:end])
+		if err != nil || !addr.Is6() {
+			return ""
+		}
+		if suffix := header[end+1:]; suffix != "" && (suffix[0] != ':' || !validPort(suffix[1:])) {
+			return ""
+		}
+		return Normalize(header[1:end])
 	}
-	if firstColon := strings.IndexByte(header, ':'); firstColon != -1 {
-		if strings.IndexByte(header[firstColon+1:], ':') == -1 {
-			return Normalize(header[:firstColon])
+	if strings.ContainsAny(header, "[]/@\\?# \t\r\n") {
+		return ""
+	}
+	if name, suffix, ok := strings.Cut(header, ":"); ok {
+		if strings.Contains(suffix, ":") {
+			if _, err := netip.ParseAddr(header); err != nil {
+				return ""
+			}
+		} else {
+			if !validPort(suffix) {
+				return ""
+			}
+			return Normalize(name)
 		}
 	}
 	return Normalize(header)
+}
+
+func validPort(s string) bool {
+	port, err := strconv.ParseUint(s, 10, 16)
+	return err == nil && port != 0
 }
 
 // ParsePort parses and validates a TCP port in [1, 65535].

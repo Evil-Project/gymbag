@@ -708,7 +708,7 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 				}
 			}
 		}
-		if len(router.Sites()) == 0 {
+		if !router.HasSites() {
 			w.Header()["Server"] = serverHeaderValue
 			http.NotFound(w, r)
 			return

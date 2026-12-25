@@ -72,7 +72,7 @@ func NewRedirectHandler(router *proxy.SiteRouter, httpsPort int, board ACMEChall
 				}
 			}
 		}
-		if router == nil || len(router.Sites()) == 0 {
+		if router == nil || !router.HasSites() {
 			http.NotFound(w, r)
 			return
 		}

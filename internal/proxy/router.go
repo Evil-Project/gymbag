@@ -299,7 +299,8 @@ func (r *SiteRouter) ReloadWithProviders(
 	ordered := make([]*SiteRoute, 0, len(sites))
 	var wildcards []*SiteRoute
 
-	for _, sc := range sites {
+	for _, site := range sites {
+		sc := site.Clone()
 		parsed := make([]ParsedUpstream, len(sc.Upstreams))
 		for i, u := range sc.Upstreams {
 			parsed[i] = parseUpstream(u)
@@ -370,7 +371,14 @@ func (r *SiteRouter) ResolveWithHost(hostHeader string) (*SiteRoute, string, boo
 	return nil, h, false
 }
 
-// Sites returns a copy of all currently configured SiteConfigs in order.
+// HasSites reports whether the router has any sites without copying the routing table.
+func (r *SiteRouter) HasSites() bool {
+	s := r.snap.Load()
+	return s != nil && len(s.ordered) > 0
+}
+
+// Sites returns independent copies of the configured sites in declaration order.
+// Callers may edit them before reloading without changing in-flight requests.
 func (r *SiteRouter) Sites() []config.SiteConfig {
 	s := r.snap.Load()
 	if s == nil {
@@ -378,7 +386,7 @@ func (r *SiteRouter) Sites() []config.SiteConfig {
 	}
 	out := make([]config.SiteConfig, len(s.ordered))
 	for i, entry := range s.ordered {
-		out[i] = entry.Config
+		out[i] = entry.Config.Clone()
 	}
 	return out
 }
