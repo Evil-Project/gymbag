@@ -45,9 +45,19 @@ Some tests skip platform-specific behavior (FIFO static files, systemd unit path
 
 Do not expose the Admin API on untrusted interfaces without TLS and network policy.
 
+## Third-party verification (CAPTCHA)
+
+Per-site WAF `verification` (or Gymbagfile `verify_method` / `verification { ... }`):
+
+- **`pow`** — default embedded SHA-256 solver (`internal/waf/assets/solver.js`).
+- **`turnstile`**, **`recaptcha_v2`**, **`recaptcha_v3`**, **`hcaptcha`**, **`arkose`** (FunCaptcha), **`friendly_captcha`** — server-side check in `internal/waf/captcha` via provider siteverify APIs (stdlib `net/http` only).
+- Set `site_key` + `secret_key` (or `secret_key env:VAR_NAME` for the secret). reCAPTCHA v3 uses `action` (default `gymbag_verify`) and `min_score` (default `0.5`).
+- Browser flow: HTML from `captcha.WriteChallenge`; tokens POST to `/.waf/v1/verifications` as `captcha_token`.
+- Inherited from `defaults.verification` when a site omits its own block; secrets redacted in Admin API responses (`config.RedactedValue`).
+
 ## Security boundaries
 
-- **WAF / PoW:** Challenges and SSH/Minecraft gate tickets must be **single-use**. Store layer uses `ConsumeChallenge` / `ConsumeGateTicket` (atomic delete) to prevent replay races.
+- **WAF / PoW / CAPTCHA:** PoW challenges and SSH/Minecraft gate tickets must be **single-use**. Store layer uses `ConsumeChallenge` / `ConsumeGateTicket` (atomic delete) to prevent replay races. CAPTCHA tokens are verified once with the provider; hostname binding is enforced when the API returns `hostname`.
 - **TLS:** Termination and client cert paths validated in `internal/server` and `internal/tlsmanager`.
 - **Static files:** Path traversal and FIFO/symlink hardening in `internal/server` (Unix tests in `hardening_test.go`).
 - **Secrets:** Never commit `certs/`, `.env`, or `admin_token`. Clearance HMAC secret under cert dir.

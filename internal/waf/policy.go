@@ -216,10 +216,11 @@ func (r *MethodAllowRule) evaluateView(_ context.Context, v *reqView) *Decision 
 
 // RateLimitRule enforces per-site per-IP fixed-window rate limits.
 type RateLimitRule struct {
-	counter       store.RateCounter
-	keyPrefix     string
-	limit         int
-	windowSeconds int
+	verificationOnly bool
+	counter          store.RateCounter
+	keyPrefix        string
+	limit            int
+	windowSeconds    int
 }
 
 func NewRateLimitRule(counter store.RateCounter, namespace string, limit, windowSeconds int) *RateLimitRule {
@@ -241,6 +242,9 @@ func (r *RateLimitRule) Evaluate(ctx context.Context, req IncomingRequest) *Deci
 }
 
 func (r *RateLimitRule) evaluateView(ctx context.Context, v *reqView) *Decision {
+	if r.verificationOnly && v.path != "/.waf/verify" && v.path != "/.waf/v1/verifications" {
+		return nil
+	}
 	key := r.keyPrefix + clientip.RateLimitKey(v.clientIP)
 	count, err := r.counter.Increment(ctx, key, r.windowSeconds)
 	if err == nil && count > r.limit {
@@ -420,13 +424,21 @@ func BuildSiteEngineWithProviders(
 	userRulesCount := len(site.WAF.Rules) + len(resolvedRemote)
 
 	if !site.Protect {
+		chain := []Rule{shapeRule, acmeAllow, assetsAllow}
+		// Custom rules can still issue challenges on otherwise open sites.
+		// Limit outbound CAPTCHA requests without throttling ordinary traffic.
+		if site.WAF.EffectiveVerification().Method != "pow" {
+			limit := NewRateLimitRule(counter, site.Domain, site.WAF.RateLimit, site.WAF.RateWindow)
+			limit.verificationOnly = true
+			chain = append(chain, limit)
+		}
 		if userRulesCount > 0 {
 			combined := make([]config.CustomRule, 0, userRulesCount)
 			combined = append(combined, site.WAF.Rules...)
 			combined = append(combined, resolvedRemote...)
-			return NewEngine(shapeRule, acmeAllow, assetsAllow, NewCustomRulesRule(combined, tokens, site.WAF.CookieName))
+			chain = append(chain, NewCustomRulesRule(combined, tokens, site.WAF.CookieName))
 		}
-		return NewEngine(shapeRule, acmeAllow, assetsAllow)
+		return NewEngine(chain...)
 	}
 
 	var preRateRules []config.CustomRule

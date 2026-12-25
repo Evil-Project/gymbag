@@ -437,7 +437,7 @@ func runConfigAddSite(args []string, stdout, stderr io.Writer) int {
 	}
 
 	for _, d := range domains {
-		waf := cloneWAFForCLI(cfg.Defaults)
+		waf := cfg.Defaults.SiteDefaults()
 		prot := true
 		if verifyLevel != "" {
 			lvl, p, vErr := config.ParseVerifyLevel(verifyLevel)
@@ -526,24 +526,6 @@ func runConfigAddSite(args []string, stdout, stderr io.Writer) int {
 	}
 	_, _ = fmt.Fprintf(stdout, "Added %s to %s\n", strings.Join(domains, ", "), path)
 	return 0
-}
-
-func cloneWAFForCLI(in config.SiteWAFConfig) config.SiteWAFConfig {
-	out := in
-	if in.DefaultRules != nil {
-		v := *in.DefaultRules
-		out.DefaultRules = &v
-	}
-	out.Rules = make([]config.CustomRule, len(in.Rules))
-	for i, r := range in.Rules {
-		out.Rules[i] = r.Clone()
-	}
-	out.RemoteRules = append([]string(nil), in.RemoteRules...)
-	out.RuleSources = append([]config.RuleSource(nil), in.RuleSources...)
-	out.CustomAIBots = append([]string(nil), in.CustomAIBots...)
-	out.CustomSuspiciousUAs = append([]string(nil), in.CustomSuspiciousUAs...)
-	out.CustomSuspiciousPaths = append([]string(nil), in.CustomSuspiciousPaths...)
-	return out
 }
 
 func runConfigUpdateSite(args []string, stdout, stderr io.Writer) int {

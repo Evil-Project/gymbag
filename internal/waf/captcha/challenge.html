@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser verification · Gymbag</title>
+  <style>
+    :root { color-scheme: light dark; font: 1rem system-ui, sans-serif }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; text-align: center }
+    main { display: grid; justify-items: center; gap: 1rem; padding: .5rem }
+    h1 { font-size: 1.55rem; margin: 0 }
+    p { margin: 0; max-width: 32rem }
+    button { font: inherit; cursor: pointer; padding: .65rem 1rem; border-radius: .5rem }
+    small { opacity: .7 }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Browser verification</h1>
+    <p id="status" role="status">Complete the check to continue.</p>
+    <div id="widget"></div>
+    <button id="trigger" hidden>Verify</button>
+    <button id="retry" hidden>Try again</button>
+    <noscript>Enable JavaScript to complete this check.</noscript>
+    <small>Protected by Gymbag</small>
+  </main>
+  <script nonce="{{.Nonce}}">
+    const statusText = document.getElementById("status");
+    const retry = document.getElementById("retry");
+    const widget = document.getElementById("widget");
+    const script = document.createElement("script");
+    const sitekey = {{.SiteKey}};
+    let pending = false;
+    retry.onclick = () => location.reload();
+    function failed() {
+      statusText.textContent = "The check could not be completed. Please try again.";
+      retry.hidden = false;
+    }
+    async function submitToken(token) {
+      if (pending) return;
+      if (!token) return failed();
+      pending = true;
+      statusText.textContent = "Verifying…";
+      try {
+        const response = await fetch("/.waf/v1/verifications", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({captcha_token: token})
+        });
+        if (!response.ok || !(await response.json()).ok) return failed();
+        location.reload();
+      } catch { failed(); }
+    }
+    {{if eq .Method "friendly_captcha"}}
+    widget.dataset.sitekey = sitekey;
+    widget.className = "frc-captcha";
+    widget.addEventListener("frc:widget.complete", event => submitToken(event.detail.response));
+    widget.addEventListener("frc:widget.error", failed);
+    script.type = "module";
+    {{else if eq .Method "arkose"}}
+    script.dataset.callback = "widgetReady";
+    window.widgetReady = enforcement => {
+      enforcement.setConfig({
+        selector: "#trigger",
+        onReady: () => { document.getElementById("trigger").hidden = false; },
+        onCompleted: response => submitToken(response.token),
+        onError: failed
+      });
+    };
+    {{else if eq .Method "recaptcha_v3"}}
+    window.widgetReady = () => grecaptcha.ready(() => {
+      grecaptcha.execute(sitekey, {action: {{.Action}}}).then(submitToken, failed);
+    });
+    {{else}}
+    window.widgetReady = () => {
+      const options = {sitekey, callback: submitToken, "error-callback": failed, "expired-callback": failed};
+      {{if eq .Method "turnstile"}}
+      options.appearance = {{.Appearance}} || "always";
+      options.theme = {{.Theme}} || "auto";
+      turnstile.render(widget, options);
+      {{else if eq .Method "hcaptcha"}}
+      hcaptcha.render(widget, options);
+      {{else}}
+      grecaptcha.render(widget, options);
+      {{end}}
+    };
+    {{end}}
+    script.onerror = failed;
+    script.src = {{.Script}};
+    document.head.appendChild(script);
+  </script>
+</body>
+</html>

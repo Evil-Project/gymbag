@@ -198,7 +198,7 @@ func TestWAFResourceResponses(t *testing.T) {
 		method, path, body, allow string
 		status                    int
 	}{
-		{"GET", "challenges", "", "POST", 405}, {"PUT", "session", "", "GET, HEAD, DELETE", 405},
+		{"GET", "challenges", "", "", 200}, {"PUT", "challenges", "", "GET, POST", 405}, {"PUT", "session", "", "GET, HEAD, DELETE", 405},
 		{"GET", "verifications", "", "POST, OPTIONS", 405}, {"POST", "verifications", proof, "", 403},
 		{"POST", "verifications", proof + proof, "", 400}, {"POST", "verifications", proof + strings.Repeat(" ", 8192), "", 413},
 		{"POST", "verifications", `{"challenge_id":"id","nonce":"0","verified":true}`, "", 422},

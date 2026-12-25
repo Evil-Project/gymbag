@@ -8,8 +8,9 @@ Served automatically on protected websites:
 | :--- | :--- | :--- |
 | `GET` | `/.waf/v1/session` | Returns `site`, `protected`, `verify_level` (`0`–`3`), `verify_mode`, `clearance_ttl`, `cleared`, and (when cleared) `expires_at` / `expires_in` |
 | `DELETE` | `/.waf/v1/session` | Clears the visitor's clearance cookie (`204 No Content`) |
-| `POST` | `/.waf/v1/challenges` | Issues a single-use SHA-256 PoW challenge (`201 Created`) |
-| `POST` | `/.waf/v1/verifications` | Verifies a PoW solution, sets the signed clearance cookie, and returns `{"ok": true, "expires_in": <ttl>}` (`/.waf/verify` alias supported) |
+| `GET` | `/.waf/v1/challenges` | Describes the active verification method (`pow`, `turnstile`, `recaptcha_v2`, `recaptcha_v3`, `hcaptcha`, `arkose`, `friendly_captcha`) and public keys |
+| `POST` | `/.waf/v1/challenges` | Issues a single-use SHA-256 PoW challenge when `verification.method` is `pow` (`201 Created`) |
+| `POST` | `/.waf/v1/verifications` | Verifies PoW (`challenge_id`, `nonce`, `verified`) or third-party CAPTCHA (`captcha_token`), sets the clearance cookie, returns `{"ok": true, "expires_in": <ttl>}` (`/.waf/verify` alias) |
 | `GET` | `/.waf/assets/{name}` | Serves embedded challenge PNG assets (`/.waf/v1/assets/{name}` alias, cached via `ETag`) |
 
 ## Verification Portal Endpoints (SSH & Minecraft)

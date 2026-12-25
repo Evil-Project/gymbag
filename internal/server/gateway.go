@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -20,6 +21,7 @@ import (
 	"gymbag/internal/httpapi"
 	"gymbag/internal/proxy"
 	"gymbag/internal/waf"
+	"gymbag/internal/waf/captcha"
 )
 
 // ACMEChallengeLookup looks up HTTP-01 validation tokens (ISP).
@@ -66,9 +68,15 @@ type WebSocketForwarder interface {
 	ForwardUpstream(w http.ResponseWriter, r *http.Request, domain, upstreamBase, reqPath, clientIP, scheme string)
 }
 
+// CaptchaVerifier checks one provider token against the routed host and client.
+type CaptchaVerifier interface {
+	Verify(ctx context.Context, cfg config.VerificationConfig, hostname, ip, token string) (bool, error)
+}
+
 // GatewayHandler handles ACME challenges, RESTful WAF verification endpoints, static assets,
 // WebSocket upgrades, and HTTP reverse proxying.
 type GatewayHandler struct {
+	captcha        CaptchaVerifier
 	challenges     waf.ChallengeManager
 	clearance      waf.ClearanceManager
 	httpProxy      HTTPForwarder
@@ -89,6 +97,7 @@ func NewGatewayHandler(
 	trustedProxies []netip.Prefix,
 ) *GatewayHandler {
 	return &GatewayHandler{
+		captcha:        captcha.NewVerifier(),
 		challenges:     challenges,
 		clearance:      clearance,
 		httpProxy:      httpProxy,
@@ -679,23 +688,45 @@ func (g *GatewayHandler) handleVerify(w http.ResponseWriter, r *http.Request, ro
 		return
 	}
 
-	sub, errStatus, err := waf.ParseSubmission(r.Body)
-	if err != nil {
-		httpapi.Error(w, errStatus, "invalid_submission", err.Error())
-		return
-	}
-
-	accepted, verifyErr := g.challenges.Verify(r.Context(), hostName, clientIP, sub)
-	if verifyErr != nil {
-		httpapi.Error(w, http.StatusServiceUnavailable, "store_unavailable", "verification store unavailable")
-		return
+	wafCfg := route.Config.WAF
+	provider := wafCfg.EffectiveVerification()
+	var accepted bool
+	var verifyErr error
+	if provider.Method == "pow" {
+		sub, errStatus, err := waf.ParseSubmission(r.Body)
+		if err != nil {
+			httpapi.Error(w, errStatus, "invalid_submission", err.Error())
+			return
+		}
+		accepted, verifyErr = g.challenges.Verify(r.Context(), hostName, clientIP, sub)
+		if verifyErr != nil {
+			httpapi.Error(w, http.StatusServiceUnavailable, "store_unavailable", "verification store unavailable")
+			return
+		}
+	} else {
+		var sub struct {
+			Token       string `json:"captcha_token"`
+			ChallengeID string `json:"challenge_id,omitempty"`
+		}
+		if status, err := httpapi.Decode(r.Body, captcha.MaxTokenSize+1024, &sub); err != nil {
+			httpapi.Error(w, status, "invalid_submission", "expected a CAPTCHA submission")
+			return
+		}
+		if strings.TrimSpace(sub.Token) == "" || len(sub.Token) > captcha.MaxTokenSize || len(sub.ChallengeID) > 128 {
+			httpapi.Error(w, http.StatusUnprocessableEntity, "invalid_submission", "a valid captcha_token is required")
+			return
+		}
+		accepted, verifyErr = g.captcha.Verify(r.Context(), provider, hostName, clientIP, sub.Token)
+		if verifyErr != nil {
+			httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "verification provider unavailable")
+			return
+		}
 	}
 	if !accepted {
 		httpapi.Error(w, http.StatusForbidden, "proof_rejected", "proof rejected")
 		return
 	}
 
-	wafCfg := route.Config.WAF
 	cookieVal := g.clearance.Issue(hostName, clientIP, wafCfg.ClearanceTTL)
 	http.SetCookie(w, &http.Cookie{
 		Name:     wafCfg.CookieName,
@@ -714,9 +745,15 @@ func (g *GatewayHandler) handleVerify(w http.ResponseWriter, r *http.Request, ro
 }
 
 func (g *GatewayHandler) handleCreateChallenge(w http.ResponseWriter, r *http.Request, route *proxy.SiteRoute, hostName, clientIP string) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		httpapi.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST is required")
+	cfg := route.Config.WAF
+	provider := cfg.EffectiveVerification()
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		httpapi.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST is required")
+		return
+	}
+	if r.Method == http.MethodGet || provider.Method != "pow" {
+		httpapi.Write(w, http.StatusOK, captcha.Describe(provider, cfg.Difficulty))
 		return
 	}
 	chalID, diff, err := g.challenges.Issue(
@@ -732,6 +769,7 @@ func (g *GatewayHandler) handleCreateChallenge(w http.ResponseWriter, r *http.Re
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.Write(w, http.StatusCreated, map[string]any{
+		"method":       "pow",
 		"challenge_id": chalID,
 		"difficulty":   diff,
 		"expires_in":   route.Config.WAF.ChallengeTTL,

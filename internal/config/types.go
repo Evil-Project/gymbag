@@ -424,6 +424,10 @@ func (rs *RuleSource) Validate() error {
 
 // SiteWAFConfig holds per-website WAF, verification level, and custom rules.
 type SiteWAFConfig struct {
+	Verification          VerificationConfig `json:"verification,omitzero"`
+	VerifyMethod          string             `json:"verify_method,omitempty"`
+	inheritedVerification VerificationConfig
+
 	VerifyLevel           VerifyLevel  `json:"verify_level"`
 	Difficulty            int          `json:"difficulty"`
 	ChallengeTTL          int          `json:"challenge_ttl"`
@@ -462,6 +466,9 @@ func DefaultSiteWAFConfig() SiteWAFConfig {
 
 // Validate checks SiteWAFConfig invariants and validates all custom rules.
 func (w *SiteWAFConfig) Validate() error {
+	if err := w.validateVerification(); err != nil {
+		return err
+	}
 	if !w.VerifyLevel.Valid() {
 		return fmt.Errorf("verify_level must be from 0 to 3: 0 (always), 1 (only suspicious), 2 (only ai), 3 (suspicious & ai)")
 	}
@@ -1040,6 +1047,11 @@ func (c Config) Redacted() Config {
 		clone.TLS.EABHMACKey = RedactedValue
 	}
 	clone.RedisURL = RedactURLPassword(clone.RedisURL)
+	clone.Defaults.redactVerification()
+	clone.Sites = slices.Clone(c.Sites)
+	for i := range clone.Sites {
+		clone.Sites[i] = clone.Sites[i].Redacted()
+	}
 	return clone
 }
 
@@ -1258,6 +1270,9 @@ func (c *Config) Validate() error {
 	if err := c.Defaults.Validate(); err != nil {
 		return fmt.Errorf("defaults: %w", err)
 	}
+	for i := range c.Sites {
+		c.Sites[i].WAF.inheritedVerification = c.Defaults.Verification
+	}
 	if c.Secret != "" && len(c.Secret) < MinSecretLength {
 		return fmt.Errorf("secret must be at least %d characters (use a long random value, or remove it to let Gymbag generate one in <cert_dir>/secret)", MinSecretLength)
 	}
@@ -1284,6 +1299,7 @@ func withWAFDefaults(w SiteWAFConfig) SiteWAFConfig {
 		!w.CookieSecure && w.RateLimit == 0 && w.RateWindow == 0 && w.DefaultRules == nil && len(w.Rules) == 0 &&
 		len(w.RemoteRules) == 0 && len(w.RuleSources) == 0 && len(w.CustomAIBots) == 0 &&
 		len(w.CustomSuspiciousUAs) == 0 && len(w.CustomSuspiciousPaths) == 0 {
+		def.Verification, def.VerifyMethod = w.Verification, w.VerifyMethod
 		return def
 	}
 	if w.Difficulty == 0 {

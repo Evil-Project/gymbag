@@ -12,6 +12,7 @@ import (
 	"gymbag/internal/host"
 	"gymbag/internal/proxy"
 	"gymbag/internal/waf"
+	"gymbag/internal/waf/captcha"
 )
 
 type routeCtxKey struct{}
@@ -121,7 +122,21 @@ func HSTSMiddleware(enabled *atomic.Bool, next http.Handler) http.Handler {
 	})
 }
 
-// WAFMiddleware enforces per-website WAF policies, issuing PoW challenges or block pages as needed.
+func writeSiteChallenge(w http.ResponseWriter, r *http.Request, route *proxy.SiteRoute, hostName, clientIP string, challenges waf.ChallengeManager, pages waf.PageRenderer) {
+	cfg := route.Config.WAF
+	if provider := cfg.EffectiveVerification(); provider.Method != "pow" {
+		captcha.WriteChallenge(w, provider)
+		return
+	}
+	id, diff, err := challenges.Issue(r.Context(), hostName, clientIP, cfg.Difficulty, cfg.ChallengeTTL)
+	if err != nil {
+		http.Error(w, "failed to issue challenge", http.StatusInternalServerError)
+		return
+	}
+	pages.WriteChallenge(w, id, diff)
+}
+
+// WAFMiddleware enforces per-website WAF policies, issuing challenges or block pages as needed.
 func WAFMiddleware(
 	challenges waf.ChallengeManager,
 	pages waf.PageRenderer,
@@ -167,18 +182,7 @@ func WAFMiddleware(
 			pages.WriteReject(w, decision.Reason, decision.StatusCode)
 			return
 		case waf.ActionChallenge:
-			chalID, diff, err := challenges.Issue(
-				r.Context(),
-				hostName,
-				clientIP,
-				route.Config.WAF.Difficulty,
-				route.Config.WAF.ChallengeTTL,
-			)
-			if err != nil {
-				http.Error(w, "failed to issue challenge", http.StatusInternalServerError)
-				return
-			}
-			pages.WriteChallenge(w, chalID, diff)
+			writeSiteChallenge(w, r, route, hostName, clientIP, challenges, pages)
 			return
 		default:
 			next.ServeHTTP(responseWriterFor(decision, w), r)

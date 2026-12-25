@@ -161,7 +161,7 @@ func LoadWithEnv(opts LoadOptions, getenv func(string) string) (Config, error) {
 			sc := SiteConfig{
 				Domain:  d,
 				Protect: true,
-				WAF:     cloneSiteWAF(cfg.Defaults),
+				WAF:     cfg.Defaults.SiteDefaults(),
 				Headers: cloneHeaderMap(baseHeaders),
 				Auth:    baseAuth.Clone(),
 				Mascot:  baseMascot.Clone(),
@@ -441,7 +441,7 @@ func applyEnv(base *Config, getenv func(string) string) (Config, error) {
 					Domain:    d,
 					Upstreams: []string{target},
 					Protect:   true,
-					WAF:       cloneSiteWAF(cfg.Defaults),
+					WAF:       cfg.Defaults.SiteDefaults(),
 				})
 			}
 		}

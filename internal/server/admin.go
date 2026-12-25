@@ -66,28 +66,30 @@ type ConfigController interface {
 
 // SitePatchPayload defines partial update fields for PATCH /api/v1/sites/{domain}.
 type SitePatchPayload struct {
-	Upstreams    *[]string                 `json:"upstreams,omitempty"`
-	Routes       *[]config.RouteConfig     `json:"routes,omitempty"`
-	Headers      *map[string]string        `json:"headers,omitempty"`
-	Auth         *config.ForwardAuthConfig `json:"auth,omitempty"`
-	ClearAuth    bool                      `json:"clear_auth,omitempty"`
-	Protect      *bool                     `json:"protect,omitempty"`
-	VerifyLevel  *config.VerifyLevel       `json:"verify_level,omitempty"`
-	Difficulty   *int                      `json:"difficulty,omitempty"`
-	RateLimit    *int                      `json:"rate_limit,omitempty"`
-	RateWindow   *int                      `json:"rate_window,omitempty"`
-	ChallengeTTL *int                      `json:"challenge_ttl,omitempty"`
-	ClearanceTTL *int                      `json:"clearance_ttl,omitempty"`
-	CookieName   *string                   `json:"cookie_name,omitempty"`
-	CookieSecure *bool                     `json:"cookie_secure,omitempty"`
-	DefaultRules *bool                     `json:"default_rules,omitempty"`
-	Rules        *[]config.CustomRule      `json:"rules,omitempty"`
-	RemoteRules  *[]string                 `json:"remote_rules,omitempty"`
-	RuleSources  *[]config.RuleSource      `json:"rule_sources,omitempty"`
-	CertFile     *string                   `json:"cert_file,omitempty"`
-	KeyFile      *string                   `json:"key_file,omitempty"`
-	Mascot       *config.MascotConfig      `json:"mascot,omitempty"`
-	ClearMascot  bool                      `json:"clear_mascot,omitempty"`
+	Verification *config.VerificationConfig `json:"verification,omitempty"`
+	VerifyMethod *string                    `json:"verify_method,omitempty"`
+	Upstreams    *[]string                  `json:"upstreams,omitempty"`
+	Routes       *[]config.RouteConfig      `json:"routes,omitempty"`
+	Headers      *map[string]string         `json:"headers,omitempty"`
+	Auth         *config.ForwardAuthConfig  `json:"auth,omitempty"`
+	ClearAuth    bool                       `json:"clear_auth,omitempty"`
+	Protect      *bool                      `json:"protect,omitempty"`
+	VerifyLevel  *config.VerifyLevel        `json:"verify_level,omitempty"`
+	Difficulty   *int                       `json:"difficulty,omitempty"`
+	RateLimit    *int                       `json:"rate_limit,omitempty"`
+	RateWindow   *int                       `json:"rate_window,omitempty"`
+	ChallengeTTL *int                       `json:"challenge_ttl,omitempty"`
+	ClearanceTTL *int                       `json:"clearance_ttl,omitempty"`
+	CookieName   *string                    `json:"cookie_name,omitempty"`
+	CookieSecure *bool                      `json:"cookie_secure,omitempty"`
+	DefaultRules *bool                      `json:"default_rules,omitempty"`
+	Rules        *[]config.CustomRule       `json:"rules,omitempty"`
+	RemoteRules  *[]string                  `json:"remote_rules,omitempty"`
+	RuleSources  *[]config.RuleSource       `json:"rule_sources,omitempty"`
+	CertFile     *string                    `json:"cert_file,omitempty"`
+	KeyFile      *string                    `json:"key_file,omitempty"`
+	Mascot       *config.MascotConfig       `json:"mascot,omitempty"`
+	ClearMascot  bool                       `json:"clear_mascot,omitempty"`
 }
 
 // NewAdminHandler routes /api/v1 requests. It must be wrapped in AdminHostGuard
@@ -535,6 +537,15 @@ func handleAdminConfig(w http.ResponseWriter, r *http.Request, ctrl configEditor
 			return
 		}
 		cur := ctrl.Snapshot()
+		next.Defaults.RestoreVerificationSecret(cur.Defaults)
+		for i := range next.Sites {
+			site := &next.Sites[i]
+			if site.WAF.Verification.SecretKey == config.RedactedValue {
+				if idx := findSiteIndex(cur, host.Normalize(site.Domain)); idx >= 0 {
+					site.WAF.RestoreVerificationSecret(cur.Sites[idx].WAF)
+				}
+			}
+		}
 		if next.Secret == "" || next.Secret == config.RedactedValue {
 			next.Secret = cur.Secret
 		}
@@ -569,7 +580,7 @@ func handleAdminConfig(w http.ResponseWriter, r *http.Request, ctrl configEditor
 func handleAdminSitesCollection(w http.ResponseWriter, r *http.Request, ctrl configEditor) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		snap := ctrl.Snapshot()
+		snap := ctrl.Snapshot().Redacted()
 		if snap.Sites == nil {
 			snap.Sites = []config.SiteConfig{}
 		}
@@ -581,7 +592,7 @@ func handleAdminSitesCollection(w http.ResponseWriter, r *http.Request, ctrl con
 		snap := ctrl.Snapshot()
 		site := config.SiteConfig{
 			Protect: true,
-			WAF:     snap.Defaults,
+			WAF:     snap.Defaults.SiteDefaults(),
 		}
 		if !decodeAdminJSON(w, r, &site) {
 			return
@@ -602,7 +613,7 @@ func handleAdminSitesCollection(w http.ResponseWriter, r *http.Request, ctrl con
 			return
 		}
 		w.Header().Set("Location", "/api/v1/sites/"+url.PathEscape(site.Domain))
-		httpapi.Write(w, http.StatusCreated, site)
+		httpapi.Write(w, http.StatusCreated, site.Redacted())
 	default:
 		adminMethodNotAllowed(w, "GET, HEAD, POST")
 	}
@@ -648,6 +659,16 @@ func (patch SitePatchPayload) apply(site config.SiteConfig) config.SiteConfig {
 	}
 	if patch.VerifyLevel != nil {
 		target.WAF.VerifyLevel = *patch.VerifyLevel
+	}
+	if patch.Verification != nil || patch.VerifyMethod != nil {
+		target.WAF.Verification = config.VerificationConfig{}
+		if patch.Verification != nil {
+			target.WAF.Verification = *patch.Verification
+		}
+		if patch.VerifyMethod != nil {
+			target.WAF.VerifyMethod = *patch.VerifyMethod
+		}
+		target.WAF.RestoreVerificationSecret(site.WAF)
 	}
 	if patch.Difficulty != nil {
 		target.WAF.Difficulty = *patch.Difficulty
@@ -711,18 +732,19 @@ func handleAdminSiteItem(w http.ResponseWriter, r *http.Request, ctrl configEdit
 
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		httpapi.Write(w, http.StatusOK, snap.Sites[idx])
+		httpapi.Write(w, http.StatusOK, snap.Sites[idx].Redacted())
 
 	case http.MethodPut:
 		updated := config.SiteConfig{
 			Domain:  domain,
 			Protect: true,
-			WAF:     snap.Defaults,
+			WAF:     snap.Defaults.SiteDefaults(),
 		}
 		if !decodeAdminJSON(w, r, &updated) {
 			return
 		}
 		updated.Domain = domain
+		updated.WAF.RestoreVerificationSecret(snap.Sites[idx].WAF)
 		if err := updated.Validate(); err != nil {
 			httpapi.Error(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 			return
@@ -734,7 +756,7 @@ func handleAdminSiteItem(w http.ResponseWriter, r *http.Request, ctrl configEdit
 			httpapi.Error(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 			return
 		}
-		httpapi.Write(w, http.StatusOK, updated)
+		httpapi.Write(w, http.StatusOK, updated.Redacted())
 
 	case http.MethodPatch:
 		var patch SitePatchPayload
@@ -753,7 +775,7 @@ func handleAdminSiteItem(w http.ResponseWriter, r *http.Request, ctrl configEdit
 			httpapi.Error(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 			return
 		}
-		httpapi.Write(w, http.StatusOK, target)
+		httpapi.Write(w, http.StatusOK, target.Redacted())
 
 	case http.MethodDelete:
 		if len(snap.Sites) <= 1 && !snap.SSHEnabled() && !snap.MinecraftEnabled() {

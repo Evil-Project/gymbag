@@ -454,26 +454,28 @@ func MarshalConciseJSONConfig(c Config) ([]byte, error) {
 	defWAF := DefaultSiteWAFConfig()
 
 	type conciseWAF struct {
-		VerifyLevel           *VerifyLevel `json:"verify_level,omitempty"`
-		Difficulty            int          `json:"difficulty,omitempty"`
-		ChallengeTTL          int          `json:"challenge_ttl,omitempty"`
-		ClearanceTTL          int          `json:"clearance_ttl,omitempty"`
-		CookieName            string       `json:"cookie_name,omitempty"`
-		CookieSecure          *bool        `json:"cookie_secure,omitempty"`
-		RateLimit             int          `json:"rate_limit,omitempty"`
-		RateWindow            int          `json:"rate_window,omitempty"`
-		DefaultRules          *bool        `json:"default_rules,omitempty"`
-		Rules                 []CustomRule `json:"rules,omitempty"`
-		RemoteRules           []string     `json:"remote_rules,omitempty"`
-		RuleSources           []RuleSource `json:"rule_sources,omitempty"`
-		CustomAIBots          []string     `json:"custom_ai_bots,omitempty"`
-		CustomSuspiciousUAs   []string     `json:"custom_suspicious_uas,omitempty"`
-		CustomSuspiciousPaths []string     `json:"custom_suspicious_paths,omitempty"`
+		Verification          VerificationConfig `json:"verification,omitzero"`
+		VerifyMethod          string             `json:"verify_method,omitempty"`
+		VerifyLevel           *VerifyLevel       `json:"verify_level,omitempty"`
+		Difficulty            int                `json:"difficulty,omitempty"`
+		ChallengeTTL          int                `json:"challenge_ttl,omitempty"`
+		ClearanceTTL          int                `json:"clearance_ttl,omitempty"`
+		CookieName            string             `json:"cookie_name,omitempty"`
+		CookieSecure          *bool              `json:"cookie_secure,omitempty"`
+		RateLimit             int                `json:"rate_limit,omitempty"`
+		RateWindow            int                `json:"rate_window,omitempty"`
+		DefaultRules          *bool              `json:"default_rules,omitempty"`
+		Rules                 []CustomRule       `json:"rules,omitempty"`
+		RemoteRules           []string           `json:"remote_rules,omitempty"`
+		RuleSources           []RuleSource       `json:"rule_sources,omitempty"`
+		CustomAIBots          []string           `json:"custom_ai_bots,omitempty"`
+		CustomSuspiciousUAs   []string           `json:"custom_suspicious_uas,omitempty"`
+		CustomSuspiciousPaths []string           `json:"custom_suspicious_paths,omitempty"`
 	}
 
 	buildConciseWAF := func(w SiteWAFConfig, includeVerify bool) *conciseWAF {
-		cw := &conciseWAF{}
-		hasField := false
+		cw := &conciseWAF{Verification: w.Verification, VerifyMethod: w.VerifyMethod}
+		hasField := w.Verification != (VerificationConfig{}) || w.VerifyMethod != ""
 		if includeVerify {
 			v := w.VerifyLevel
 			cw.VerifyLevel = &v

@@ -1233,6 +1233,10 @@ func applyGlobalDirective(
 		return nil, nil
 	}
 
+	if handled, err := parseVerification(item, waf); handled {
+		return nil, err
+	}
+
 	if isGlobalScope && len(words) > 0 {
 		if lw := strings.ToLower(words[0]); lw == "authelia" || lw == "forward_auth" {
 			authCfg, handled, err := parseAuthDirective(item, st.authelia, nil, true)
@@ -1378,6 +1382,12 @@ func applyGlobalDirective(
 				}
 			}
 			for _, subItem := range item.sub.body {
+				if handled, err := parseVerification(subItem, waf); handled {
+					if err != nil {
+						return nil, err
+					}
+					continue
+				}
 				if subItem.sub != nil && len(subItem.words) > 0 && strings.EqualFold(subItem.words[0], "ruleset") {
 					rs, err := parseRuleSourceBlock(subItem.sub)
 					if err != nil {
@@ -1969,7 +1979,7 @@ func ParseCaddyfileWithBaseDir(text, baseDir string) (Config, error) {
 				return Config{}, fmt.Errorf("site block requires at least one domain")
 			}
 
-			siteWAF := cloneSiteWAF(st.defaultWAF)
+			siteWAF := st.defaultWAF.SiteDefaults()
 			siteProtect := st.defaultProtect
 			protectExplicit := false
 			var siteUpstreams []string
@@ -2229,7 +2239,7 @@ func ParseCaddyfileWithBaseDir(text, baseDir string) (Config, error) {
 				Upstreams: append([]string(nil), st.flatUpstreams...),
 				Auth:      st.authelia.Clone(),
 				Protect:   effectiveProtect,
-				WAF:       cloneSiteWAF(st.defaultWAF),
+				WAF:       st.defaultWAF.SiteDefaults(),
 			})
 		}
 	}
@@ -2538,6 +2548,9 @@ func parseMinecraftBlock(block *parsedBlock, st *parseState) (MinecraftConfig, e
 
 func cloneSiteWAF(in SiteWAFConfig) SiteWAFConfig {
 	out := in
+	if in.Verification.MinScore != nil {
+		out.Verification.MinScore = new(*in.Verification.MinScore)
+	}
 	if in.DefaultRules != nil {
 		v := *in.DefaultRules
 		out.DefaultRules = &v
@@ -2813,6 +2826,7 @@ func FormatConfig(cfg Config) string {
 	if cfg.RulesWatchInterval != 0 && cfg.RulesWatchInterval != DefaultRulesWatchInterval {
 		globalLines = append(globalLines, fmt.Sprintf("    rules_watch_interval %d", cfg.RulesWatchInterval))
 	}
+	globalLines = append(globalLines, formatVerification(cfg.Defaults)...)
 	for _, rs := range cfg.Defaults.RuleSources {
 		globalLines = append(globalLines, formatRuleSourceLines("    ", rs)...)
 	}
@@ -2850,6 +2864,9 @@ func FormatConfig(cfg Config) string {
 		for _, ln := range formatAuthLines("    ", site.Auth, cfg.Authelia) {
 			b.WriteString(ln)
 			b.WriteByte('\n')
+		}
+		for _, ln := range formatVerification(site.WAF) {
+			b.WriteString(ln + "\n")
 		}
 		if !site.Protect {
 			b.WriteString("    protect off\n")

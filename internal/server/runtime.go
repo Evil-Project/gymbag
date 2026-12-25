@@ -46,6 +46,7 @@ type RuntimeOptions struct {
 	LocalWatchInterval   time.Duration
 	HTTPTransport        http.RoundTripper
 	AuthHTTPClient       *http.Client
+	CaptchaVerifier      CaptchaVerifier
 	WSDialer             proxy.DialContextFunc
 	ACMEHTTP             *http.Client
 	HostsFilePath        string
@@ -610,6 +611,9 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 	remoteMgr.SetOnUpdate(rt.reloadRouter)
 
 	gateway := NewGatewayHandler(challenges, clearance, httpProxy, wsProxy, board, trustedNets)
+	if opts.CaptchaVerifier != nil {
+		gateway.captcha = opts.CaptchaVerifier
+	}
 	gateway.SetAssets(assetStore)
 	authClient := opts.AuthHTTPClient
 	if authClient == nil && opts.HTTPTransport != nil {
@@ -675,18 +679,7 @@ func BuildRuntime(ctx context.Context, cfg config.Config, opts RuntimeOptions) (
 			renderer.WriteReject(w, decision.Reason, decision.StatusCode)
 			return
 		case waf.ActionChallenge:
-			chalID, diff, cErr := challenges.Issue(
-				r.Context(),
-				hostName,
-				clientIP,
-				route.Config.WAF.Difficulty,
-				route.Config.WAF.ChallengeTTL,
-			)
-			if cErr != nil {
-				http.Error(w, "failed to issue challenge", http.StatusInternalServerError)
-				return
-			}
-			renderer.WriteChallenge(w, chalID, diff)
+			writeSiteChallenge(w, r, route, hostName, clientIP, challenges, renderer)
 			return
 		default:
 			gateway.ServeRouted(responseWriterFor(decision, w), r, route, hostName, clientIP, false)
