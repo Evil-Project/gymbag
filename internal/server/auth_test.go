@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"gymbag/internal/config"
+	"gymbag/internal/proxy"
 )
 
 func TestRuntimeAutheliaForwardAuthExecution(t *testing.T) {
@@ -196,7 +197,14 @@ func TestRuntimeAutheliaForwardAuthExecution(t *testing.T) {
 
 	// 4. except_paths bypasses Authelia.
 	authCalls, upstreamCalls = 0, 0
-	recHealth := send("app.example.com", http.MethodGet, "/healthz", nil)
+	recHealth := send("app.example.com", http.MethodGet, "/healthz", map[string]string{
+		"Remote-User": "spoof", "Remote_Groups": "admins", "X-User-Email": "spoof@example.com",
+	})
+	for _, key := range []string{"Remote-User", "Remote_Groups", "X-User-Email"} {
+		if lastUpstreamHdrs.Get(key) != "" {
+			t.Errorf("excepted path forwarded unverified %s", key)
+		}
+	}
 	if recHealth.Code != http.StatusOK || authCalls != 0 || upstreamCalls != 1 {
 		t.Fatalf("expected /healthz to bypass Authelia, got code=%d auth=%d up=%d", recHealth.Code, authCalls, upstreamCalls)
 	}
@@ -328,5 +336,38 @@ func TestWarnInsecureAuthTLS(t *testing.T) {
 	}
 	if strings.Contains(out, "verified.example.com") {
 		t.Fatalf("site with TLS verification enabled must not warn, got:\n%s", out)
+	}
+}
+
+func TestForwardAuthNeverApprovesLoginRedirect(t *testing.T) {
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return nil },
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path != "/check" {
+				t.Errorf("auth client followed redirect to %s", r.URL)
+			}
+			return &http.Response{StatusCode: 302, Header: http.Header{"Location": {"/login"}}, Body: http.NoBody}, nil
+		}),
+	}
+	fa := NewForwardAuthenticator(client, nil)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "https://app.example.com/", nil)
+	auth := &proxy.CompiledAuth{EndpointURL: "https://auth.example.com/check"}
+	if _, allowed := fa.Authenticate(rec, req, auth, req.Host, "192.0.2.5", "https"); allowed || rec.Code != 302 || rec.Header().Get("Location") != "/login" {
+		t.Fatalf("redirect was not returned to browser: %v, %d, %v", allowed, rec.Code, rec.Header())
+	}
+	if client.CheckRedirect(nil, nil) != nil {
+		t.Fatal("modified caller's redirect policy")
+	}
+}
+
+func TestGatewayWithoutAuthenticatorDeniesProtectedRoute(t *testing.T) {
+	req := httptest.NewRequest("GET", "https://app.example.com/", nil)
+	rec := httptest.NewRecorder()
+	g := &GatewayHandler{}
+	route := &proxy.SiteRoute{Auth: &proxy.CompiledAuth{EndpointURL: "https://auth.example.com/check"}}
+	g.ServeRouted(rec, req, route, req.Host, "192.0.2.5", false)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("unavailable authenticator: %d", rec.Code)
 	}
 }

@@ -137,7 +137,7 @@ func (ws *WebSocketProxy) ForwardUpstream(w http.ResponseWriter, r *http.Request
 	}
 	if upResp.StatusCode != http.StatusSwitchingProtocols {
 		defer upResp.Body.Close()
-		connOpts := connectionOptions(upResp.Header)
+		connOpts := ConnectionOptions(upResp.Header)
 		for k, vals := range upResp.Header {
 			if isHopByHopCanonical(k) || k == "Alt-Svc" || k == "Strict-Transport-Security" {
 				continue

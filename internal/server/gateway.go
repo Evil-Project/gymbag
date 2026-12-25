@@ -98,7 +98,7 @@ func NewGatewayHandler(
 	}
 }
 
-// SetAuthenticator configures the optional forward-authentication verifier used by ServeRouted.
+// SetAuthenticator configures the verifier used by ServeRouted. Protected paths fail closed without one.
 func (g *GatewayHandler) SetAuthenticator(auth *ForwardAuthenticator) {
 	g.auth = auth
 }
@@ -175,7 +175,7 @@ func (g *GatewayHandler) ServeRouted(
 	if matched != nil && matched.Auth != nil {
 		effectiveAuth = matched.Auth
 	}
-	if effectiveAuth != nil && g.auth != nil {
+	if effectiveAuth != nil {
 		authedReq, ok := g.auth.Authenticate(w, r, effectiveAuth, hostName, clientIP, scheme)
 		if !ok {
 			return

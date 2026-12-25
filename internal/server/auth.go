@@ -57,16 +57,15 @@ func noFollowRedirect(*http.Request, []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
-// NewForwardAuthenticator constructs a ForwardAuthenticator using baseClient (or tuned defaults if nil).
+// NewForwardAuthenticator constructs a ForwardAuthenticator using a copy of baseClient
+// (or tuned defaults if nil). Login redirects always go back to the requesting client.
 func NewForwardAuthenticator(baseClient *http.Client, logger *slog.Logger) *ForwardAuthenticator {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	if baseClient != nil {
 		std := *baseClient
-		if std.CheckRedirect == nil {
-			std.CheckRedirect = noFollowRedirect
-		}
+		std.CheckRedirect = noFollowRedirect
 		insecure := std
 		if tr, ok := std.Transport.(*http.Transport); ok && tr != nil {
 			trClone := tr.Clone()
@@ -128,8 +127,24 @@ func (fa *ForwardAuthenticator) Authenticate(
 	auth *proxy.CompiledAuth,
 	hostName, clientIP, scheme string,
 ) (*http.Request, bool) {
-	if fa == nil || auth == nil || !auth.AppliesToRequestPath(r.URL.Path) {
+	if auth == nil {
 		return r, true
+	}
+
+	// An exception skips the auth request, but the backend still trusts the
+	// configured identity headers. Only the auth service may supply them.
+	outReq := *r
+	outReq.Header = r.Header.Clone()
+	for _, dst := range auth.StripDst {
+		outReq.Header.Del(dst)
+	}
+	proxy.DeleteUnderscoreVariants(outReq.Header, auth.StripDst...)
+	if !auth.AppliesToRequestPath(r.URL.Path) {
+		return &outReq, true
+	}
+	if fa == nil || fa.client == nil {
+		http.Error(w, "authentication service unavailable", http.StatusBadGateway)
+		return nil, false
 	}
 
 	timeout := time.Duration(auth.Config.Timeout) * time.Second
@@ -166,8 +181,8 @@ func (fa *ForwardAuthenticator) Authenticate(
 		stripSet[dst] = struct{}{}
 	}
 
-	connOpts := authConnectionOptions(r.Header)
-	for k, vals := range r.Header {
+	connOpts := proxy.ConnectionOptions(r.Header)
+	for k, vals := range outReq.Header {
 		lower := strings.ToLower(k)
 		if lower == "host" || lower == "content-length" || lower == "content-type" || lower == "content-encoding" {
 			continue
@@ -176,9 +191,6 @@ func (fa *ForwardAuthenticator) Authenticate(
 			continue
 		}
 		if _, customHop := connOpts[lower]; customHop {
-			continue
-		}
-		if _, isStrip := stripSet[http.CanonicalHeaderKey(k)]; isStrip {
 			continue
 		}
 		subReq.Header[k] = slices.Clone(vals)
@@ -249,13 +261,6 @@ func (fa *ForwardAuthenticator) Authenticate(
 			w.Header().Add("Set-Cookie", sc)
 		}
 
-		outReq := *r
-		outReq.Header = r.Header.Clone()
-		for _, dst := range auth.StripDst {
-			outReq.Header.Del(dst)
-		}
-		// "Remote_User" reaches Rack/CGI/WSGI/PHP backends as the same HTTP_REMOTE_USER as "Remote-User".
-		proxy.DeleteUnderscoreVariants(outReq.Header, auth.StripDst...)
 		var injected []string
 		for _, pair := range auth.CopyPairs {
 			if vals := resp.Header.Values(pair.Src); len(vals) > 0 {
@@ -281,7 +286,7 @@ func (fa *ForwardAuthenticator) Authenticate(
 		return nil, false
 	}
 
-	respConnOpts := authConnectionOptions(resp.Header)
+	respConnOpts := proxy.ConnectionOptions(resp.Header)
 	for k, vals := range resp.Header {
 		lower := strings.ToLower(k)
 		if lower == "content-length" {
@@ -335,27 +340,6 @@ func protectInjectedHeaders(h http.Header, injected map[string]struct{}) {
 		return
 	}
 	h["Connection"] = []string{strings.Join(kept, ", ")}
-}
-
-func authConnectionOptions(h http.Header) map[string]struct{} {
-	connVals := h["Connection"]
-	if len(connVals) == 0 {
-		return nil
-	}
-	var opts map[string]struct{}
-	for _, raw := range connVals {
-		for _, part := range strings.Split(raw, ",") {
-			tok := strings.ToLower(strings.TrimSpace(part))
-			if tok == "" || tok == "keep-alive" || tok == "close" {
-				continue
-			}
-			if opts == nil {
-				opts = make(map[string]struct{}, 2)
-			}
-			opts[tok] = struct{}{}
-		}
-	}
-	return opts
 }
 
 func acceptsHTML(r *http.Request) bool {

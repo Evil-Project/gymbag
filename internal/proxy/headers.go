@@ -31,7 +31,9 @@ var hopByHopHeaders = map[string]struct{}{
 	"upgrade":             {},
 }
 
-func connectionOptions(h http.Header) map[string]struct{} {
+// ConnectionOptions returns the lower-case hop-by-hop names nominated by
+// Connection headers. All forwarding paths must drop these fields.
+func ConnectionOptions(h http.Header) map[string]struct{} {
 	connVals := h["Connection"]
 	if len(connVals) == 0 {
 		return nil
@@ -183,7 +185,7 @@ func ForwardRequestHeaders(src http.Header, rawHost, clientIP, scheme string) ht
 }
 
 func forwardRequestHeaders(src http.Header, rawHost, clientIP, scheme string, verified map[string]struct{}) http.Header {
-	connOpts := connectionOptions(src)
+	connOpts := ConnectionOptions(src)
 	dst := make(http.Header, len(src)+4)
 	for k, vals := range src {
 		if isHopByHopCanonical(k) || k == "Host" || k == "Content-Length" || dropSpoofable(k, verified) {
@@ -285,7 +287,7 @@ func CopyResponseHeaders(dst, src http.Header, upstream, hostHeader string, http
 }
 
 func copyResponseHeadersParsed(dst, src http.Header, up ParsedUpstream, hostHeader, scheme string, httpPort, httpsPort int) {
-	connOpts := connectionOptions(src)
+	connOpts := ConnectionOptions(src)
 	var origin string
 	originReady := false
 
@@ -438,7 +440,7 @@ func WebSocketForwardHeaders(src http.Header, rawHost, clientIP, scheme string) 
 }
 
 func webSocketForwardHeaders(src http.Header, rawHost, clientIP, scheme string, verified map[string]struct{}) http.Header {
-	connOpts := connectionOptions(src)
+	connOpts := ConnectionOptions(src)
 	dst := make(http.Header, len(src)+6)
 	for k, vals := range src {
 		lower := strings.ToLower(k)

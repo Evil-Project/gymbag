@@ -22,7 +22,11 @@ import (
 )
 
 var consoleHTTPClientFactory = func(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout}
+	// Never forward the admin token or replay a command to a redirect target.
+	return &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 func runConsoleCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
