@@ -105,3 +105,39 @@ func TestPortalRejectsInvalidOrConsumedTickets(t *testing.T) {
 		t.Fatalf("clearance after rejected ticket: %v, %v", ok, err)
 	}
 }
+
+func TestPortalAssetCachingAndRouting(t *testing.T) {
+	p := NewVerifyPortal(nil, nil, nil, nil)
+	p.SetMascot(waf.MascotSources{}, waf.NewAssetStore())
+	request := func(method, path, etag string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("If-None-Match", etag)
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s = %d, want %d", method, path, rec.Code, want)
+		}
+		return rec
+	}
+	asset := "/.waf/assets/" + waf.HappyAsset
+	rec := request("GET", asset, "", 200)
+	etag := rec.Header().Get("ETag")
+	if etag == "" || rec.Body.Len() == 0 || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("missing asset or cache/security headers")
+	}
+	if request("HEAD", asset, "", 200).Body.Len() != 0 || request("GET", "/.waf/v1/assets/"+waf.HappyAsset, etag, 304).Body.Len() != 0 {
+		t.Fatal("unexpected response body")
+	}
+	request("GET", "/.waf/assets/.env", "", 404)
+	request("GET", "/verify/abc", "", 503)
+	request("POST", "/.waf/gate/verify", "", 503)
+	if rec := request("OPTIONS", "/.waf/gate/verify", "", 204); rec.Header().Get("Allow") != "POST, OPTIONS" {
+		t.Fatal("missing Allow")
+	}
+	for path, want := range map[string]bool{"/v/id": true, "/verify/id": true, "/.waf/gate/verify": true, "/app/v/id": false, "/verify": false} {
+		if IsGatePath(path) != want {
+			t.Errorf("wrong shared-port route for %q", path)
+		}
+	}
+}

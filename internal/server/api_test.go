@@ -1,13 +1,16 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"gymbag/internal/config"
+	"gymbag/internal/tlsmanager"
 )
 
 func apiCall(t *testing.T, h http.Handler, method, path, body string, want int) *httptest.ResponseRecorder {
@@ -209,6 +212,79 @@ func TestWAFResourceResponses(t *testing.T) {
 		}
 		if tc.status == 201 && (!strings.Contains(rec.Body.String(), "challenge_id") || rec.Header().Get("Location") != "") {
 			t.Fatal("challenge should be in response body")
+		}
+	}
+}
+
+// Reject otherwise valid edits to exercise failures after validation.
+type rejectingAdmin struct {
+	*recordingConfigController
+	renewErr error
+}
+
+func (a *rejectingAdmin) ReplaceConfig(config.Config) error           { return errors.New("reload failed") }
+func (a *rejectingAdmin) RenewTLS(context.Context) (TLSStatus, error) { return TLSStatus{}, a.renewErr }
+
+func TestAdminRejectedChanges(t *testing.T) {
+	cfg := config.Default()
+	cfg.Sites = []config.SiteConfig{protectedSite("app.test"), protectedSite("other.test")}
+	cfg.Sites[0].WAF.Rules = []config.CustomRule{{Name: "original", Action: "block", Paths: []string{"/a"}}}
+	ctrl := &rejectingAdmin{recordingConfigController: &recordingConfigController{mockConsoleController: newMockConsoleController(), cur: cfg}}
+	h := NewAdminHandler(ctrl)
+	before, _ := json.Marshal(ctrl.cur)
+	const sites = "/api/v1/sites"
+	const site = sites + "/app.test"
+	const rules = site + "/rules"
+	const rule = `{"action":"allow","paths":["/public"]}`
+	for _, tc := range []struct{ method, path, body string }{
+		{"PUT", "/api/v1/config", "{}"}, {"POST", sites, `{"domain":"new.test","upstreams":[":3000"]}`},
+		{"PUT", site, `{"upstreams":[":3000"]}`}, {"PATCH", site, `{"mascot":"https://cdn.test/icon.png"}`}, {"DELETE", site, ""},
+		{"POST", rules, rule}, {"PUT", rules, "[]"}, {"DELETE", rules + "/original", ""},
+	} {
+		rec := apiCall(t, h, tc.method, tc.path, tc.body, 422)
+		after, _ := json.Marshal(ctrl.cur)
+		if !strings.Contains(rec.Body.String(), "reload failed") || string(after) != string(before) {
+			t.Fatalf("%s %s: %s, changed=%v", tc.method, tc.path, rec.Body.String(), string(after) != string(before))
+		}
+		if tc.method != "DELETE" {
+			apiCall(t, h, tc.method, tc.path, "{", 400)
+		}
+	}
+	for _, path := range []string{sites, rules} {
+		apiCall(t, h, "POST", path, "{}", 422)
+	}
+	apiCall(t, h, "PUT", site, "{}", 422)
+	apiCall(t, h, "PATCH", site, `{"difficulty":99}`, 422)
+	ctrl.renewErr = &tlsmanager.CertificateError{Msg: "bad certificate"}
+	apiCall(t, h, "POST", "/api/v1/tls/renew", "", 422)
+	ctrl.renewErr = errors.New("internal failure")
+	apiCall(t, h, "POST", "/api/v1/tls/renew", "", 500)
+	ctrl.hasServer = false
+	apiCall(t, h, "GET", "/api/v1/minecraft/console", "", 404)
+	apiCall(t, h, "GET", "/api/v1/sites/%20", "", 404)
+}
+
+func TestAdminConsolePagination(t *testing.T) {
+	ctrl := newMockConsoleController()
+	h := NewAdminHandler(ctrl)
+	const path = "/api/v1/minecraft/console"
+	for _, query := range []string{"?since=-1", "?limit=-1", "?limit=bad"} {
+		apiCall(t, h, "GET", path+query, "", 400)
+	}
+	for _, body := range []string{`{"command":"  "}`, `{"command":"list\nstop"}`} {
+		apiCall(t, h, "POST", path, body, 400)
+	}
+	for range 1002 {
+		ctrl.pushLine("stdout", "hello")
+	}
+	for _, tc := range []struct {
+		query        string
+		first, total int
+	}{{"?limit=5000", 3, 1000}, {"?limit=0", 0, 0}, {"?since=1000", 1001, 2}} {
+		rec := apiCall(t, h, "GET", path+tc.query, "", 200)
+		var got struct{ Lines []struct{ Seq int } }
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Lines == nil || len(got.Lines) != tc.total || (tc.total > 0 && got.Lines[0].Seq != tc.first) {
+			t.Fatalf("%s: %d lines, err %v", tc.query, len(got.Lines), err)
 		}
 	}
 }
