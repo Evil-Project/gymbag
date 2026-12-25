@@ -98,6 +98,7 @@ func NewRedisStoreWithDialer(ctx context.Context, redisURL string, dial DialCont
 	return rs, nil
 }
 
+// SaveChallenge issues a challenge or updates a live record without extending its lifetime.
 func (r *RedisStore) SaveChallenge(ctx context.Context, challengeID string, record ChallengeRecord, ttlSeconds int) error {
 	payload, err := record.Marshal()
 	if err != nil {
@@ -108,22 +109,16 @@ func (r *RedisStore) SaveChallenge(ctx context.Context, challengeID string, reco
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	expiry := ttlSeconds
-	if expiry <= 0 {
-		val, ttlErr := r.doLocked(ctx, "TTL", key)
-		if ttlErr == nil {
-			if rem, ok := val.(int64); ok && rem > 0 {
-				expiry = int(rem)
-			}
-		}
-		if expiry <= 0 {
-			expiry = 1
-		}
+	if ttlSeconds <= 0 {
+		// A different replica may already have consumed this challenge.
+		_, err = r.doLocked(ctx, "SET", key, payload, "XX", "KEEPTTL")
+	} else {
+		_, err = r.doLocked(ctx, "SET", key, payload, "EX", strconv.Itoa(ttlSeconds))
 	}
-	_, err = r.doLocked(ctx, "SET", key, payload, "EX", strconv.Itoa(expiry))
 	return err
 }
 
+// GetChallenge returns the live record for challengeID, or nil if absent.
 func (r *RedisStore) GetChallenge(ctx context.Context, challengeID string) (*ChallengeRecord, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -143,11 +138,16 @@ func (r *RedisStore) GetChallenge(ctx context.Context, challengeID string) (*Cha
 	return &rec, nil
 }
 
-func (r *RedisStore) DeleteChallenge(ctx context.Context, challengeID string) error {
+// ConsumeChallenge succeeds only on the replica that removed the live challenge.
+func (r *RedisStore) ConsumeChallenge(ctx context.Context, challengeID string) (bool, error) {
+	return r.consume(ctx, challengeKey(challengeID))
+}
+
+func (r *RedisStore) consume(ctx context.Context, key string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	_, err := r.doLocked(ctx, "DEL", challengeKey(challengeID))
-	return err
+	n, err := r.doLocked(ctx, "DEL", key)
+	return n == int64(1), err
 }
 
 // SaveGateTicket stores a verification ticket under gymbag:ticket:<token> in Redis.
@@ -184,12 +184,9 @@ func (r *RedisStore) GetGateTicket(ctx context.Context, token string) (*GateTick
 	return &ticket, nil
 }
 
-// DeleteGateTicket deletes a verification ticket from Redis.
-func (r *RedisStore) DeleteGateTicket(ctx context.Context, token string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	_, err := r.doLocked(ctx, "DEL", gateTicketKey(token))
-	return err
+// ConsumeGateTicket succeeds only on the replica that removed the live ticket.
+func (r *RedisStore) ConsumeGateTicket(ctx context.Context, token string) (bool, error) {
+	return r.consume(ctx, gateTicketKey(token))
 }
 
 // SaveClearance persists an IP clearance entry for (service, clientIP) in Redis.

@@ -78,33 +78,31 @@ func NewMemoryStoreWithClock(clock func() time.Time) *MemoryStore {
 	return m
 }
 
+// SaveChallenge issues a challenge or updates a live record without extending its lifetime.
 func (m *MemoryStore) SaveChallenge(_ context.Context, challengeID string, record ChallengeRecord, ttlSeconds int) error {
 	m.chalMu.Lock()
 	defer m.chalMu.Unlock()
 
 	now := m.now()
 	m.maybeSweepChallengesLocked(now)
-	if _, exists := m.challenges[challengeID]; !exists {
-		makeRoom(m.challenges, m.maxChallenges, func(e challengeEntry) bool { return !e.expiresAt.After(now) })
-	}
-
-	var expiresAt time.Time
+	cur, exists := m.challenges[challengeID]
 	if ttlSeconds <= 0 {
-		if cur, ok := m.challenges[challengeID]; ok && cur.expiresAt.After(now) {
-			expiresAt = cur.expiresAt
-		} else {
-			expiresAt = now.Add(time.Second)
+		// A delayed failed attempt must never recreate a consumed or expired challenge.
+		if !exists || !cur.expiresAt.After(now) {
+			return nil
 		}
 	} else {
-		expiresAt = now.Add(time.Duration(ttlSeconds) * time.Second)
+		if !exists {
+			makeRoom(m.challenges, m.maxChallenges, func(e challengeEntry) bool { return !e.expiresAt.After(now) })
+		}
+		cur.expiresAt = now.Add(time.Duration(ttlSeconds) * time.Second)
 	}
-	m.challenges[challengeID] = challengeEntry{
-		record:    record,
-		expiresAt: expiresAt,
-	}
+	cur.record = record
+	m.challenges[challengeID] = cur
 	return nil
 }
 
+// GetChallenge returns a copy of a live challenge, or nil if absent.
 func (m *MemoryStore) GetChallenge(_ context.Context, challengeID string) (*ChallengeRecord, error) {
 	m.chalMu.Lock()
 	defer m.chalMu.Unlock()
@@ -121,11 +119,13 @@ func (m *MemoryStore) GetChallenge(_ context.Context, challengeID string) (*Chal
 	return &rec, nil
 }
 
-func (m *MemoryStore) DeleteChallenge(_ context.Context, challengeID string) error {
+// ConsumeChallenge removes a challenge and reports whether it was still valid.
+func (m *MemoryStore) ConsumeChallenge(_ context.Context, challengeID string) (bool, error) {
 	m.chalMu.Lock()
 	defer m.chalMu.Unlock()
+	cur, ok := m.challenges[challengeID]
 	delete(m.challenges, challengeID)
-	return nil
+	return ok && cur.expiresAt.After(m.now()), nil
 }
 
 // SaveGateTicket stores a short-lived verification ticket for SSH or Minecraft clients.
@@ -165,12 +165,13 @@ func (m *MemoryStore) GetGateTicket(_ context.Context, token string) (*GateTicke
 	return &t, nil
 }
 
-// DeleteGateTicket removes a verification ticket so it cannot be replayed.
-func (m *MemoryStore) DeleteGateTicket(_ context.Context, token string) error {
+// ConsumeGateTicket removes a ticket and reports whether it was still valid.
+func (m *MemoryStore) ConsumeGateTicket(_ context.Context, token string) (bool, error) {
 	m.gateMu.Lock()
 	defer m.gateMu.Unlock()
+	cur, ok := m.tickets[token]
 	delete(m.tickets, token)
-	return nil
+	return ok && cur.expiresAt.After(m.now()), nil
 }
 
 // SaveClearance marks (service, clientIP) as cleared for ttlSeconds.

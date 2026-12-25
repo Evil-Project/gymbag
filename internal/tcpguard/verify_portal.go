@@ -291,7 +291,15 @@ func (p *VerifyPortal) handleGateVerify(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	_ = p.gateStore.DeleteGateTicket(r.Context(), payload.Token)
+	consumed, err := p.gateStore.ConsumeGateTicket(r.Context(), payload.Token)
+	if err != nil {
+		writePortalJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "verification store unavailable"})
+		return
+	}
+	if !consumed {
+		writePortalJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "verification link expired or already used"})
+		return
+	}
 	clearTTL := ticket.ClearTTL
 	if clearTTL <= 0 {
 		clearTTL = 86400

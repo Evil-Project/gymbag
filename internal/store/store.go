@@ -65,17 +65,19 @@ func UnmarshalGateTicket(payload string) (GateTicket, error) {
 type GateStore interface {
 	SaveGateTicket(ctx context.Context, token string, ticket GateTicket, ttlSeconds int) error
 	GetGateTicket(ctx context.Context, token string) (*GateTicket, error)
-	DeleteGateTicket(ctx context.Context, token string) error
+	// ConsumeGateTicket atomically removes a live ticket and reports whether this caller won.
+	ConsumeGateTicket(ctx context.Context, token string) (bool, error)
 	SaveClearance(ctx context.Context, service, clientIP string, ttlSeconds int) error
 	IsCleared(ctx context.Context, service, clientIP string) (expiresAt int64, cleared bool, err error)
 }
 
 // ChallengeStore manages single-use PoW challenge records (ISP).
 type ChallengeStore interface {
-	// SaveChallenge stores record under challengeID. When ttlSeconds <= 0, the existing TTL is preserved.
+	// SaveChallenge stores record under challengeID. A nonpositive TTL updates only a live record, preserving its expiry.
 	SaveChallenge(ctx context.Context, challengeID string, record ChallengeRecord, ttlSeconds int) error
 	GetChallenge(ctx context.Context, challengeID string) (*ChallengeRecord, error)
-	DeleteChallenge(ctx context.Context, challengeID string) error
+	// ConsumeChallenge atomically removes a live challenge and reports whether this caller won.
+	ConsumeChallenge(ctx context.Context, challengeID string) (bool, error)
 }
 
 // RateCounter tracks fixed-window request counters per key (ISP).

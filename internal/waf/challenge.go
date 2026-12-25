@@ -64,14 +64,13 @@ func (s *ChallengeService) Verify(ctx context.Context, hostName, clientIP string
 		return false, nil
 	}
 	if sub.Verified && Accepts(sub.ChallengeID, sub.Nonce, rec.Difficulty) {
-		_ = s.store.DeleteChallenge(ctx, sub.ChallengeID)
-		return true, nil
+		return s.store.ConsumeChallenge(ctx, sub.ChallengeID)
 	}
 	updated := rec.Failed()
 	if updated.Attempts >= MaxChallengeAttempts {
-		_ = s.store.DeleteChallenge(ctx, sub.ChallengeID)
+		_, err = s.store.ConsumeChallenge(ctx, sub.ChallengeID)
 	} else {
-		_ = s.store.SaveChallenge(ctx, sub.ChallengeID, updated, 0)
+		err = s.store.SaveChallenge(ctx, sub.ChallengeID, updated, 0)
 	}
-	return false, nil
+	return false, err
 }

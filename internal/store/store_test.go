@@ -101,6 +101,12 @@ func (s *miniRedisServer) handleConn(conn net.Conn) {
 			_, _ = io.WriteString(conn, "+PONG\r\n")
 		case "SET":
 			key, val := args[1], args[2]
+			if len(args) == 5 && args[3] == "XX" && args[4] == "KEEPTTL" {
+				if _, exists := s.kv[key]; !exists {
+					_, _ = io.WriteString(conn, "$-1\r\n")
+					break
+				}
+			}
 			s.kv[key] = val
 			if len(args) >= 5 && strings.EqualFold(args[3], "EX") {
 				ttl, _ := strconv.Atoi(args[4])
@@ -125,6 +131,10 @@ func (s *miniRedisServer) handleConn(conn net.Conn) {
 				_, _ = io.WriteString(conn, fmt.Sprintf(":%d\r\n", ttl))
 			}
 		case "DEL":
+			if _, exists := s.kv[args[1]]; !exists {
+				_, _ = io.WriteString(conn, ":0\r\n")
+				break
+			}
 			delete(s.kv, args[1])
 			delete(s.ttls, args[1])
 			_, _ = io.WriteString(conn, ":1\r\n")
@@ -165,8 +175,8 @@ func TestRedisStoreAndFallback(t *testing.T) {
 	if err != nil || got == nil || got.Attempts != 1 || got.Host != "app.example.com" {
 		t.Fatalf("GetChallenge = %+v, err = %v", got, err)
 	}
-	if err := rs.DeleteChallenge(ctx, "chal-redis"); err != nil {
-		t.Fatal(err)
+	if ok, err := rs.ConsumeChallenge(ctx, "chal-redis"); err != nil || !ok {
+		t.Fatalf("consume = %v, %v", ok, err)
 	}
 	got, _ = rs.GetChallenge(ctx, "chal-redis")
 	if got != nil {
@@ -218,8 +228,8 @@ func TestGateStoreMemoryAndRedis(t *testing.T) {
 	if err := ms.SaveGateTicket(ctx, "tok-2", ticket, 300); err != nil {
 		t.Fatal(err)
 	}
-	if err := ms.DeleteGateTicket(ctx, "tok-2"); err != nil {
-		t.Fatal(err)
+	if ok, err := ms.ConsumeGateTicket(ctx, "tok-2"); err != nil || !ok {
+		t.Fatalf("consume = %v, %v", ok, err)
 	}
 	if deleted, _ := ms.GetGateTicket(ctx, "tok-2"); deleted != nil {
 		t.Fatalf("expected deleted ticket, got %+v", deleted)
@@ -256,8 +266,8 @@ func TestGateStoreMemoryAndRedis(t *testing.T) {
 	if err != nil || gotRedisTicket == nil || gotRedisTicket.ClientIP != "203.0.113.10" {
 		t.Fatalf("Redis GetGateTicket = %+v, err = %v", gotRedisTicket, err)
 	}
-	if err := rs.DeleteGateTicket(ctx, "rtok"); err != nil {
-		t.Fatal(err)
+	if ok, err := rs.ConsumeGateTicket(ctx, "rtok"); err != nil || !ok {
+		t.Fatalf("consume = %v, %v", ok, err)
 	}
 	if gotAfter, _ := rs.GetGateTicket(ctx, "rtok"); gotAfter != nil {
 		t.Fatalf("expected deleted Redis ticket, got %+v", gotAfter)
@@ -352,5 +362,78 @@ func TestUnparseableRedisURLErrorHidesThePassword(t *testing.T) {
 	_, err := NewRedisStore(context.Background(), "redis://:secret%zz@localhost:6379")
 	if err == nil || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("NewRedisStore error = %v, want one without the password", err)
+	}
+}
+
+// Simulate two verifiers reading a record before either removes it. Only the
+// first may grant clearance, even when the other runs on a different replica.
+func TestSingleUseRecords(t *testing.T) {
+	ctx := t.Context()
+	type records interface {
+		ChallengeStore
+		GateStore
+	}
+	check := func(t *testing.T, a, b records) {
+		t.Helper()
+		rec := ChallengeRecord{ClientIP: "192.0.2.7", Difficulty: 2}
+		if err := a.SaveChallenge(ctx, "proof", rec, 60); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := b.GetChallenge(ctx, "proof"); err != nil || got == nil || *got != rec {
+			t.Fatalf("shared record = %v, %v", got, err)
+		}
+		if ok, err := a.ConsumeChallenge(ctx, "proof"); err != nil || !ok {
+			t.Fatalf("first consumption = %v, %v", ok, err)
+		}
+		if err := b.SaveChallenge(ctx, "proof", rec.Failed(), 0); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := b.ConsumeChallenge(ctx, "proof"); err != nil || ok {
+			t.Fatalf("stale attempt revived proof = %v, %v", ok, err)
+		}
+		if err := a.SaveGateTicket(ctx, "ticket", GateTicket{Service: "ssh", ClientIP: rec.ClientIP}, 60); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := b.ConsumeGateTicket(ctx, "ticket"); err != nil || !ok {
+			t.Fatalf("first ticket consumption = %v, %v", ok, err)
+		}
+		if ok, err := a.ConsumeGateTicket(ctx, "ticket"); err != nil || ok {
+			t.Fatalf("ticket replay = %v, %v", ok, err)
+		}
+	}
+	t.Run("memory", func(t *testing.T) {
+		m := NewMemoryStore()
+		check(t, m, m)
+	})
+	t.Run("redis", func(t *testing.T) {
+		srv := startMiniRedis(t)
+		replica := func() *RedisStore {
+			rs, err := NewRedisStoreWithDialer(ctx, "redis://localhost", srv.dial)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = rs.Close() })
+			return rs
+		}
+		check(t, replica(), replica())
+	})
+}
+
+func TestConsumeAfterExpiry(t *testing.T) {
+	now := time.Now()
+	m := NewMemoryStoreWithClock(func() time.Time { return now })
+	ctx := t.Context()
+	if err := m.SaveGateTicket(ctx, "ticket", GateTicket{}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SaveChallenge(ctx, "proof", ChallengeRecord{}, 1); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Second)
+	if ok, err := m.ConsumeGateTicket(ctx, "ticket"); ok || err != nil {
+		t.Fatalf("expired ticket = %v, %v", ok, err)
+	}
+	if ok, err := m.ConsumeChallenge(ctx, "proof"); ok || err != nil {
+		t.Fatalf("expired proof = %v, %v", ok, err)
 	}
 }
