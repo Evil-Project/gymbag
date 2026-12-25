@@ -1,6 +1,8 @@
 # Compiled binaries
 /gymbag
+coverage.out
 *.exe
+internal/server/UsersDockerAppDataLocalTemp*/
 *.test
 *.out
 
