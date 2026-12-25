@@ -161,7 +161,7 @@ func (fa *ForwardAuthenticator) Authenticate(
 	}
 	subReq, err := http.NewRequestWithContext(ctx, http.MethodGet, auth.EndpointURL, nil)
 	if err != nil {
-		fa.logger.Warn("failed to construct forward-auth request", "url", auth.EndpointURL, "error", err)
+		fa.logger.Warn("failed to construct forward-auth request", "site", hostName)
 		http.Error(w, "authentication service unavailable", http.StatusBadGateway)
 		return nil, false
 	}
@@ -249,7 +249,11 @@ func (fa *ForwardAuthenticator) Authenticate(
 
 	resp, err := client.Do(subReq)
 	if err != nil {
-		fa.logger.Warn("forward-auth request failed", "url", auth.EndpointURL, "site", hostName, "error", err)
+		// The request URL and the enclosing url.Error can both include credentials.
+		if uerr, ok := err.(*url.Error); ok {
+			err = uerr.Err
+		}
+		fa.logger.Warn("forward-auth request failed", "host", subReq.URL.Host, "site", hostName, "error", err)
 		http.Error(w, "authentication service unavailable", http.StatusBadGateway)
 		return nil, false
 	}

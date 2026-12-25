@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -13,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"gymbag/internal/httpapi"
 )
 
 // FeedSource describes a remote IP/CIDR feed URL.
@@ -434,12 +435,7 @@ func (m *Manager) refreshSingleFeed(ctx context.Context, src FeedSource, categor
 		m.mu.Unlock()
 		return
 	}
-	if resp.StatusCode >= 400 {
-		m.recordError(key, src, category, &httpError{code: resp.StatusCode})
-		return
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20)) // 16 MiB cap per feed
+	body, err := httpapi.ReadFeed(resp, 16<<20)
 	if err != nil {
 		m.recordError(key, src, category, err)
 		return
@@ -577,12 +573,4 @@ func stateKey(category, feedURL string) string {
 func customFeedName(prefix string, idx int, feedURL string) string {
 	sum := sha256.Sum256([]byte(feedURL))
 	return prefix + "-" + hex.EncodeToString(sum[:3])
-}
-
-type httpError struct {
-	code int
-}
-
-func (e *httpError) Error() string {
-	return http.StatusText(e.code)
 }

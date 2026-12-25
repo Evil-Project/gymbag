@@ -53,3 +53,19 @@ func TestJSONContract(t *testing.T) {
 		t.Fatalf("invalid response: %v %s", rec.Header(), rec.Body.String())
 	}
 }
+
+func TestReadFeedRejectsPartialUpdates(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   io.Reader
+		valid  bool
+	}{
+		{200, strings.NewReader("full"), true}, {206, strings.NewReader("part"), false},
+		{200, strings.NewReader("extra"), false}, {200, iotest.ErrReader(io.ErrUnexpectedEOF), false},
+	} {
+		got, err := ReadFeed(&http.Response{StatusCode: tc.status, Body: io.NopCloser(tc.body)}, 4)
+		if tc.valid && (err != nil || string(got) != "full") || !tc.valid && (err == nil || got != nil) {
+			t.Errorf("ReadFeed status %d = %q, %v", tc.status, got, err)
+		}
+	}
+}

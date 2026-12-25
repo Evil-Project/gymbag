@@ -1,8 +1,10 @@
 package waf
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -117,5 +119,43 @@ func TestRemoteRuleManagerFetchCacheETagAndFailSafe(t *testing.T) {
 	}
 	if warmSt := mgr2.Status(); len(warmSt.Sources) != 1 || !warmSt.Sources[0].FromCache {
 		t.Fatalf("expected FromCache=true on warm load, got %+v", warmSt)
+	}
+}
+
+func TestPartialRuleFetchKeepsPolicyAndCache(t *testing.T) {
+	const source = "https://user:private-password@rules.test/feed?key=private-key"
+	var logs bytes.Buffer
+	body := "block path /private*\n"
+	status := 200
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		if status == 0 {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	opts := RemoteRuleManagerOptions{CacheDir: t.TempDir(), URLs: []string{source}, HTTPClient: client, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	m := NewRemoteRuleManager(opts)
+	if got := m.RefreshNow(t.Context()); got.TotalRules != 1 {
+		t.Fatal("initial rules failed")
+	}
+	for _, code := range []int{206, 200, 0} {
+		status = code
+		body = "allow path /*\n"
+		if code == 200 {
+			body += strings.Repeat("\n", 4<<20)
+		}
+		st := m.RefreshNow(t.Context())
+		if len(st.Sources) != 1 || st.Sources[0].LastError == "" {
+			t.Errorf("missing diagnostic for status %d", code)
+		}
+		for _, mgr := range []*RemoteRuleManager{m, NewRemoteRuleManager(opts)} {
+			rules := mgr.RulesForURLs(opts.URLs)
+			if len(rules) != 1 || rules[0].Paths[0] != "/private*" {
+				t.Errorf("bad update replaced live or cached policy: %+v", rules)
+			}
+		}
+	}
+	if strings.Contains(logs.String(), "private-") || !strings.Contains(logs.String(), "rules.test") {
+		t.Error("log should identify the host without URL secrets")
 	}
 }

@@ -313,3 +313,25 @@ func TestSanitizeFeedPrefixesDropsBroadAndNonPublicEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestPartialThreatFeedKeepsPreviousBlocklist(t *testing.T) {
+	code := 200
+	body := "91.240.118.172\n"
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	opts := ManagerOptions{CacheDir: t.TempDir(), IPSecurityEnabled: true, ReplaceThreatFeeds: []FeedSource{{Name: "test", URL: "https://feed.test/list"}}, HTTPClient: client}
+	m := NewManager(opts)
+	m.RefreshNow(t.Context())
+	code = 206
+	body = "45.33.32.156\n"
+	st := m.RefreshNow(t.Context())
+	if len(st.Feeds) != 1 || st.Feeds[0].LastError == "" {
+		t.Fatal("missing partial response error")
+	}
+	for _, mgr := range []*Manager{m, NewManager(opts)} {
+		if !mgr.IsThreatFeedIP("91.240.118.172") || mgr.IsThreatFeedIP("45.33.32.156") {
+			t.Fatal("partial update replaced live or cached feed")
+		}
+	}
+}

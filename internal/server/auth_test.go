@@ -371,3 +371,20 @@ func TestGatewayWithoutAuthenticatorDeniesProtectedRoute(t *testing.T) {
 		t.Fatalf("unavailable authenticator: %d", rec.Code)
 	}
 }
+
+func TestAuthFailureLogOmitsURLCredentials(t *testing.T) {
+	var logs bytes.Buffer
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF })}
+	fa := NewForwardAuthenticator(client, slog.New(slog.NewTextHandler(&logs, nil)))
+	for _, endpoint := range []string{"https://user:private-password@auth.test/path?key=private-key", "https://auth.test/%zz?key=private-key"} {
+		req := httptest.NewRequest("GET", "https://app.test/", nil)
+		rec := httptest.NewRecorder()
+		_, ok := fa.Authenticate(rec, req, &proxy.CompiledAuth{EndpointURL: endpoint}, req.Host, "192.0.2.5", "https")
+		if ok || rec.Code != 502 {
+			t.Fatal("failed request allowed")
+		}
+	}
+	if strings.Contains(logs.String(), "private-") || !strings.Contains(logs.String(), "auth.test") {
+		t.Fatal("expected only host and diagnostic information in logs")
+	}
+}

@@ -4,10 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"gymbag/internal/config"
+	"gymbag/internal/httpapi"
 )
 
 // RemoteRuleSourceStatus reports runtime state for a single remote URL, rule file, or rules directory.
@@ -675,12 +675,7 @@ func (m *RemoteRuleManager) refreshSingle(ctx context.Context, targetURL string)
 		m.mu.Unlock()
 		return false
 	}
-	if resp.StatusCode >= 400 {
-		m.recordError(targetURL, fmt.Errorf("HTTP %d %s", resp.StatusCode, http.StatusText(resp.StatusCode)))
-		return false
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20)) // 4 MiB cap
+	body, err := httpapi.ReadFeed(resp, 4<<20)
 	if err != nil {
 		m.recordError(targetURL, err)
 		return false
@@ -721,7 +716,12 @@ func (m *RemoteRuleManager) refreshSingle(ctx context.Context, targetURL string)
 
 func (m *RemoteRuleManager) recordError(targetURL string, err error) {
 	if m.logger != nil {
-		m.logger.Warn("remote rules fetch failed", "url", targetURL, "error", err)
+		// URLs and transport errors can contain userinfo and signed query strings.
+		var host string
+		if u, parseErr := url.Parse(targetURL); parseErr == nil {
+			host = u.Host
+		}
+		m.logger.Warn("remote rules fetch failed", "host", host, "details", "see /api/v1/rules/remote")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
