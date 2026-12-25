@@ -746,6 +746,9 @@ func TestStaticRouteSkipsSpecialFilesAndKeepsRequestedMIMEType(t *testing.T) {
 // A file or directory replaced with a FIFO between openVisible's Lstat and its open must not block the open (and
 // with it the request or the directory listing that checks a symlink to it).
 func TestStaticRouteDoesNotBlockOnAFIFOSwappedIn(t *testing.T) {
+	if err := mkfifo(filepath.Join(t.TempDir(), "probe")); err != nil {
+		t.Skipf("FIFOs unsupported: %v", err)
+	}
 	for _, swap := range []string{"docs", "page.html"} {
 		t.Run(swap, func(t *testing.T) {
 			root := t.TempDir()
@@ -776,7 +779,7 @@ func TestStaticRouteDoesNotBlockOnAFIFOSwappedIn(t *testing.T) {
 					return
 				}
 				if err := mkfifo(path); err != nil {
-					t.Skipf("FIFOs unsupported: %v", err)
+					t.Error(err)
 				}
 			}
 			t.Cleanup(func() { staticOpenHook = nil })

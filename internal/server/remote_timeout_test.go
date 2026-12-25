@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -26,7 +27,7 @@ verify path /remote-challenge*
 	cfg, err := config.ParseCaddyfile(`
 		{
 			secret test-secret-0123456789
-			cert_dir ` + t.TempDir() + `
+			cert_dir ` + strconv.Quote(t.TempDir()) + `
 			tls selfsigned
 			cookie_secure false
 			difficulty 1

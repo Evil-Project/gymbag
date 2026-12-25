@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -202,14 +203,23 @@ func TestParseJavaVersionOutputDiscoverAndSelect(t *testing.T) {
 		t.Fatal(err)
 	}
 	symJava := filepath.Join(binDir, "java")
-	_ = os.Symlink(realJava, symJava)
+	if err := os.Symlink(realJava, symJava); err != nil {
+		symJava = realJava // Still test duplicate candidates without symlink privileges.
+	}
+	goos := "test" // Disable discovery of real system installs.
+	if runtime.GOOS == "windows" {
+		goos = "windows" // No Unix execute bits on Windows.
+	}
 
 	probed := 0
 	found := DiscoverJavaInstalls(context.Background(), DiscoverOptions{
 		Candidates: []string{realJava, symJava},
-		GOOS:       "test",
+		GOOS:       goos,
 		Getenv:     func(string) string { return "" },
 		Prober: func(_ context.Context, bin string) (string, error) {
+			if filepath.Dir(bin) != binDir {
+				return "", os.ErrNotExist
+			}
 			probed++
 			return `openjdk version "21.0.4"`, nil
 		},

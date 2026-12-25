@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -155,6 +156,7 @@ func TestCLIInitInteractiveWizard(t *testing.T) {
 func TestCLIServiceRenderInstallControlAndInitWithService(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
 	cfgPath := filepath.Join(dir, "Gymbagfile")
 	unitOut := filepath.Join(dir, "gymbag.service")
 
@@ -204,7 +206,11 @@ func TestCLIServiceRenderInstallControlAndInitWithService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed reading rendered unit: %v", err)
 	}
-	if !strings.Contains(string(renderedBytes), "--config "+cfgPath) || !strings.Contains(string(renderedBytes), "--watch") {
+	renderedPath := cfgPath
+	if strings.ContainsAny(cfgPath, " \t\"'\\$") {
+		renderedPath = strconv.Quote(cfgPath)
+	}
+	if !strings.Contains(string(renderedBytes), "--config "+renderedPath) || !strings.Contains(string(renderedBytes), "--watch") {
 		t.Fatalf("unexpected rendered unit:\n%s", string(renderedBytes))
 	}
 

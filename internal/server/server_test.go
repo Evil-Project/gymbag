@@ -29,7 +29,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -103,7 +105,7 @@ func newTestMultiSiteConfig(t *testing.T) config.Config {
 	cfg, err := config.ParseCaddyfile(`
 		{
 			secret test-secret-0123456789
-			cert_dir ` + t.TempDir() + `
+			cert_dir ` + strconv.Quote(t.TempDir()) + `
 			tls selfsigned
 			cookie_secure false
 			difficulty 1
@@ -568,7 +570,7 @@ func TestOpenBoxDefaultSecurityRulesEndToEnd(t *testing.T) {
 	cfg, err := config.ParseCaddyfile(`
 		{
 			secret openbox-secret-0123456789
-			cert_dir ` + t.TempDir() + `
+			cert_dir ` + strconv.Quote(t.TempDir()) + `
 			tls selfsigned
 			cookie_secure false
 			difficulty 1
@@ -695,7 +697,7 @@ func TestLocalPKITwoTierCAAndAutoHostsLifecycle(t *testing.T) {
 	cfg, err := config.ParseCaddyfile(`
 		{
 			secret local-pki-secret
-			cert_dir ` + certDir + `
+			cert_dir ` + strconv.Quote(certDir) + `
 			cookie_secure false
 		}
 
@@ -1093,7 +1095,7 @@ func TestSSLProviderSwitchingAutoRenewalAndAdminTLSAPI(t *testing.T) {
 	cfg, err := config.ParseCaddyfile(`
 		{
 			secret provider-secret-0123456789
-			cert_dir ` + certDir + `
+			cert_dir ` + strconv.Quote(certDir) + `
 			email ops@example.com
 			ssl_provider zerossl
 		}
@@ -1241,14 +1243,14 @@ func TestSSLProviderSwitchingAutoRenewalAndAdminTLSAPI(t *testing.T) {
 	encCfg, err := config.ParseCaddyfile(`
 		{
 			secret vault-secret-0123456789
-			cert_dir ` + encDir + `
-			tls ` + encCertFile + ` ` + encKeyFile + `
+			cert_dir ` + strconv.Quote(encDir) + `
+			tls ` + strconv.Quote(encCertFile) + ` ` + strconv.Quote(encKeyFile) + `
 			key_password vault-pass-999
 		}
 
 		vault.example.com {
 			reverse_proxy http://vault-upstream:8080
-			tls ` + encCertFile + ` ` + encKeyFile + `
+			tls ` + strconv.Quote(encCertFile) + ` ` + strconv.Quote(encKeyFile) + `
 			verify
 		}
 	`)
@@ -1948,8 +1950,10 @@ func TestRuntimeMinecraftAutoStartWithServerJar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected a generated admin_token file: %v", err)
 	}
-	if info, statErr := os.Stat(filepath.Join(cfg.TLS.CertDir, "admin_token")); statErr != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("admin_token file must be mode 0600, got %v (err %v)", info.Mode().Perm(), statErr)
+	if info, statErr := os.Stat(filepath.Join(cfg.TLS.CertDir, "admin_token")); statErr != nil {
+		t.Fatal(statErr)
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("admin_token file must be mode 0600, got %v", info.Mode().Perm())
 	}
 	if strings.TrimSpace(string(tokenBytes)) != rt.AdminToken() {
 		t.Fatalf("admin_token file does not match the runtime token")

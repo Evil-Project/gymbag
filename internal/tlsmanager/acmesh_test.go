@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -89,14 +90,18 @@ func TestAcmeShDirectoryDiscoveryPreferences(t *testing.T) {
 		t.Fatalf("expected RSA fallback %s, got ok=%v path=%s", rsaCert, ok, cp)
 	}
 
-	// Wildcard directory resolution
-	wcCert := filepath.Join(home, "*.wild.example.com_ecc", "fullchain.cer")
-	wcKey := filepath.Join(home, "*.wild.example.com_ecc", "*.wild.example.com.key")
-	writeSelfSignedPairWithWindow(t, wcCert, wcKey, []string{"*.wild.example.com", "wild.example.com"}, now.Add(-time.Hour), now.Add(60*24*time.Hour))
-	cp, _, _, _, ok = ResolveAcmeShPair(home, "", "api.wild.example.com", "")
-	if !ok || cp != wcCert {
-		t.Fatalf("expected wildcard cert %s for subdomain, got ok=%v path=%s", wcCert, ok, cp)
-	}
+	t.Run("wildcard directory", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows filenames cannot contain *")
+		}
+		wcCert := filepath.Join(home, "*.wild.example.com_ecc", "fullchain.cer")
+		wcKey := filepath.Join(home, "*.wild.example.com_ecc", "*.wild.example.com.key")
+		writeSelfSignedPairWithWindow(t, wcCert, wcKey, []string{"*.wild.example.com", "wild.example.com"}, now.Add(-time.Hour), now.Add(60*24*time.Hour))
+		cp, _, _, _, ok := ResolveAcmeShPair(home, "", "api.wild.example.com", "")
+		if !ok || cp != wcCert {
+			t.Fatalf("expected wildcard cert %s for subdomain, got ok=%v path=%s", wcCert, ok, cp)
+		}
+	})
 
 	// Direct single-domain / --install-cert dir
 	installDir := filepath.Join(home, "installed-single")

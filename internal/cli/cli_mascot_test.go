@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -49,7 +50,7 @@ func TestCLIMascotFlagsAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	goodCfg := filepath.Join(dir, "good.Gymbagfile")
-	if err := os.WriteFile(goodCfg, []byte("{\n    mascot "+imgPath+"\n}\napp.example.com {\n    reverse_proxy :3000\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(goodCfg, []byte("{\n    mascot "+strconv.Quote(imgPath)+"\n}\napp.example.com {\n    reverse_proxy :3000\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()

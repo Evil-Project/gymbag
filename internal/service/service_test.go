@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -67,17 +68,17 @@ func TestDetectManagerWith(t *testing.T) {
 	}
 
 	for raw, want := range map[string]ManagerType{
-		"freebsd":    ManagerFreeBSDRC,
-		"freebsd-rc": ManagerFreeBSDRC,
-		"bsd":        ManagerFreeBSDRC,
-		"dragonfly":  ManagerFreeBSDRC,
-		"openbsd":    ManagerOpenBSDRC,
-		"openbsd-rc": ManagerOpenBSDRC,
-		"rcctl":      ManagerOpenBSDRC,
-		"netbsd":     ManagerNetBSDRC,
-		"netbsd-rc":  ManagerNetBSDRC,
-		"quadlet":    ManagerQuadlet,
-		"podman":     ManagerQuadlet,
+		"freebsd":        ManagerFreeBSDRC,
+		"freebsd-rc":     ManagerFreeBSDRC,
+		"bsd":            ManagerFreeBSDRC,
+		"dragonfly":      ManagerFreeBSDRC,
+		"openbsd":        ManagerOpenBSDRC,
+		"openbsd-rc":     ManagerOpenBSDRC,
+		"rcctl":          ManagerOpenBSDRC,
+		"netbsd":         ManagerNetBSDRC,
+		"netbsd-rc":      ManagerNetBSDRC,
+		"quadlet":        ManagerQuadlet,
+		"podman":         ManagerQuadlet,
 		"podman-quadlet": ManagerQuadlet,
 	} {
 		got, err := ParseManagerType(raw)
@@ -88,6 +89,9 @@ func TestDetectManagerWith(t *testing.T) {
 }
 
 func TestRenderUnitsAllManagers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unit snapshots require Unix absolute paths")
+	}
 	home := "/home/alice"
 	baseSpec := Spec{
 		Name:            "gymbag",
