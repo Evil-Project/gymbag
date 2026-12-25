@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -18,6 +17,7 @@ import (
 	"gymbag/internal/clientip"
 	"gymbag/internal/config"
 	"gymbag/internal/host"
+	"gymbag/internal/httpapi"
 	"gymbag/internal/proxy"
 	"gymbag/internal/waf"
 )
@@ -621,7 +621,7 @@ func (g *GatewayHandler) serveWAFEndpoint(w http.ResponseWriter, r *http.Request
 	case "/.waf/v1/session":
 		g.handleSession(w, r, route, hostName, clientIP)
 	default:
-		w.WriteHeader(http.StatusNotFound)
+		httpapi.Error(w, http.StatusNotFound, "not_found", "endpoint not found")
 	}
 }
 
@@ -671,34 +671,27 @@ func (g *GatewayHandler) handleVerify(w http.ResponseWriter, r *http.Request, ro
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST, OPTIONS")
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{
-			"ok":    false,
-			"error": map[string]string{"code": "method_not_allowed", "message": "POST is required"},
-		})
+		httpapi.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST is required")
 		return
 	}
-	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "application/json") {
-		writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{
-			"ok":    false,
-			"error": map[string]string{"code": "unsupported_media_type", "message": "Content-Type must be application/json"},
-		})
+	if len(r.Header.Values("Content-Type")) != 0 && !httpapi.IsJSON(r.Header) {
+		httpapi.Error(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json")
 		return
 	}
 
 	sub, errStatus, err := waf.ParseSubmission(r.Body)
 	if err != nil {
-		writeJSON(w, errStatus, map[string]any{
-			"ok":    false,
-			"error": map[string]string{"code": "invalid_submission", "message": err.Error()},
-		})
+		httpapi.Error(w, errStatus, "invalid_submission", err.Error())
 		return
 	}
 
 	accepted, verifyErr := g.challenges.Verify(r.Context(), hostName, clientIP, sub)
-	if verifyErr != nil || !accepted {
-		writeJSON(w, http.StatusForbidden, map[string]any{
-			"ok": false,
-		})
+	if verifyErr != nil {
+		httpapi.Error(w, http.StatusServiceUnavailable, "store_unavailable", "verification store unavailable")
+		return
+	}
+	if !accepted {
+		httpapi.Error(w, http.StatusForbidden, "proof_rejected", "proof rejected")
 		return
 	}
 
@@ -714,7 +707,7 @@ func (g *GatewayHandler) handleVerify(w http.ResponseWriter, r *http.Request, ro
 		SameSite: http.SameSiteLaxMode,
 	})
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpapi.Write(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"expires_in": wafCfg.ClearanceTTL,
 	})
@@ -723,9 +716,7 @@ func (g *GatewayHandler) handleVerify(w http.ResponseWriter, r *http.Request, ro
 func (g *GatewayHandler) handleCreateChallenge(w http.ResponseWriter, r *http.Request, route *proxy.SiteRoute, hostName, clientIP string) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{
-			"error": map[string]string{"code": "method_not_allowed", "message": "POST is required"},
-		})
+		httpapi.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST is required")
 		return
 	}
 	chalID, diff, err := g.challenges.Issue(
@@ -736,14 +727,11 @@ func (g *GatewayHandler) handleCreateChallenge(w http.ResponseWriter, r *http.Re
 		route.Config.WAF.ChallengeTTL,
 	)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{
-			"error": map[string]string{"code": "internal_error", "message": "unable to create challenge"},
-		})
+		httpapi.Error(w, http.StatusInternalServerError, "internal_error", "unable to create challenge")
 		return
 	}
-	w.Header().Set("Location", "/.waf/v1/challenges/"+chalID)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusCreated, map[string]any{
+	httpapi.Write(w, http.StatusCreated, map[string]any{
 		"challenge_id": chalID,
 		"difficulty":   diff,
 		"expires_in":   route.Config.WAF.ChallengeTTL,
@@ -754,7 +742,7 @@ func (g *GatewayHandler) handleSession(w http.ResponseWriter, r *http.Request, r
 	wafCfg := route.Config.WAF
 
 	switch r.Method {
-	case http.MethodGet:
+	case http.MethodGet, http.MethodHead:
 		var cookieVal string
 		if c, err := r.Cookie(wafCfg.CookieName); err == nil {
 			cookieVal = c.Value
@@ -785,7 +773,7 @@ func (g *GatewayHandler) handleSession(w http.ResponseWriter, r *http.Request, r
 				payload["expires_in"] = rem
 			}
 		}
-		writeJSON(w, http.StatusOK, payload)
+		httpapi.Write(w, http.StatusOK, payload)
 	case http.MethodDelete:
 		http.SetCookie(w, &http.Cookie{
 			Name:     wafCfg.CookieName,
@@ -799,17 +787,7 @@ func (g *GatewayHandler) handleSession(w http.ResponseWriter, r *http.Request, r
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		w.Header().Set("Allow", "GET, DELETE")
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{
-			"error": map[string]string{"code": "method_not_allowed", "message": "GET or DELETE is required"},
-		})
+		w.Header().Set("Allow", "GET, HEAD, DELETE")
+		httpapi.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or DELETE is required")
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(payload)
 }

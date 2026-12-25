@@ -25,7 +25,7 @@ func TestResolveClientIPReadsEveryForwardedForLine(t *testing.T) {
 	}
 }
 
-// The Admin API has no authentication, so it must not answer a web page that reached it through DNS rebinding
+// The Admin API must also reject web pages that reach it through DNS rebinding
 // (a foreign Host) or a cross-site request (a foreign Origin).
 func TestAdminHostGuard(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

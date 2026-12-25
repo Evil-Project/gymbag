@@ -1,7 +1,6 @@
 package tcpguard
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -12,6 +11,7 @@ import (
 	"sync"
 
 	"gymbag/internal/clientip"
+	"gymbag/internal/httpapi"
 	"gymbag/internal/store"
 	"gymbag/internal/tlsmanager"
 	"gymbag/internal/waf"
@@ -123,6 +123,9 @@ func (p *VerifyPortal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if tok, ok := strings.CutPrefix(path, "/.well-known/acme-challenge/"); ok {
+		if !allowPortalRead(w, r) {
+			return
+		}
 		if p.acmeBoard == nil || tok == "" || strings.Contains(tok, "/") {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -162,6 +165,9 @@ func (p *VerifyPortal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	mascot, csp, _ := p.getMascot()
 	if path == "/" {
+		if !allowPortalRead(w, r) {
+			return
+		}
 		writePortalStatusHTML(w, http.StatusOK, "Gymbag Verification Portal", "Protected by Gymbag. Connect via SSH or Minecraft to receive your verification link.", mascot.HappyURL, csp)
 		return
 	}
@@ -169,11 +175,19 @@ func (p *VerifyPortal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writePortalStatusHTML(w, http.StatusNotFound, "Not found", "Invalid verification link. Reconnect to obtain a fresh link.", mascot.RejectURL, csp)
 }
 
+func allowPortalRead(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return true
+	}
+	w.Header().Set("Allow", "GET, HEAD")
+	w.WriteHeader(http.StatusMethodNotAllowed)
+	return false
+}
+
 func extractTicketToken(path string) (string, bool) {
 	for _, prefix := range []string{"/v/", "/verify/"} {
-		if idx := strings.Index(path, prefix); idx != -1 {
-			rest := strings.TrimSpace(path[idx+len(prefix):])
-			rest = strings.Trim(rest, "/")
+		if rest, ok := strings.CutPrefix(path, prefix); ok {
+			rest = strings.TrimSuffix(rest, "/")
 			if rest != "" && !strings.Contains(rest, "/") {
 				return rest, true
 			}
@@ -183,9 +197,7 @@ func extractTicketToken(path string) (string, bool) {
 }
 
 func (p *VerifyPortal) handleVerifyPage(w http.ResponseWriter, r *http.Request, token string) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	if !allowPortalRead(w, r) {
 		return
 	}
 	mascot, csp, _ := p.getMascot()
@@ -209,13 +221,6 @@ func (p *VerifyPortal) handleVerifyPage(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	browserIP := p.resolveClientIP(r)
-	chalID, diff, err := p.challenges.Issue(r.Context(), "gate:"+ticket.Service, browserIP, ticket.Difficulty, 300)
-	if err != nil {
-		writePortalStatusHTML(w, http.StatusInternalServerError, "Unable to issue challenge", "Please reconnect and try again.", mascot.RejectURL, csp)
-		return
-	}
-
 	for k, v := range portalSecurityHeaders {
 		w.Header().Set(k, v)
 	}
@@ -223,11 +228,17 @@ func (p *VerifyPortal) handleVerifyPage(w http.ResponseWriter, r *http.Request, 
 		w.Header().Set("Content-Security-Policy", csp)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 
+	browserIP := p.resolveClientIP(r)
+	chalID, diff, err := p.challenges.Issue(r.Context(), "gate:"+ticket.Service, browserIP, ticket.Difficulty, 300)
+	if err != nil {
+		writePortalStatusHTML(w, http.StatusInternalServerError, "Unable to issue challenge", "Please reconnect and try again.", mascot.RejectURL, csp)
+		return
+	}
 	_, _ = io.WriteString(w, p.renderVerifyHTML(token, chalID, diff, ticket, mascot))
 }
 
@@ -239,65 +250,65 @@ func (p *VerifyPortal) handleGateVerify(w http.ResponseWriter, r *http.Request) 
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST, OPTIONS")
-		writePortalJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required"})
+		httpapi.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST is required")
 		return
 	}
-	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "application/json") {
-		writePortalJSON(w, http.StatusUnsupportedMediaType, map[string]any{"ok": false, "error": "Content-Type must be application/json"})
+	if len(r.Header.Values("Content-Type")) != 0 && !httpapi.IsJSON(r.Header) {
+		httpapi.Error(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json")
 		return
 	}
 	if p.gateStore == nil || p.challenges == nil {
-		writePortalJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "verification store unavailable"})
-		return
-	}
-
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 8192))
-	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
-		writePortalJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid request body"})
+		httpapi.Error(w, http.StatusServiceUnavailable, "store_unavailable", "verification store unavailable")
 		return
 	}
 
 	var payload struct {
 		Token       string `json:"token"`
 		ChallengeID string `json:"challenge_id"`
-		Nonce       int64  `json:"nonce"`
+		Nonce       *int64 `json:"nonce"`
 		Verified    bool   `json:"verified"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&payload); err != nil {
-		writePortalJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+	if status, err := httpapi.Decode(r.Body, httpapi.VerificationLimit, &payload); err != nil {
+		httpapi.Error(w, status, "invalid_submission", err.Error())
 		return
 	}
-	if payload.Token == "" || payload.ChallengeID == "" || !payload.Verified || payload.Nonce < 0 || payload.Nonce > 50_000_000 {
-		writePortalJSON(w, http.StatusUnprocessableEntity, map[string]any{"ok": false, "error": "invalid verification payload"})
+	if payload.Token == "" || payload.ChallengeID == "" || len(payload.ChallengeID) > 128 || !payload.Verified || payload.Nonce == nil || *payload.Nonce < 0 || *payload.Nonce > 50_000_000 {
+		httpapi.Error(w, http.StatusUnprocessableEntity, "invalid_submission", "invalid verification payload")
 		return
 	}
 
 	ticket, err := p.gateStore.GetGateTicket(r.Context(), payload.Token)
-	if err != nil || ticket == nil {
-		writePortalJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "verification link expired or already used"})
+	if err != nil {
+		httpapi.Error(w, http.StatusServiceUnavailable, "store_unavailable", "verification store unavailable")
+		return
+	}
+	if ticket == nil {
+		httpapi.Error(w, http.StatusGone, "ticket_gone", "verification link expired or already used")
 		return
 	}
 
 	browserIP := p.resolveClientIP(r)
 	accepted, verifyErr := p.challenges.Verify(r.Context(), "gate:"+ticket.Service, browserIP, waf.Submission{
 		ChallengeID: payload.ChallengeID,
-		Nonce:       payload.Nonce,
+		Nonce:       *payload.Nonce,
 		Verified:    payload.Verified,
 	})
-	if verifyErr != nil || !accepted {
-		writePortalJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "proof rejected"})
+	if verifyErr != nil {
+		httpapi.Error(w, http.StatusServiceUnavailable, "store_unavailable", "verification store unavailable")
+		return
+	}
+	if !accepted {
+		httpapi.Error(w, http.StatusForbidden, "proof_rejected", "proof rejected")
 		return
 	}
 
 	consumed, err := p.gateStore.ConsumeGateTicket(r.Context(), payload.Token)
 	if err != nil {
-		writePortalJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "verification store unavailable"})
+		httpapi.Error(w, http.StatusServiceUnavailable, "store_unavailable", "verification store unavailable")
 		return
 	}
 	if !consumed {
-		writePortalJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "verification link expired or already used"})
+		httpapi.Error(w, http.StatusGone, "ticket_gone", "verification link expired or already used")
 		return
 	}
 	clearTTL := ticket.ClearTTL
@@ -305,7 +316,7 @@ func (p *VerifyPortal) handleGateVerify(w http.ResponseWriter, r *http.Request) 
 		clearTTL = 86400
 	}
 	if err := p.gateStore.SaveClearance(r.Context(), ticket.Service, ticket.ClientIP, clearTTL); err != nil {
-		writePortalJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "failed to save clearance"})
+		httpapi.Error(w, http.StatusInternalServerError, "internal_error", "failed to save clearance")
 		return
 	}
 	if cb := p.getOnCleared(); cb != nil {
@@ -313,7 +324,7 @@ func (p *VerifyPortal) handleGateVerify(w http.ResponseWriter, r *http.Request) 
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	writePortalJSON(w, http.StatusOK, map[string]any{
+	httpapi.Write(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"service":    ticket.Service,
 		"client_ip":  ticket.ClientIP,
@@ -548,9 +559,7 @@ footer a:hover{text-decoration:underline}
 }
 
 func (p *VerifyPortal) servePortalAsset(w http.ResponseWriter, r *http.Request, name string) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	if !allowPortalRead(w, r) {
 		return
 	}
 	_, _, assets := p.getMascot()
@@ -584,12 +593,4 @@ func (p *VerifyPortal) servePortalAsset(w http.ResponseWriter, r *http.Request, 
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(data)
 	}
-}
-
-func writePortalJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(payload)
 }

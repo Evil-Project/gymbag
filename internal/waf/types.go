@@ -1,16 +1,14 @@
 package waf
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
 	"gymbag/internal/host"
+	"gymbag/internal/httpapi"
 )
 
 // Action represents the firewall decision outcome.
@@ -177,77 +175,19 @@ type PageRenderer interface {
 
 // ParseSubmission strictly validates a JSON PoW verification payload without type coercion.
 func ParseSubmission(body io.Reader) (Submission, int, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, 8192))
-	if err != nil {
-		return Submission{}, http.StatusBadRequest, fmt.Errorf("unable to read request body")
+	var wire struct {
+		ChallengeID string `json:"challenge_id"`
+		Nonce       *int64 `json:"nonce"`
+		Verified    *bool  `json:"verified"`
 	}
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return Submission{}, http.StatusBadRequest, fmt.Errorf("request body must not be empty")
+	if status, err := httpapi.Decode(body, httpapi.VerificationLimit, &wire); err != nil {
+		return Submission{}, status, err
 	}
-
-	type rawPayload struct {
-		ChallengeID *json.RawMessage `json:"challenge_id"`
-		Nonce       *json.RawMessage `json:"nonce"`
-		Verified    *json.RawMessage `json:"verified"`
+	if len(wire.ChallengeID) < 1 || len(wire.ChallengeID) > 128 || wire.Nonce == nil || wire.Verified == nil {
+		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("a 1-128 byte challenge_id, nonce, and verified are required")
 	}
-
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.DisallowUnknownFields()
-	var wire rawPayload
-	if err := dec.Decode(&wire); err != nil {
-		var syntaxErr *json.SyntaxError
-		if errors.As(err, &syntaxErr) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return Submission{}, http.StatusBadRequest, fmt.Errorf("invalid JSON syntax")
-		}
-		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("invalid verification payload: %w", err)
-	}
-	if dec.More() {
-		return Submission{}, http.StatusBadRequest, fmt.Errorf("unexpected trailing data after JSON object")
-	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return Submission{}, http.StatusBadRequest, fmt.Errorf("unexpected trailing tokens")
-	}
-	if wire.ChallengeID == nil || wire.Nonce == nil || wire.Verified == nil {
-		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("challenge_id, nonce, and verified are required")
-	}
-
-	// Strict string check for challenge_id
-	if len(*wire.ChallengeID) < 2 || (*wire.ChallengeID)[0] != '"' {
-		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("challenge_id must be a string")
-	}
-	var challengeID string
-	if err := json.Unmarshal(*wire.ChallengeID, &challengeID); err != nil {
-		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("challenge_id must be a valid string")
-	}
-	if len(challengeID) < 1 || len(challengeID) > 128 {
-		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("challenge_id length must be between 1 and 128")
-	}
-
-	// Strict integer check for nonce (no string, no fractional float)
-	nonceBytes := bytes.TrimSpace(*wire.Nonce)
-	if len(nonceBytes) == 0 || nonceBytes[0] == '"' || bytes.ContainsAny(nonceBytes, ".eE") {
-		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("nonce must be an integer")
-	}
-	var nonce int64
-	if err := json.Unmarshal(nonceBytes, &nonce); err != nil {
-		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("nonce must be an integer")
-	}
-	if nonce < 0 || nonce > 50_000_000 {
+	if *wire.Nonce < 0 || *wire.Nonce > 50_000_000 {
 		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("nonce must be between 0 and 50000000")
 	}
-
-	// Strict boolean check for verified
-	verBytes := bytes.TrimSpace(*wire.Verified)
-	if !bytes.Equal(verBytes, []byte("true")) && !bytes.Equal(verBytes, []byte("false")) {
-		return Submission{}, http.StatusUnprocessableEntity, fmt.Errorf("verified must be a boolean")
-	}
-	verified := bytes.Equal(verBytes, []byte("true"))
-
-	return Submission{
-		ChallengeID: challengeID,
-		Nonce:       nonce,
-		Verified:    verified,
-	}, http.StatusOK, nil
+	return Submission{ChallengeID: wire.ChallengeID, Nonce: *wire.Nonce, Verified: *wire.Verified}, http.StatusOK, nil
 }
